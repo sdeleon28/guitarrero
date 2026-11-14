@@ -1,0 +1,120 @@
+# Divague build recipes. Run `just` to list them.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Build configuration for desktop recipes: Release or Debug
+config := "Release"
+
+# Apple development team used to sign the iOS app (override: just team=XXXXXXXXXX ios-deploy)
+team := env_var_or_default("DIVAGUE_TEAM", "83M987DC28")
+
+# iOS build configuration
+ios_config := "Release"
+
+bundle_id := "com.sdeleon.divague"
+desktop_dir := "build/macos"
+ios_dir := "build/ios"
+mac_app := desktop_dir / "app/Divague_artefacts" / config / "Divague.app"
+ios_app := ios_dir / "app/Divague_artefacts" / ios_config / "Divague.app"
+
+# List the available recipes
+default:
+    @just --list --unsorted
+
+# Fetch JUCE, the Neural Amp Modeler engine and Eigen
+setup:
+    git submodule update --init --depth 1 third_party/JUCE
+    git submodule update --init third_party/NeuralAmpModelerCore
+    git -C third_party/NeuralAmpModelerCore submodule update --init --depth 1 Dependencies/eigen
+
+# Configure the desktop build (app + tests)
+configure:
+    cmake -S . -B {{desktop_dir}} -G Ninja -DCMAKE_BUILD_TYPE={{config}}
+
+# Build the macOS app and the tests
+build: _configured
+    cmake --build {{desktop_dir}}
+
+# Build and run the unit tests (optionally only those whose name contains FILTER)
+test filter="": _configured
+    cmake --build {{desktop_dir}} --target divague_tests
+    {{desktop_dir}}/tests/divague_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
+
+# Build and launch the macOS app
+run: _configured
+    cmake --build {{desktop_dir}} --target Divague
+    open {{mac_app}}
+
+# Render the interface to a PNG without opening a window
+snapshot file="build/ui.png": _configured
+    cmake --build {{desktop_dir}} --target Divague
+    {{mac_app}}/Contents/MacOS/Divague --snapshot {{file}}
+    @echo "wrote {{file}}"
+
+# Generate the Xcode project for iOS
+ios-configure:
+    env -u SDKROOT cmake -S . -B {{ios_dir}} -G Xcode \
+        -DCMAKE_SYSTEM_NAME=iOS \
+        -DCMAKE_OSX_SYSROOT=iphoneos \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+        -DDIVAGUE_BUILD_TESTS=OFF \
+        -DDIVAGUE_DEVELOPMENT_TEAM={{team}}
+
+# Build the iOS app for the connected device
+ios-build: _ios_configured
+    env -u SDKROOT xcodebuild -project {{ios_dir}}/Divague.xcodeproj -target Divague -configuration {{ios_config}} \
+        -destination "id=$(just _device)" -allowProvisioningUpdates build \
+        | (grep -E "error:|warning: unable|BUILD|Signing Identity|Provisioning Profile" || true)
+    @test -d {{ios_app}} || (echo "build failed: {{ios_app}} is missing" && exit 1)
+
+# Build and install on the connected iPhone
+ios-deploy: ios-build
+    xcrun devicectl device install app --device "$(just _device)" {{ios_app}}
+
+# Build, install and launch on the connected iPhone
+ios-run: ios-deploy
+    xcrun devicectl device process launch --device "$(just _device)" --terminate-existing {{bundle_id}}
+
+# Launch on the iPhone with the console attached (Ctrl-C to detach)
+ios-console:
+    xcrun devicectl device process launch --device "$(just _device)" --console --terminate-existing {{bundle_id}}
+
+# Open the iOS project in Xcode
+ios-xcode: _ios_configured
+    open {{ios_dir}}/Divague.xcodeproj
+
+# Regenerate the processed cabinet impulse responses (needs numpy + scipy)
+cabs:
+    python3 tools/prepare_cabs.py
+
+# Redraw the app icon (needs Pillow + numpy)
+icon:
+    python3 tools/make_icon.py
+
+# Delete all build output
+clean:
+    rm -rf build
+
+_configured:
+    @test -f {{desktop_dir}}/build.ninja || just config={{config}} configure
+
+_ios_configured:
+    @test -d {{ios_dir}}/Divague.xcodeproj || just team={{team}} ios-configure
+
+# UDID of the single connected device (override with DIVAGUE_DEVICE)
+_device:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -n "${DIVAGUE_DEVICE:-}" ]; then echo "$DIVAGUE_DEVICE"; exit 0; fi
+    json="$(mktemp)"
+    xcrun devicectl list devices --json-output "$json" > /dev/null 2>&1
+    python3 - "$json" <<'PY'
+    import json, sys
+    devices = json.load(open(sys.argv[1]))["result"]["devices"]
+    devices = [d for d in devices if d.get("connectionProperties", {}).get("tunnelState") != "unavailable"]
+    if len(devices) != 1:
+        sys.exit("Expected exactly one connected device, found %d. Set DIVAGUE_DEVICE to its UDID." % len(devices))
+    print(devices[0]["hardwareProperties"]["udid"])
+    PY
+    rm -f "$json"

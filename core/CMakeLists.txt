@@ -1,0 +1,37 @@
+# Framework agnostic DSP. Nothing in here may depend on JUCE.
+
+set(NAM_DIR "${PROJECT_SOURCE_DIR}/third_party/NeuralAmpModelerCore")
+
+if(NOT EXISTS "${NAM_DIR}/Dependencies/eigen/Eigen/Dense")
+    message(FATAL_ERROR "Eigen is missing. Run: git submodule update --init --recursive")
+endif()
+
+# Neural Amp Modeler engine
+file(GLOB NAM_SOURCES CONFIGURE_DEPENDS "${NAM_DIR}/NAM/*.cpp" "${NAM_DIR}/NAM/*/*.cpp")
+add_library(nam_core STATIC ${NAM_SOURCES})
+target_include_directories(nam_core SYSTEM PUBLIC
+    "${NAM_DIR}"
+    "${NAM_DIR}/NAM"
+    "${NAM_DIR}/Dependencies/eigen"
+    "${NAM_DIR}/Dependencies/nlohmann")
+target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
+target_compile_features(nam_core PUBLIC cxx_std_20)
+# The network is far too slow to be usable unoptimised, so optimise it in every configuration.
+target_compile_options(nam_core PRIVATE -O3 -w)
+
+add_library(divague_core STATIC
+    src/AmpEngine.cpp
+    src/AmpModel.cpp
+    src/Boost.cpp
+    src/CabConvolver.cpp
+    src/Delay.cpp
+    src/NoiseGate.cpp
+    src/Presets.cpp
+    src/Reverb.cpp)
+target_include_directories(divague_core PUBLIC include)
+target_link_libraries(divague_core PRIVATE nam_core)
+target_compile_features(divague_core PUBLIC cxx_std_20)
+target_compile_options(divague_core PRIVATE -Wall -Wextra)
+if(APPLE)
+    target_link_libraries(divague_core PUBLIC "-framework Accelerate")
+endif()
