@@ -27,7 +27,8 @@ add_library(divague_core STATIC
     src/Delay.cpp
     src/NoiseGate.cpp
     src/Presets.cpp
-    src/Reverb.cpp)
+    src/Reverb.cpp
+    src/Song.cpp)
 target_include_directories(divague_core PUBLIC include)
 target_link_libraries(divague_core PRIVATE nam_core)
 target_compile_features(divague_core PUBLIC cxx_std_20)

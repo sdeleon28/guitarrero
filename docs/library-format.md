@@ -1,0 +1,183 @@
+# Divague library format
+
+A *library* is a folder holding everything Divague knows about: songs,
+setlists and tones. The Mac and the phone each have one and keep them
+identical by syncing, so anything can be edited on either device.
+
+    <library>/
+      songs/<song-id>/song.json     the imported song: tempo, structure, stems (written by the prep tool)
+      songs/<song-id>/<stem>.flac   audio referenced by song.json
+      songs/<song-id>/user.json     what the app adds to a song: tones, automation, mix, program change
+      setlists/<setlist-id>.json    an ordered list of songs
+      tones/<tone-id>.json          the tone library
+      bitwig/<project>.json         marker exports written by GroupCtl (Mac only, not synced)
+      .divague/                     this device's private state (sync base, hash cache, trash; not synced)
+
+Ids are lowercase slugs (`[a-z0-9-]+`). The Mac library is `~/Music/Divague`,
+shared by the Divague Mac app, the prep tool and GroupCtl; on the phone it is
+the app's Documents folder.
+
+Every JSON document has `"format": 1`. Readers ignore keys they do not know and
+writers preserve them, so newer versions can add fields without breaking older
+libraries.
+
+## song.json
+
+```json
+{
+  "format": 1,
+  "id": "come-out-and-play",
+  "title": "Come Out And Play",
+  "bpm": 158.0,
+  "timeSignature": [4, 4],
+  "lengthBeats": 512.0,
+  "audioOffsetSeconds": 0.0,
+  "sections": [
+    { "name": "Intro",    "beat": 0.0,  "color": "#d92e24" },
+    { "name": "Estrib 1", "beat": 64.0, "color": "#5761c6" }
+  ],
+  "stems": [
+    { "name": "Drums",  "role": "drums",  "file": "drums.flac" },
+    { "name": "Guitar", "role": "guitar", "file": "guitar.flac" }
+  ]
+}
+```
+
+- Beats are quarter notes counted from the start of the song. Tempo and time
+  signature are constant for the whole song.
+- `sections` are sorted by `beat`; the first is at beat 0 and each lasts until
+  the next one (the last until `lengthBeats`). A song without structure has a
+  single section named after the song.
+- `audioOffsetSeconds` is the position inside the audio files where beat 0
+  falls (0 for Bitwig exports; non-zero when tempo was detected from a mix).
+  All stems of a song share length, sample rate and offset.
+- `role` is one of `drums`, `bass`, `vocals`, `guitar`, `keys`, `click`,
+  `other`, `mix`. Live guitar mode mutes everything; practice mode mutes
+  nothing by default. `stems` may be empty (structure only).
+- Audio is FLAC (16 or 24 bit) or WAV, mono or stereo, any sample rate.
+- Unknown keys must be ignored by readers.
+
+## setlists/<id>.json
+
+```json
+{ "format": 1, "id": "niceto-2026-11", "name": "Niceto", "songs": ["come-out-and-play", "self-esteem"] }
+```
+
+## songs/<id>/user.json
+
+Written by the app only; the prep tool never touches it, so re-importing a song
+keeps its tones and automation.
+
+```json
+{
+  "format": 1,
+  "programChange": 3,
+  "slots": [
+    { "tone": "rhythm-5150", "fader": 0.8 },
+    { "tone": "lead", "fader": 1.0 }
+  ],
+  "switches": [ { "beat": 0.0, "slot": 0 }, { "beat": 64.0, "slot": 1 } ],
+  "automation": [
+    { "slot": 1, "param": "delayMix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
+  ],
+  "stems": { "drums.flac": { "gain": 0.8, "mute": false } }
+}
+```
+
+- `programChange` (1..127) launches the song. Without it the song answers to
+  its position in the active setlist (first song = 1). Program change 0 stops.
+- `slots` are the song's tones, at most four, each naming a tone from the
+  library. `fader` is the slot's mix level and is not automatable.
+- `switches` say which slot is live from a beat onwards. Before the first
+  switch slot 0 is live.
+- `automation` holds one lane per slot and parameter. Values are the
+  parameter's normalised 0..1 value, interpolated linearly between points
+  (switch-type parameters step). A lane overrides the tone's own value from its
+  first point onwards. Parameters are named by their stable id.
+- `stems` holds the practice mix, keyed by stem file.
+
+## tones/<id>.json
+
+```json
+{
+  "format": 1,
+  "id": "rhythm-5150",
+  "name": "Rhythm 5150",
+  "amp": "modern-raw",
+  "cab": "mesa-os-4x12",
+  "params": { "gain": 0.6, "bass": 0.5, "volume": 0.5 }
+}
+```
+
+`amp` and `cab` are stable ids from the app's catalogue; parameters are named
+by stable id and anything missing takes the amp's default. An unknown amp, cab
+or parameter is kept in the file but ignored when playing, so a tone made on a
+newer version still loads on an older one.
+
+## Bitwig markers export (GroupCtl → prep tool)
+
+GroupCtl rewrites `~/Music/Divague/bitwig/<project name>.json` whenever the
+markers, tempo or time signature of the open project change:
+
+```json
+{
+  "format": 1,
+  "project": "Setlist Niceto",
+  "bpm": 158.0,
+  "timeSignature": [4, 4],
+  "markers": [
+    { "beat": 0.0,   "name": "{ Come Out And Play", "color": "#d92e24" },
+    { "beat": 64.0,  "name": "Estrib 1",            "color": "#5761c6" },
+    { "beat": 512.0, "name": "}",                   "color": "#808080" }
+  ]
+}
+```
+
+Markers follow GroupCtl's convention: a name starting with `{` opens a song
+(the rest is its title), one starting with `}` closes it, anything between is
+a section. A project with no complete `{ }` pair is one song spanning all of
+its markers, titled after the project; its length runs to the end of the audio
+(or to the last marker when there is no audio).
+
+## Sync
+
+Any Divague instance can host its library on the local network; in practice
+the Mac hosts and the phone syncs against it. Requests carry the pairing code
+shown by the host in an `X-Divague-Key` header.
+
+- `GET /index.json`
+
+  ```json
+  {
+    "format": 1,
+    "device": "Studio Mac",
+    "files": [
+      { "path": "songs/come-out-and-play/song.json", "size": 812, "modified": 1794700800000, "hash": "9f2c0a1b44d0e7c3" }
+    ]
+  }
+  ```
+
+  Lists every file under `songs/`, `setlists/` and `tones/`. `modified` is
+  milliseconds since the Unix epoch; `hash` is the FNV-1a 64-bit hash of the
+  content as 16 hex digits.
+- `GET /files/<path>` returns a file.
+- `PUT /files/<path>` stores one; the `X-Divague-Modified` header carries its
+  modification time, which the host keeps.
+- `DELETE /files/<path>` removes one (the host moves it to `.divague/trash`).
+
+The device that starts a sync remembers the hash of every file as of the last
+successful sync with that host (the *base*) and compares three states per file:
+
+| here      | host      | action                                   |
+|-----------|-----------|------------------------------------------|
+| unchanged | unchanged | nothing                                  |
+| changed   | unchanged | upload                                   |
+| unchanged | changed   | download                                 |
+| deleted   | unchanged | delete on host                           |
+| unchanged | deleted   | delete here                              |
+| deleted   | changed   | download (an edit outlives a delete)     |
+| changed   | deleted   | upload                                   |
+| changed   | changed   | same content: nothing; otherwise the more recently modified copy wins and the other is kept under `.divague/conflicts` |
+
+A file that is new on one side counts as changed there. After a sync both
+libraries hold the same files.
