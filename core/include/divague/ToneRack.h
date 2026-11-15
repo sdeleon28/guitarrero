@@ -89,6 +89,7 @@ private:
         // Audio thread state
         float inputGain = 0.0f;       // 1 while live, glides to 0 when not
         bool asleep = true;
+        bool settling = false;        // running on silence after a tone was loaded; not sent to the output
         int quietSamples = 0;         // how long the output has been silent since the input closed
         int tailSamples = 0;          // how long the slot has run since the input closed
         OnePole faderSmooth;

@@ -78,6 +78,7 @@ void ToneRack::prepare (double sampleRate, int maxBlockSize)
         const bool isLive = i == live && slot.used.load();
         slot.inputGain = isLive ? 1.0f : 0.0f;
         slot.asleep = ! isLive;
+        slot.settling = false;
         slot.quietSamples = slot.tailSamples = 0;
         slot.faderSmooth.setTimeConstant (sampleRate, 0.02);
         slot.faderSmooth.reset (slot.faderTarget.load());
@@ -202,11 +203,15 @@ void ToneRack::processChunk (const float* input, float* outLeft, float* outRight
             {
                 slot.engine.snapToTargets();
                 slot.asleep = false;
+                slot.settling = true;
             }
             slot.quietSamples = slot.tailSamples = 0;
         }
         if (live)
+        {
             slot.quietSamples = slot.tailSamples = 0;
+            slot.settling = false;
+        }
         if (slot.asleep)
             continue;
 
@@ -229,7 +234,7 @@ void ToneRack::processChunk (const float* input, float* outLeft, float* outRight
         for (int i = 0; i < n; ++i)
         {
             peak = std::max (peak, std::max (std::fabs (slotL[(size_t) i]), std::fabs (slotR[(size_t) i])));
-            const float f = slot.faderSmooth.process (faderTarget);
+            const float f = slot.settling ? 0.0f : slot.faderSmooth.process (faderTarget);
             outLeft[i] += f * slotL[(size_t) i];
             outRight[i] += f * slotR[(size_t) i];
         }
@@ -247,7 +252,10 @@ void ToneRack::processChunk (const float* input, float* outLeft, float* outRight
             slot.tailSamples += n;
             slot.quietSamples = peak < quietPeak ? slot.quietSamples + n : 0;
             if (slot.quietSamples >= quietSamplesToSleep || slot.tailSamples >= longestTailSamples)
+            {
                 slot.asleep = true;
+                slot.settling = false;
+            }
         }
     }
 

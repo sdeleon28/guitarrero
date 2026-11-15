@@ -21,9 +21,9 @@ public:
     /// Not real-time safe.
     bool load (const char* data, std::size_t size, std::string* errorMessage = nullptr);
 
-    /// Allocates for the given sample rate and block size, settles the network
-    /// and measures the output level so that all captures play at a similar volume.
-    /// Not real-time safe.
+    /// Allocates for the given sample rate and block size, measures the output
+    /// level so that all captures play at a similar volume, and leaves the
+    /// network settled on silence. Not real-time safe.
     void prepare (double sampleRate, int maxBlockSize);
 
     /// Takes the loudness measurement of another instance of the same capture,
@@ -50,6 +50,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl;
     float normGain = 1.0f;
+    float idleOffset = 0.0f;     // what the capture puts out for silence, removed so that silence stays silence
     double calibratedRate = 0.0;
 };
 

@@ -116,44 +116,58 @@ void AmpModel::prepare (double sampleRate, int maxBlockSize)
     if (auto* slimmable = dynamic_cast<nam::SlimmableModel*> (impl->dsp.get()))
         slimmable->SetSlimmableSize (1.0);
 
+    std::vector<float> out ((size_t) maxBlockSize);
+    const int skip = (int) (sampleRate * 0.25);
+    idleOffset = 0.0f;
+
     // The level measurement only depends on the sample rate, so a device
     // restart at the same rate (for example a buffer size change) skips it.
-    if (calibratedRate == sampleRate)
-        return;
-    calibratedRate = sampleRate;
-
-    // Measure the capture's loudness with a fixed test signal. File metadata is
-    // not used because many community captures do not carry it.
-    const int total = (int) (sampleRate * 1.25);
-    const int skip = (int) (sampleRate * 0.25);
-    const auto signal = makeCalibrationSignal (sampleRate, total);
-    std::vector<float> out ((size_t) maxBlockSize);
-    double sumSquares = 0.0;
-    int counted = 0;
-    normGain = 1.0f;
-
-    for (int pos = 0; pos < total; pos += maxBlockSize)
+    if (calibratedRate != sampleRate)
     {
-        const int n = std::min (maxBlockSize, total - pos);
-        process (signal.data() + pos, out.data(), n);
-        for (int i = 0; i < n; ++i)
+        calibratedRate = sampleRate;
+
+        // Measure the capture's loudness with a fixed test signal. File metadata is
+        // not used because many community captures do not carry it.
+        const int total = (int) (sampleRate * 1.25);
+        const auto signal = makeCalibrationSignal (sampleRate, total);
+        double sumSquares = 0.0;
+        int counted = 0;
+        normGain = 1.0f;
+
+        for (int pos = 0; pos < total; pos += maxBlockSize)
         {
-            if (pos + i >= skip)
+            const int n = std::min (maxBlockSize, total - pos);
+            process (signal.data() + pos, out.data(), n);
+            for (int i = 0; i < n; ++i)
             {
-                sumSquares += (double) out[(size_t) i] * out[(size_t) i];
-                ++counted;
+                if (pos + i >= skip)
+                {
+                    sumSquares += (double) out[(size_t) i] * out[(size_t) i];
+                    ++counted;
+                }
             }
         }
+
+        const double rms = std::sqrt (sumSquares / std::max (1, counted));
+        const double target = std::pow (10.0, referenceLoudnessDb / 20.0);
+        normGain = rms > 1.0e-6 ? (float) std::clamp (target / rms, 0.01, 100.0) : 1.0f;
     }
 
-    const double rms = std::sqrt (sumSquares / std::max (1, counted));
-    const double target = std::pow (10.0, referenceLoudnessDb / 20.0);
-    normGain = rms > 1.0e-6 ? (float) std::clamp (target / rms, 0.01, 100.0) : 1.0f;
-
-    // Let the network settle back to silence so the first notes are clean.
+    // Let the network settle on silence so the first notes are clean, and note
+    // what it puts out when idle. A capture rarely idles at exactly zero, and
+    // that offset would otherwise thump through the filters after it every time
+    // the capture is switched in.
+    const float gain = normGain;
+    normGain = 1.0f;
     std::vector<float> silence ((size_t) maxBlockSize, 0.0f);
     for (int pos = 0; pos < skip; pos += maxBlockSize)
         process (silence.data(), out.data(), maxBlockSize);
+
+    double idle = 0.0;
+    for (float sample : out)
+        idle += sample;
+    idleOffset = (float) (idle / (double) out.size());
+    normGain = gain;
 }
 
 void AmpModel::process (const float* input, float* output, int numSamples) noexcept
@@ -167,10 +181,10 @@ void AmpModel::process (const float* input, float* output, int numSamples) noexc
     float* in = const_cast<float*> (input);
     impl->dsp->process (&in, &output, numSamples);
 
-    const float g = normGain;
+    const float g = normGain, offset = idleOffset;
     for (int i = 0; i < numSamples; ++i)
     {
-        const float y = output[i] * g;
+        const float y = (output[i] - offset) * g;
         output[i] = std::isfinite (y) ? y : 0.0f;
     }
 }

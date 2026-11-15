@@ -4,6 +4,7 @@
 #include <memory>
 #include <set>
 
+#include "divague/AmpModel.h"
 #include "divague/Song.h"
 #include "divague/Tone.h"
 
@@ -295,4 +296,49 @@ TEST_CASE ("AmpEngine: a second engine can borrow the first one's loudness measu
         levelDb (*second, 0.1f);
         CHECK_NEAR (levelDb (*first, 0.1f), levelDb (*second, 0.1f), 0.2);
     }
+}
+
+TEST_CASE ("AmpModel: every capture is silent when idle, from its very first sample")
+{
+    for (const auto& amp : ampCatalogue())
+    {
+        const auto data = readFile (assetPath (std::string ("models/") + amp.asset + ".nam"));
+        AmpModel model;
+        REQUIRE (model.load (data.data(), data.size()));
+        model.prepare (sr, 256);
+
+        // A capture rarely idles at exactly zero on its own; the offset is taken
+        // out so that nothing thumps through the tone stack and cabinet when a
+        // capture is switched in.
+        std::vector<float> silence (256, 0.0f), out (256, 1.0f);
+        float worst = 0.0f;
+        for (int block = 0; block < 20; ++block)
+        {
+            model.process (silence.data(), out.data(), 256);
+            worst = std::max (worst, peak (out));
+        }
+        CHECK (20.0 * std::log10 (worst + 1.0e-12) < -100.0);
+    }
+}
+
+TEST_CASE ("AmpEngine: changing capture on silence makes no sound")
+{
+    auto engine = makeEngine();
+    applyTone (*engine, resolve (defaultTone ("clean-glass")));
+    engine->prepare (sr, 128);
+
+    std::vector<float> silence (128, 0.0f), l (128), r (128);
+    float worst = 0.0f;
+    for (const auto& amp : ampCatalogue())
+    {
+        Tone tone = defaultTone (amp.id);
+        tone.values[(size_t) Param::gate] = 0.0f;
+        applyTone (*engine, resolve (tone));
+        for (int block = 0; block < 100; ++block)
+        {
+            engine->process (silence.data(), l.data(), r.data(), 128);
+            worst = std::max (worst, std::max (peak (l), peak (r)));
+        }
+    }
+    CHECK (20.0 * std::log10 (worst + 1.0e-12) < -90.0);
 }
