@@ -116,6 +116,40 @@ public:
     /// The chain an auditioned tone is playing through.
     std::shared_ptr<divague::Chain> auditionChain() const;
 
+    // --- pedalboards ------------------------------------------------------------
+
+    /// Saves the current song's four tones and their levels as a board. Returns its id.
+    std::string saveBoard (const juce::String& name);
+
+    /// Puts a board's tones in the current song's slots.
+    void loadBoard (const std::string& boardId);
+    void deleteBoard (const std::string& boardId);
+
+    // --- the mod strip -------------------------------------------------------------
+
+    /// What the mod strip does for a slot's tone right now.
+    struct Mod
+    {
+        bool available = false;     // the tone has a mod control that exists in its chain
+        juce::String name;          // "Delay Mix"
+        juce::String reading;       // "32%"
+        float position = 0.0f;      // 0 at the bottom of the strip, 1 at the top
+    };
+
+    Mod mod (int slot) const;
+
+    /// The player moved the strip. Recorded as automation during a pass;
+    /// otherwise it lasts until the tone is loaded again, and is not saved.
+    void setModPosition (int slot, float position);
+
+    /// A MIDI controller moved: the expression pedal moves the live tone's mod
+    /// control. Called on the MIDI thread.
+    void handleController (int channel, int controller, int value);
+
+    int expressionController() const noexcept { return expressionCc.load(); }
+    void setExpressionController (int controllerNumber);
+    juce::String lastControllerReceived() const;
+
     /// While tuning the guitar is silent, as a tuner pedal would make it; the
     /// live tone returns when tuning ends.
     void setTuning (bool shouldTune);
@@ -196,6 +230,7 @@ private:
     std::shared_ptr<const divague::PreparedSong> prepare (const divague::Song& song, const divague::SongUserData& data);
     std::shared_ptr<divague::Chain> chainFor (const divague::Tone& tone, const std::string& use);
     void dropChains();
+    void refreshModTargets();
     void pushSongToSession (bool reload);
     void rebuildLaunchList();
     void saveSongDataSoon();
@@ -242,7 +277,27 @@ private:
 
     juce::ThreadPool background { 2 };
 
+    /// Where each slot's mod control lives, for the MIDI thread to move without lookups.
+    struct ModTargets
+    {
+        struct Target
+        {
+            std::shared_ptr<divague::Chain> chain;
+            std::string key;
+            int block = 0, param = 0;
+            divague::ModControl range;
+        };
+        std::array<Target, (size_t) divague::ToneRack::numSlots> slots;
+    };
+
     // Shared with the MIDI thread
+    juce::CriticalSection modLock;
+    std::shared_ptr<const ModTargets> modTargets;
+    std::atomic<int> expressionCc { 11 }, lastCc { -1 }, lastCcValue { 0 };
+    std::atomic<int> pedalSlot { -1 };          // a pedal move waiting to be noted by a recording pass
+    std::atomic<float> pedalValue { 0.0f };
+    std::atomic<double> pedalBeat { 0.0 };      // where the song was when the pedal moved
+
     juce::CriticalSection launchLock;
     std::shared_ptr<const LaunchList> launchList;
     std::atomic<std::uint32_t> channelMask { 0 };

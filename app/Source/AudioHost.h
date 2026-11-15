@@ -62,6 +62,10 @@ public:
     /// (1..16) and the program number (0..127) as sent.
     std::function<void (int channel, int program)> onProgramChange;
 
+    /// Called on the MIDI thread for every controller message, with the channel
+    /// (1..16), the controller number and its value (0..127).
+    std::function<void (int channel, int controller, int value)> onController;
+
     /// Names of the MIDI inputs the app is listening to.
     juce::StringArray getMidiInputNames() const;
 

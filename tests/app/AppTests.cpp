@@ -1,5 +1,7 @@
 #include "AppTestHelpers.h"
 
+#include "divague/Presets.h"
+
 #include <thread>
 
 using namespace apptest;
@@ -31,16 +33,19 @@ TEST_CASE ("Library: a folder is scanned into songs, setlists and tones")
     CHECK (library.findSetlist ("gig")->songs.size() == 2);
 
     CHECK (library.tones().empty());
-    library.addFactoryTonesIfEmpty();
-    CHECK (library.tones().size() == divague::ampCatalogue().size());
-    CHECK (temp.folder.getChildFile ("tones/modern-raw.json").existsAsFile());
+    library.installPresets();
+    CHECK (library.tones().size() == divague::presetTones().size());
+    CHECK (library.boards().size() == divague::presetBoards().size());
+    CHECK (temp.folder.getChildFile ("tones/metalcore-rhythm.json").existsAsFile());
+    CHECK (temp.folder.getChildFile ("boards/reggae-board.json").existsAsFile());
 
     // A second library on the same folder sees what the first wrote.
     Library again (temp.folder);
     again.scan();
     CHECK (again.tones().size() == library.tones().size());
-    again.addFactoryTonesIfEmpty();
+    again.installPresets();
     CHECK (again.tones().size() == library.tones().size());
+    CHECK (again.boards().size() == library.boards().size());
 }
 
 TEST_CASE ("Library: setlists can be created, copied, edited and deleted")
@@ -542,6 +547,7 @@ TEST_CASE ("Controller: a control moved during a pass becomes automation; otherw
     auto& controller = *rig.controller;
     const std::string toneId = controller.slotTone (0)->id;
     const float original = controller.slotTone (0)->get ("amp.gain");
+    const float masterBefore = controller.slotTone (0)->get ("amp.master");
 
     // Not recording: the tone itself changes, in the rack and in the library.
     controller.moveControl (0, "amp.gain", 0.9f);
@@ -558,7 +564,7 @@ TEST_CASE ("Controller: a control moved during a pass becomes automation; otherw
     controller.stop();
     runAudio (*rig.host, 0.2);
 
-    CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), 0.6, 1e-6);
+    CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), masterBefore, 1e-6);
     const auto* lane = controller.songData().findLane (0, "amp.master");
     REQUIRE (lane != nullptr);
     CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.6f, false), 0.8, 1e-6);
@@ -904,7 +910,7 @@ TEST_CASE ("Library: notices files changed by another program, but not its own w
     addSong (temp.folder, "a", "A", 32.0, false);
     Library library (temp.folder);
     library.scan();
-    library.addFactoryTonesIfEmpty();
+    library.installPresets();
     CHECK (! library.changedOutside());
 
     // Its own edits are not news to it.
@@ -1004,4 +1010,250 @@ TEST_CASE ("SyncService: with a server saved, syncing happens without being aske
     phone.folder.getChildFile ("tones/new.json").replaceWithText (R"({ "id": "new", "name": "New" })");
     client.syncSoon();
     CHECK (pumpUntil ([&] { return mac.folder.getChildFile ("tones/new.json").existsAsFile(); }, 8000));
+}
+
+// --- Presets, pedalboards and the mod strip ---------------------------------------------------
+
+TEST_CASE ("Library: presets are given once and never put back or overwritten")
+{
+    TempFolder temp;
+
+    // A library from before presets existed: it has tones of its own already.
+    temp.folder.getChildFile ("tones/my-lead.json").create();
+    temp.folder.getChildFile ("tones/my-lead.json").replaceWithText (R"({ "format": 1, "id": "my-lead", "name": "My lead", "amp": "boogie-mark" })");
+    temp.folder.getChildFile ("tones/glass-clean.json").replaceWithText (R"({ "format": 2, "id": "glass-clean", "name": "My own glass clean", "chain": [] })");
+
+    Library library (temp.folder);
+    library.scan();
+    library.installPresets();
+    CHECK (library.findTone ("my-lead") != nullptr);
+    CHECK (library.findTone ("metalcore-rhythm") != nullptr);
+    CHECK (library.findTone ("reggae-lead") != nullptr);
+    CHECK (library.findBoard ("metalcore-board") != nullptr);
+    CHECK (library.findTone ("glass-clean")->name == "My own glass clean");      // the player's tone with that id is left alone
+    CHECK (library.tones().size() == divague::presetTones().size() + 1);
+
+    // Every board's tones are there to be found.
+    for (const auto& board : library.boards())
+        for (const auto& slot : board.slots)
+            CHECK (library.findTone (slot.tone) != nullptr);
+
+    // The player deletes one and changes another; the next start leaves both as they are.
+    library.deleteTone ("punk-crunch");
+    auto edited = *library.findTone ("punk-lead");
+    edited.set ("amp.gain", 0.11f);
+    library.saveTone (edited);
+    library.deleteBoard ("punk-board");
+
+    Library again (temp.folder);
+    again.scan();
+    again.installPresets();
+    CHECK (again.findTone ("punk-crunch") == nullptr);
+    CHECK_NEAR (again.findTone ("punk-lead")->get ("amp.gain"), 0.11, 1e-6);
+    CHECK (again.findBoard ("punk-board") == nullptr);
+    CHECK (! again.changedOutside());
+}
+
+TEST_CASE ("Library: pedalboards can be created, changed and deleted")
+{
+    TempFolder temp;
+    Library library (temp.folder);
+    library.scan();
+
+    const auto id = library.createBoard ("Live rig", { { "a", 0.8f }, { "", 1.0f }, { "c", 1.0f }, { "d", 1.0f }, { "e", 1.0f } });
+    CHECK (id == "live-rig");
+    REQUIRE (library.findBoard (id) != nullptr);
+    CHECK (library.findBoard (id)->slots.size() == 4);          // a board holds four
+    CHECK (library.createBoard ("Live rig", {}) == "live-rig-2");
+    CHECK (library.createBoard ("", {}) == "new-board");
+
+    auto board = *library.findBoard (id);
+    board.name = "Live rig, louder";
+    board.slots[0].fader = 1.5f;
+    CHECK (library.saveBoard (board));
+
+    Library again (temp.folder);
+    again.scan();
+    REQUIRE (again.findBoard (id) != nullptr);
+    CHECK (again.findBoard (id)->name == "Live rig, louder");
+    CHECK_NEAR (again.findBoard (id)->slots[0].fader, 1.5, 1e-6);
+    CHECK (again.findBoard (id)->slots[1].tone.empty());
+    CHECK (again.boards().size() == 3);
+
+    CHECK (library.deleteBoard (id));
+    CHECK (! library.deleteBoard (id));
+    CHECK (! temp.folder.getChildFile ("boards/live-rig.json").existsAsFile());
+
+    // Boards sync like the rest of the library.
+    DiskSyncStorage storage (temp.folder, "Test");
+    divague::SyncIndex index;
+    REQUIRE (storage.index (index));
+    CHECK (index.find ("boards/live-rig-2.json") != nullptr);
+}
+
+TEST_CASE ("Controller: a board saved in one song is recalled in another")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    // A new library starts every song on the first preset board, mod strip and all.
+    REQUIRE (controller.slotTone (0) != nullptr);
+    CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
+    CHECK (controller.mod (0).available);
+    CHECK (controller.mod (0).name == "Amp Gain");
+    CHECK (controller.mod (1).name == "Delay Mix");
+    CHECK (controller.slotTone (3)->id == "metalcore-ambient");
+
+    // Build a set of four in song 1 and keep it.
+    controller.assignTone (0, "reggae-rhythm");
+    controller.assignTone (1, "reggae-lead");
+    controller.assignTone (2, "glass-clean");
+    controller.assignTone (3, {});
+    controller.setSlotFader (1, 1.4f);
+    const auto id = controller.saveBoard ("Sunday set");
+    CHECK (id == "sunday-set");
+    REQUIRE (rig.library->findBoard (id) != nullptr);
+    CHECK (rig.library->findBoard (id)->slots.size() == 3);
+
+    // Song 2 has other tones; recall the board there.
+    controller.selectSong (1);
+    CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
+    controller.selectSlot (3);
+    controller.loadBoard (id);
+    CHECK (controller.slotTone (0)->id == "reggae-rhythm");
+    CHECK (controller.slotTone (1)->id == "reggae-lead");
+    CHECK (controller.slotTone (2)->id == "glass-clean");
+    CHECK (controller.slotTone (3) == nullptr);
+    CHECK_NEAR (controller.slotFader (1), 1.4, 1e-6);
+    CHECK (controller.liveSlot() == 0);                 // the slot that was live is empty now: the first tone takes over
+    REQUIRE (controller.slotChain (1) != nullptr);
+    CHECK (controller.slotChain (1)->findBlock ("delay") >= 0);
+
+    // The board is a set of references: the songs are independent of it afterwards.
+    controller.deleteBoard (id);
+    CHECK (rig.library->findBoard (id) == nullptr);
+    CHECK (controller.slotTone (0)->id == "reggae-rhythm");
+    controller.loadBoard ("no-such-board");
+    CHECK (controller.slotTone (0)->id == "reggae-rhythm");
+
+    // And it is saved with the song.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK (reopened.loadUserData ("song-2").slots[1].tone == "reggae-lead");
+}
+
+TEST_CASE ("Controller: the mod strip moves the live tone's mod control without rewriting the tone")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.assignTone (0, "metalcore-lead");        // its mod control is the delay mix, 5% to 50%
+
+    auto mod = controller.mod (0);
+    REQUIRE (mod.available);
+    CHECK (mod.name == "Delay Mix");
+    CHECK (mod.reading == "22%");
+    CHECK_NEAR (mod.position, (0.22 - 0.05) / 0.45, 1e-3);
+
+    controller.setModPosition (0, 1.0f);
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.5, 1e-6);
+    CHECK_NEAR (controller.mod (0).position, 1.0, 1e-6);
+    CHECK (controller.mod (0).reading == "50%");
+    controller.setModPosition (0, 0.0f);
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+
+    // A performance, not an edit: the tone in the library is as it was.
+    CHECK_NEAR (rig.library->findTone ("metalcore-lead")->get ("delay.mix"), 0.22, 1e-6);
+    CHECK (controller.songData().lanes.empty());
+
+    // During a recording pass the same move is written into the song.
+    controller.setRecording (true);
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 0.6);
+    controller.setModPosition (0, 1.0f);
+    runAudio (*rig.host, 0.6);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    const auto* lane = controller.songData().findLane (0, "delay.mix");
+    REQUIRE (lane != nullptr);
+    CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.22f, false), 0.5, 1e-6);
+
+    // An empty slot, a tone without a mod control, and nonsense slots have no strip.
+    controller.assignTone (3, {});
+    CHECK (! controller.mod (3).available);
+    CHECK (! controller.mod (9).available);
+    controller.setModPosition (3, 0.5f);
+    controller.setModPosition (-1, 0.5f);
+
+    // Choosing another control, or none, in the tone builder is followed at once.
+    controller.editTone ("metalcore-lead", [] (divague::Tone& tone) { tone.mod = { "amp.gain", 0.2f, 0.8f }; });
+    CHECK (controller.mod (0).name == "Amp Gain");
+    controller.setModPosition (0, 0.5f);
+    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.5, 1e-6);
+    controller.editTone ("metalcore-lead", [] (divague::Tone& tone) { tone.mod = {}; });
+    CHECK (! controller.mod (0).available);
+
+    // A mod control whose block has been removed from the chain simply goes quiet.
+    controller.editTone ("metalcore-lead", [] (divague::Tone& tone)
+    {
+        tone.mod = { "delay.mix", 0.0f, 1.0f };
+        tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(), [] (const divague::BlockState& b) { return b.id == "delay"; }), tone.chain.end());
+    });
+    CHECK (! controller.mod (0).available);
+}
+
+TEST_CASE ("Controller: an expression pedal moves the live tone's mod control from the MIDI thread")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.assignTone (0, "metalcore-lead");        // delay mix, 5% to 50%
+    controller.assignTone (1, "glass-clean");           // reverb mix, 0% to 60%
+    CHECK (controller.expressionController() == 11);
+    CHECK (controller.lastControllerReceived() == "none yet");
+
+    std::thread pedal ([&controller] { controller.handleController (1, 11, 127); });
+    pedal.join();
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.5, 1e-6);
+    CHECK_NEAR (controller.mod (0).position, 1.0, 1e-6);
+    CHECK (controller.lastControllerReceived() == "controller 11 at 127");
+
+    controller.handleController (1, 11, 0);
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+
+    // Other controllers are not the pedal.
+    controller.handleController (1, 7, 127);
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+
+    // It follows whichever tone is live, and leaves the others where they are.
+    controller.selectSlot (1);
+    controller.handleController (3, 11, 127);
+    CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.6, 1e-6);
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+
+    // The pedal's controller number can be changed to suit the pedal.
+    controller.setExpressionController (4);
+    controller.handleController (1, 11, 0);
+    CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.6, 1e-6);
+    controller.handleController (1, 4, 0);
+    CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.0, 1e-6);
+    controller.setExpressionController (900);
+    CHECK (controller.expressionController() == 127);
+
+    // While tuning there is no live tone, and nothing to move.
+    controller.setTuning (true);
+    controller.handleController (1, 127, 64);
+    controller.setTuning (false);
+
+    // Moved during a recording pass, the pedal is written into the song.
+    controller.setExpressionController (11);
+    controller.selectSlot (0);
+    controller.setRecording (true);
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 0.6);
+    controller.handleController (1, 11, 127);
+    runAudio (*rig.host, 0.6);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    REQUIRE (controller.songData().findLane (0, "delay.mix") != nullptr);
+    CHECK_NEAR (divague::valueAt (controller.songData().findLane (0, "delay.mix")->points, 1.6, 0.22f, false), 0.5, 1e-6);
 }

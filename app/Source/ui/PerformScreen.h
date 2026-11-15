@@ -56,6 +56,26 @@ private:
     int blink = 0;
 };
 
+/// The mod strip: slide a finger along it as on a mod wheel to move the live
+/// tone's mod control. An expression pedal moves the same control, and the
+/// strip follows it.
+class ModStrip final : public juce::Component
+{
+public:
+    explicit ModStrip (Controller& controllerToUse) : controller (controllerToUse) {}
+
+    /// Follows the live tone and whatever else moves its control; call regularly.
+    void tick();
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override { mouseDrag (e); }
+    void mouseDrag (const juce::MouseEvent&) override;
+
+private:
+    Controller& controller;
+    Controller::Mod shown;
+};
+
 /// The screen to play from: the song as pads, transport, and the song's tones.
 class PerformScreen final : public juce::Component, private juce::ChangeListener
 {
@@ -79,6 +99,7 @@ private:
     std::function<void()> showMix;
 
     PadGrid grid;
+    ModStrip modStrip;
     SlotToneHost editedSlot;
     ToneBuilder editor;
     Segmented modeSwitch { { "Practice", "Live" } };

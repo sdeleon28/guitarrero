@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
+#include "divague/Pedalboard.h"
 #include "divague/Session.h"
 #include "divague/Song.h"
 #include "divague/SongData.h"
@@ -56,15 +57,29 @@ public:
     const std::vector<divague::Tone>& tones() const noexcept { return allTones; }
     const divague::Tone* findTone (const std::string& id) const noexcept;
     std::string createTone (const std::string& name, const std::string& ampId);
+
+    /// A new tone that starts as a copy of another, under a name of its own.
+    std::string createToneFrom (const divague::Tone& source, const std::string& name);
     std::string duplicateTone (const std::string& id);
     /// Stores a tone. With writeToDisk false only the copy in memory changes,
     /// for edits that arrive many times a second; save it properly afterwards.
     bool saveTone (const divague::Tone& tone, bool writeToDisk = true);
     bool deleteTone (const std::string& id);
 
-    /// Writes one factory tone per amp when the library has none, so that a new
-    /// installation makes a sound straight away.
-    void addFactoryTonesIfEmpty();
+    // --- pedalboards -----------------------------------------------------------
+    const std::vector<divague::Pedalboard>& boards() const noexcept { return allBoards; }
+    const divague::Pedalboard* findBoard (const std::string& id) const noexcept;
+
+    /// Saves a set of slots as a new board and returns its id.
+    std::string createBoard (const std::string& name, const std::vector<divague::SlotAssignment>& slots);
+    bool saveBoard (const divague::Pedalboard& board);
+    bool deleteBoard (const std::string& id);
+
+    /// Copies the preset tones and boards the app comes with into the library,
+    /// once: a new library gets them all, and an existing one gets those added
+    /// since it was last given any. A preset the player changed or deleted is
+    /// never put back.
+    void installPresets();
 
     // --- audio (safe on a background thread) -----------------------------------
 
@@ -89,6 +104,7 @@ private:
     std::vector<divague::Song> allSongs;
     std::vector<divague::Setlist> allSetlists;
     std::vector<divague::Tone> allTones;
+    std::vector<divague::Pedalboard> allBoards;
 };
 
 /// A library folder as sync sees it. Hashes are cached by size and modification

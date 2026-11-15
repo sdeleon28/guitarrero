@@ -147,6 +147,8 @@ void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMes
 {
     if (message.isProgramChange() && onProgramChange)
         onProgramChange (message.getChannel(), message.getProgramChangeNumber());
+    else if (message.isController() && onController)
+        onController (message.getChannel(), message.getControllerNumber(), message.getControllerValue());
 }
 
 double AudioHost::getSampleRate() const

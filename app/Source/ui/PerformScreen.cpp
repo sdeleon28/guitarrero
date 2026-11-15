@@ -218,12 +218,74 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
         onLoopChosen();
 }
 
+// --- ModStrip -----------------------------------------------------------------------------
+
+void ModStrip::tick()
+{
+    const auto now = controller.mod (controller.liveSlot());
+    if (now.available != shown.available || now.name != shown.name || now.reading != shown.reading
+        || std::abs (now.position - shown.position) > 0.002f)
+    {
+        shown = now;
+        repaint();
+    }
+}
+
+void ModStrip::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! shown.available || getHeight() <= 24)
+        return;
+    // The strip is a ribbon: the control goes to where the finger is.
+    const float position = 1.0f - juce::jlimit (0.0f, 1.0f, ((float) e.y - 12.0f) / ((float) getHeight() - 24.0f));
+    controller.setModPosition (controller.liveSlot(), position);
+    tick();
+}
+
+void ModStrip::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    const float radius = juce::jmin (theme::corner, bounds.getWidth() * 0.5f);
+    g.setColour (theme::raised);
+    g.fillRoundedRectangle (bounds, radius);
+
+    if (shown.available)
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path track;
+        track.addRoundedRectangle (bounds, radius);
+        g.reduceClipRegion (track);
+        const float top = 12.0f + (1.0f - shown.position) * (bounds.getHeight() - 24.0f);
+        g.setColour (theme::faint);
+        g.fillRect (bounds.withTop (top));
+        g.setColour (theme::active);
+        g.fillRect (juce::Rectangle<float> (bounds.getX(), top - 1.5f, bounds.getWidth(), 3.0f));
+    }
+
+    // What it moves, written up the strip, and where it stands along the bottom.
+    g.setColour (shown.available ? theme::text : theme::faint);
+    g.setFont (theme::font (12.0f, true));
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, bounds.getCentreX(), bounds.getCentreY()));
+        const auto along = juce::Rectangle<float> (bounds.getHeight() - 40.0f, bounds.getWidth()).withCentre (bounds.getCentre());
+        g.drawText (shown.available ? shown.name.toUpperCase() : juce::String ("NO MOD"), along.toNearestInt(), juce::Justification::centred, true);
+    }
+    if (shown.available)
+    {
+        g.setFont (theme::font (10.5f));
+        g.setColour (theme::text.withAlpha (0.85f));
+        g.drawFittedText (shown.reading, getLocalBounds().removeFromBottom (18).reduced (1, 0), juce::Justification::centred, 1, 0.7f);
+    }
+}
+
 // --- PerformScreen ----------------------------------------------------------------------
 
 PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()> openMix)
-    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), editedSlot (controllerToUse), editor (editedSlot)
+    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse),
+      editedSlot (controllerToUse), editor (editedSlot)
 {
     addAndMakeVisible (grid);
+    addAndMakeVisible (modStrip);
     addChildComponent (editor);
     addAndMakeVisible (modeSwitch);
     addAndMakeVisible (inputMeter);
@@ -371,12 +433,14 @@ void PerformScreen::refresh()
     }
 
     shownStatus = statusLine();
+    modStrip.tick();
     repaint (headerArea);
 }
 
 void PerformScreen::tick()
 {
     grid.tick();
+    modStrip.tick();
     inputMeter.setLevel (controller.session().rack().readInputPeak());
     outputMeter.setLevel (controller.session().readOutputPeak());
 
@@ -463,6 +527,8 @@ void PerformScreen::resized()
         bottom.removeFromLeft (theme::gap);
     }
 
+    modStrip.setBounds (area.removeFromRight (44));
+    area.removeFromRight (theme::gap + 2);
     grid.setBounds (area);
     editor.setBounds (area);
 }

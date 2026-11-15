@@ -1,5 +1,7 @@
 #include "TonesScreen.h"
 
+#include "divague/Presets.h"
+
 namespace
 {
     juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
@@ -97,19 +99,44 @@ void TonesScreen::select (const std::string& toneId)
 
 void TonesScreen::newTone()
 {
+    // Start from a ready-made chain for the job, or from a bare amp.
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Start from");
+    const auto& presets = divague::presetTones();
+    juce::String style;
+    for (int i = 0; i < (int) presets.size(); ++i)
+    {
+        if (style != text (presets[(size_t) i].style))
+        {
+            style = text (presets[(size_t) i].style);
+            menu.addSectionHeader (style);
+        }
+        menu.addItem (1000 + i, text (presets[(size_t) i].name));
+    }
+
+    juce::PopupMenu bare;
     const auto& amps = divague::ampCatalogue();
     for (int i = 0; i < (int) amps.size(); ++i)
-        menu.addItem (i + 1, juce::String (amps[(size_t) i].name) + "   " + amps[(size_t) i].description);
+        bare.addItem (i + 1, juce::String (amps[(size_t) i].name) + "   " + amps[(size_t) i].description);
+    menu.addSeparator();
+    menu.addSubMenu ("Just an amp and cabinet", bare);
 
     juce::Component::SafePointer<TonesScreen> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (newButton), [safe] (int result)
     {
         if (safe == nullptr || result <= 0)
             return;
-        const auto& amp = divague::ampCatalogue()[(size_t) result - 1];
-        const auto id = safe->controller.library().createTone (amp.name, amp.id);
+        auto& library = safe->controller.library();
+        std::string id;
+        if (result >= 1000)
+        {
+            const auto& preset = divague::presetTones()[(size_t) result - 1000];
+            id = library.createToneFrom (preset, preset.name + " copy");
+        }
+        else
+        {
+            const auto& amp = divague::ampCatalogue()[(size_t) result - 1];
+            id = library.createTone (amp.name, amp.id);
+        }
         safe->controller.libraryEdited();
         safe->select (id);
     });
@@ -124,13 +151,10 @@ void TonesScreen::refresh()
     for (int i = 0; i < (int) tones.size(); ++i)
     {
         const auto& tone = tones[(size_t) i];
-        // What it is made of: its amp and cabinet, and how many blocks in all.
-        juce::String detail;
+        // What it is for and what it is made of.
+        juce::String detail = text (tone.style);
         if (const auto* amp = tone.firstOfType ("amp"))
             if (const auto* option = divague::findBlockType ("amp")->findChoice (amp->choice))
-                detail = text (option->name);
-        if (const auto* cab = tone.firstOfType ("cab"))
-            if (const auto* option = divague::findBlockType ("cab")->findChoice (cab->choice))
                 detail += (detail.isEmpty() ? "" : "   ") + text (option->name);
         detail += (detail.isEmpty() ? "" : "   ") + juce::String ((int) tone.chain.size()) + (tone.chain.size() == 1 ? " block" : " blocks");
 

@@ -11,6 +11,7 @@ identical by syncing, so anything can be edited on either device.
       songs/<song-id>/takes/guitar.flac   the reference take: the dry guitar recorded against the song (24-bit mono, frame 0 on beat 0)
       setlists/<setlist-id>.json    an ordered list of songs
       tones/<tone-id>.json          the tone library
+      boards/<board-id>.json        pedalboards: sets of four tones that go together
       bitwig/<project>.json         marker exports written by GroupCtl (Mac only, not synced)
       .divague/                     this device's private state (sync base, hash cache, trash; not synced)
 
@@ -118,6 +119,11 @@ A tone is a chain of blocks, played from first to last.
 }
 ```
 
+- `style` (optional) is a label to browse by, such as `Metalcore` or `Clean`.
+  `instrument` is `guitar` unless the tone says `bass`.
+- `mod` (optional) names the one control that the mod strip and an expression
+  pedal move, and how far: `{ "control": "delay.mix", "from": 0.05, "to": 0.5 }`.
+  The bottom of the strip gives `from`, the top `to`; `from` may be the larger.
 - `type` is a kind of block from the app's catalogue (`gate`, `comp`, `boost`,
   `amp`, `cab`, `eq`, `stutter`, `delay`, `reverb`, `volume`). `choice` picks
   the variant for kinds that have variants: which amp, which cabinet.
@@ -137,6 +143,32 @@ Tones written before chains existed (`"format": 1`, with `amp`, `cab` and one
 flat `params` object) are read as the fixed chain they used to be: gate, comp,
 boost, amp, cab, eq, stutter, delay, reverb, volume, each block's id being its
 type. They are saved in the form above the next time they change.
+
+## boards/<id>.json
+
+```json
+{
+  "format": 1,
+  "id": "metalcore-board",
+  "name": "Metalcore",
+  "instrument": "guitar",
+  "slots": [
+    { "tone": "metalcore-rhythm", "fader": 1.0 },
+    { "tone": "metalcore-lead", "fader": 1.0 },
+    { "tone": "metalcore-clean", "fader": 1.0 },
+    { "tone": "metalcore-ambient", "fader": 1.0 }
+  ]
+}
+```
+
+A pedalboard is what a song's `slots` hold, saved under a name: up to four
+tones of the library, by id, with their levels. Loading a board into a song
+copies these into the song's `slots`; the two are independent afterwards. An
+empty `tone` is an empty slot.
+
+The preset tones and boards the app comes with are copied into a library once.
+What a library has been given is noted in `.divague/presets.json`, so a preset
+the player changed or deleted is not put back.
 
 ## Bitwig markers export (GroupCtl → prep tool)
 
@@ -186,7 +218,7 @@ Requests carry the pairing code the server prints in an `X-Divague-Key` header.
   }
   ```
 
-  Lists every file under `songs/`, `setlists/` and `tones/`. `library` is the
+  Lists every file under `songs/`, `setlists/`, `tones/` and `boards/`. `library` is the
   folder being served, by which a device recognises its own library. `modified` is
   milliseconds since the Unix epoch; `hash` is the FNV-1a 64-bit hash of the
   content as 16 hex digits.

@@ -1,5 +1,7 @@
 #include "Library.h"
 
+#include "divague/Presets.h"
+
 namespace
 {
     std::string readText (const juce::File& file)
@@ -74,7 +76,7 @@ namespace
 
 Library::Library (const juce::File& folder) : rootFolder (folder)
 {
-    for (const char* sub : { "songs", "setlists", "tones", ".divague" })
+    for (const char* sub : { "songs", "setlists", "tones", "boards", ".divague" })
         rootFolder.getChildFile (sub).createDirectory();
 }
 
@@ -100,7 +102,7 @@ juce::int64 Library::fingerprint() const
 {
     // Names, sizes and modification times of everything but the audio.
     juce::int64 sum = 0;
-    for (const char* top : { "songs", "setlists", "tones" })
+    for (const char* top : { "songs", "setlists", "tones", "boards" })
         for (const auto& entry : juce::RangedDirectoryIterator (rootFolder.getChildFile (top), true, "*.json", juce::File::findFiles))
         {
             const auto file = entry.getFile();
@@ -119,6 +121,7 @@ void Library::scan()
     allSongs.clear();
     allSetlists.clear();
     allTones.clear();
+    allBoards.clear();
 
     for (const auto& folder : rootFolder.getChildFile ("songs").findChildFiles (juce::File::findDirectories, false))
     {
@@ -147,6 +150,15 @@ void Library::scan()
     }
     std::sort (allTones.begin(), allTones.end(),
                [] (const divague::Tone& a, const divague::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+
+    for (const auto& file : rootFolder.getChildFile ("boards").findChildFiles (juce::File::findFiles, false, "*.json"))
+    {
+        divague::Pedalboard board;
+        if (divague::parsePedalboard (readText (file), board) && board.id == file.getFileNameWithoutExtension().toStdString())
+            allBoards.push_back (std::move (board));
+    }
+    std::sort (allBoards.begin(), allBoards.end(),
+               [] (const divague::Pedalboard& a, const divague::Pedalboard& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
     remember();
 }
 
@@ -297,6 +309,14 @@ std::string Library::createTone (const std::string& name, const std::string& amp
     return saveTone (tone) ? tone.id : std::string();
 }
 
+std::string Library::createToneFrom (const divague::Tone& source, const std::string& name)
+{
+    divague::Tone tone = source;
+    tone.name = name.empty() ? source.name : name;
+    tone.id = divague::uniqueSlug (tone.name, idsOf (allTones));
+    return saveTone (tone) ? tone.id : std::string();
+}
+
 std::string Library::duplicateTone (const std::string& id)
 {
     const auto* original = findTone (id);
@@ -319,12 +339,81 @@ bool Library::deleteTone (const std::string& id)
     return true;
 }
 
-void Library::addFactoryTonesIfEmpty()
+// --- pedalboards ------------------------------------------------------------------------
+
+const divague::Pedalboard* Library::findBoard (const std::string& id) const noexcept
 {
-    if (! allTones.empty())
+    for (const auto& board : allBoards)
+        if (board.id == id)
+            return &board;
+    return nullptr;
+}
+
+bool Library::saveBoard (const divague::Pedalboard& board)
+{
+    if (board.id.empty())
+        return false;
+    if (! writeText (rootFolder.getChildFile ("boards").getChildFile (juce::String (board.id) + ".json"), divague::toJson (board)))
+        return false;
+    remember();
+
+    for (auto& existing : allBoards)
+        if (existing.id == board.id)
+        {
+            existing = board;
+            return true;
+        }
+    allBoards.push_back (board);
+    return true;
+}
+
+std::string Library::createBoard (const std::string& name, const std::vector<divague::SlotAssignment>& slots)
+{
+    divague::Pedalboard board;
+    board.name = name.empty() ? "New board" : name;
+    board.id = divague::uniqueSlug (board.name, idsOf (allBoards));
+    board.slots = slots;
+    if ((int) board.slots.size() > divague::maxSongSlots)
+        board.slots.resize ((size_t) divague::maxSongSlots);
+    return saveBoard (board) ? board.id : std::string();
+}
+
+bool Library::deleteBoard (const std::string& id)
+{
+    if (findBoard (id) == nullptr)
+        return false;
+    rootFolder.getChildFile ("boards").getChildFile (juce::String (id) + ".json").deleteFile();
+    remember();
+    allBoards.erase (std::remove_if (allBoards.begin(), allBoards.end(),
+                                     [&id] (const divague::Pedalboard& b) { return b.id == id; }), allBoards.end());
+    return true;
+}
+
+void Library::installPresets()
+{
+    // What this library was last given is noted beside it, not in it: every
+    // device installs for itself, and they all write the same files.
+    const auto marker = rootFolder.getChildFile (".divague").getChildFile ("presets.json");
+    const int given = (int) juce::JSON::parse (marker)["version"];
+    if (given >= divague::presetVersion)
         return;
-    for (const auto& amp : divague::ampCatalogue())
-        createTone (amp.name, amp.id);
+
+    for (const auto& tone : divague::presetTones())
+        if (divague::presetIntroducedIn (tone.id) > given && findTone (tone.id) == nullptr)
+            saveTone (tone);
+    for (const auto& board : divague::presetBoards())
+        if (divague::presetIntroducedIn (board.id) > given && findBoard (board.id) == nullptr)
+            saveBoard (board);
+
+    std::sort (allTones.begin(), allTones.end(),
+               [] (const divague::Tone& a, const divague::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+    std::sort (allBoards.begin(), allBoards.end(),
+               [] (const divague::Pedalboard& a, const divague::Pedalboard& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+
+    auto note = std::make_unique<juce::DynamicObject>();
+    note->setProperty ("version", divague::presetVersion);
+    marker.getParentDirectory().createDirectory();
+    marker.replaceWithText (juce::JSON::toString (juce::var (note.release())));
 }
 
 // --- audio ---------------------------------------------------------------------------
@@ -413,7 +502,7 @@ bool DiskSyncStorage::index (divague::SyncIndex& out)
     auto* known = cached.getDynamicObject();
     auto fresh = std::make_unique<juce::DynamicObject>();
 
-    for (const char* top : { "songs", "setlists", "tones" })
+    for (const char* top : { "songs", "setlists", "tones", "boards" })
     {
         for (const auto& entry : juce::RangedDirectoryIterator (root.getChildFile (top), true, "*", juce::File::findFiles))
         {

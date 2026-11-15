@@ -113,6 +113,10 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     add ("Click is on", &clickButton);
     add ("Measured", &useMeasuredButton);
 
+    caption ("Expression pedal");
+    add ("Pedal sends", &pedalUp, &pedalDown);
+    add ("Last controller");
+
     caption ("Tone server");
     add ("Server", &hostButton);
     add ("Pairing code", &codeButton);
@@ -137,6 +141,14 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     delayUp.onClick = [this] { controller.setLaunchDelayMs (controller.launchDelayMs() + 1.0); };
     delayDown.setRepeatSpeed (400, 40);
     delayUp.setRepeatSpeed (400, 40);
+
+    for (auto* button : { &pedalDown, &pedalUp })
+    {
+        button->getProperties().set (buttonStyle::quiet, true);
+        button->setRepeatSpeed (400, 60);
+    }
+    pedalDown.onClick = [this] { controller.setExpressionController (controller.expressionController() - 1); };
+    pedalUp.onClick = [this] { controller.setExpressionController (controller.expressionController() + 1); };
 
     useMeasuredButton.onClick = [this]
     {
@@ -256,6 +268,9 @@ void SettingsScreen::refresh()
                              : measured < 0.0 ? juce::String ("Send a program change, then start the click")
                              : juce::String (measured, 1) + " ms";
     useMeasuredButton.setEnabled (measured >= 0.0);
+
+    row ("Pedal sends").reading = "controller " + juce::String (controller.expressionController()) + ", which moves the live tone's mod control";
+    row ("Last controller").reading = controller.lastControllerReceived();
 
     hostButton.setButtonText (sync.savedHost().isEmpty() ? juce::String ("Set address") : sync.savedHost());
     codeButton.setButtonText (sync.savedCode().isEmpty() ? juce::String ("Set code") : sync.savedCode());

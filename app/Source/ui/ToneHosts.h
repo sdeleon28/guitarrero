@@ -26,6 +26,13 @@ public:
 
     bool isAutomated (const std::string& key) const override { return controller.songData().findLane (slot, key) != nullptr; }
 
+    bool supportsMod() const override { return true; }
+    void setMod (const divague::ModControl& mod) override
+    {
+        if (const auto* t = tone())
+            controller.editTone (t->id, [&mod] (divague::Tone& edited) { edited.mod = mod; });
+    }
+
 private:
     Controller& controller;
     int slot = 0;
@@ -53,6 +60,12 @@ public:
     }
 
     void edit (const std::function<void (divague::Tone&)>& change) override { controller.editTone (toneId, change); }
+
+    bool supportsMod() const override { return true; }
+    void setMod (const divague::ModControl& mod) override
+    {
+        controller.editTone (toneId, [&mod] (divague::Tone& edited) { edited.mod = mod; });
+    }
 
 private:
     Controller& controller;

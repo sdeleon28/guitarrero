@@ -62,7 +62,7 @@ public:
             bar->format = [reading] (float v) { return juce::String (reading (v)); };
             bar->setDefaultValue (spec.defaultValue);
             bar->onChange = [this, key] (float v) { owner.host.setValue (key, v); };
-            bar->onMenu = [this, key, bar] { chooseMacro (key, *bar); };
+            bar->onMenu = [this, key, bar] { showControlMenu (key, *bar); };
             addAndMakeVisible (bar);
         }
         refresh();
@@ -91,8 +91,12 @@ public:
                 bars[i]->setValue (owner.host.value (key));
             bars[i]->setDimmed (! on);
             bars[i]->setMarked (owner.host.isAutomated (key));
-            const int macro = owner.host.macroFor (key);
-            bars[i]->setBadge (macro >= 0 ? "M" + juce::String (macro + 1) : juce::String());
+            // Tags: the mod strip's control, and the macro knob the host automates it by.
+            const auto* tone = owner.host.tone();
+            juce::String badge = tone != nullptr && tone->mod.control == key ? "MOD" : "";
+            if (const int macro = owner.host.macroFor (key); macro >= 0)
+                badge += (badge.isEmpty() ? "M" : " M") + juce::String (macro + 1);
+            bars[i]->setBadge (badge);
         }
     }
 
@@ -181,26 +185,40 @@ private:
         });
     }
 
-    void chooseMacro (const std::string& key, ValueBar& bar)
+    void showControlMenu (const std::string& key, ValueBar& bar)
     {
-        const int count = owner.host.numMacros();
-        if (count <= 0)
+        const int macros = owner.host.numMacros();
+        const bool mod = owner.host.supportsMod();
+        if (macros <= 0 && ! mod)
             return;
 
         juce::PopupMenu menu;
-        const int current = owner.host.macroFor (key);
-        menu.addSectionHeader ("Macro knob for the host to automate");
-        menu.addItem (1, "None", true, current < 0);
-        for (int i = 0; i < count; ++i)
-            menu.addItem (i + 2, "Macro " + juce::String (i + 1), true, current == i);
+        const auto* tone = owner.host.tone();
+        const bool isMod = tone != nullptr && tone->mod.control == key;
+        if (mod)
+        {
+            menu.addSectionHeader ("Mod strip and expression pedal");
+            menu.addItem (1000, "Move this control", true, isMod);
+        }
+        if (macros > 0)
+        {
+            const int current = owner.host.macroFor (key);
+            menu.addSectionHeader ("Macro knob for the host to automate");
+            menu.addItem (1, "None", true, current < 0);
+            for (int i = 0; i < macros; ++i)
+                menu.addItem (i + 2, "Macro " + juce::String (i + 1), true, current == i);
+        }
 
         juce::Component::SafePointer<Panel> safe (this);
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key] (int result)
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key, isMod] (int result)
         {
             if (safe == nullptr || result <= 0)
                 return;
-            safe->owner.host.assignMacro (key, result - 2);
-            safe->refresh();
+            if (result == 1000)
+                safe->owner.host.setMod (isMod ? divague::ModControl() : divague::ModControl { key, 0.0f, 1.0f });
+            else
+                safe->owner.host.assignMacro (key, result - 2);
+            safe->owner.refresh();
         });
     }
 
@@ -217,6 +235,10 @@ ToneBuilder::ToneBuilder (ToneHost& hostToUse) : host (hostToUse)
 {
     for (const auto* type : divague::blockCatalogue())
         chips.push_back ({ type, {} });
+
+    modButton.getProperties().set (buttonStyle::quiet, true);
+    modButton.onClick = [this] { chooseMod(); };
+    addChildComponent (modButton);
     refresh();
     startTimerHz (15);
 }
@@ -293,8 +315,79 @@ void ToneBuilder::refresh()
         panel->refresh();
     }
 
+    modButton.setButtonText (describeMod());
     layout();
     repaint();
+}
+
+juce::String ToneBuilder::describeMod() const
+{
+    const auto* tone = host.tone();
+    if (tone == nullptr || ! tone->mod.isSet())
+        return "Mod strip: nothing yet";
+
+    std::string blockId, paramId;
+    const auto* block = divague::splitKey (tone->mod.control, blockId, paramId) ? tone->findBlock (blockId) : nullptr;
+    const auto* type = block != nullptr ? divague::findBlockType (block->type) : nullptr;
+    const int param = type != nullptr ? type->findParam (paramId) : -1;
+    if (param < 0)
+        return "Mod strip: its control is gone";
+
+    const auto& spec = type->params[(size_t) param];
+    return "Mod strip: " + juce::String (type->name) + " " + spec.name + ", " + juce::String (spec.text (tone->mod.from))
+           + " to " + juce::String (spec.text (tone->mod.to));
+}
+
+void ToneBuilder::chooseMod()
+{
+    const auto* tone = host.tone();
+    if (tone == nullptr)
+        return;
+
+    // Every control of every block, by block; then how far the strip moves the chosen one.
+    juce::PopupMenu menu;
+    std::vector<std::string> keys;
+    menu.addItem (1, "Nothing", true, ! tone->mod.isSet());
+    menu.addSeparator();
+    for (const auto& block : tone->chain)
+    {
+        const auto* type = divague::findBlockType (block.type);
+        if (type == nullptr || type->params.empty())
+            continue;
+        juce::PopupMenu controls;
+        for (const auto& spec : type->params)
+        {
+            keys.push_back (divague::makeKey (block.id, spec.id));
+            controls.addItem (100 + (int) keys.size() - 1, spec.name, true, tone->mod.control == keys.back());
+        }
+        menu.addSubMenu (block.id == block.type ? juce::String (type->name) : juce::String (type->name) + " (" + text (block.id) + ")", controls);
+    }
+    if (tone->mod.isSet())
+    {
+        menu.addSeparator();
+        menu.addSectionHeader ("How far the strip moves it");
+        menu.addItem (2, "The whole range");
+        menu.addItem (3, "Bottom of the strip: where the control is now");
+        menu.addItem (4, "Top of the strip: where the control is now");
+        menu.addItem (5, "Swap top and bottom");
+    }
+
+    juce::Component::SafePointer<ToneBuilder> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (modButton), [safe, keys] (int result)
+    {
+        if (safe == nullptr || result <= 0 || safe->host.tone() == nullptr)
+            return;
+        divague::ModControl mod = safe->host.tone()->mod;
+        const float now = safe->host.value (mod.control);
+        if (result == 1)        mod = {};
+        else if (result == 2)   { mod.from = 0.0f; mod.to = 1.0f; }
+        else if (result == 3)   mod.from = now;
+        else if (result == 4)   mod.to = now;
+        else if (result == 5)   std::swap (mod.from, mod.to);
+        else if (result >= 100) mod = { keys[(size_t) result - 100], 0.0f, 1.0f };
+        safe->host.setMod (mod);
+        safe->refresh();
+    });
 }
 
 void ToneBuilder::select (const std::string& blockId)
@@ -322,7 +415,7 @@ void ToneBuilder::layout()
     }
     else
     {
-        const float paletteHeight = juce::jmin (96.0f, area.getHeight() * 0.36f);
+        const float paletteHeight = juce::jmin (104.0f, area.getHeight() * 0.38f);
         paletteArea = area.removeFromBottom (paletteHeight);
         area.removeFromBottom (8.0f);
         chainArea = area;
@@ -363,7 +456,7 @@ void ToneBuilder::layout()
     // The palette: every kind of block, in rows.
     if (! paletteArea.isEmpty())
     {
-        auto palette = paletteArea.withTrimmedTop (22.0f);
+        auto palette = paletteArea.withTrimmedTop (32.0f);
         const int perRow = palette.getWidth() < 620.0f ? (int) std::ceil ((float) chips.size() / 2.0f) : (int) chips.size();
         const int rows = ((int) chips.size() + perRow - 1) / perRow;
         const float chipGap = 6.0f;
@@ -378,6 +471,12 @@ void ToneBuilder::layout()
         for (auto& chip : chips)
             chip.bounds = {};
     }
+
+    // What the mod strip moves, shown and set beside the palette's caption.
+    const bool showMod = ! paletteArea.isEmpty() && host.supportsMod() && host.tone() != nullptr;
+    modButton.setVisible (showMod);
+    if (showMod)
+        modButton.setBounds (paletteArea.withHeight (28.0f).removeFromRight (juce::jmin (330.0f, paletteArea.getWidth() * 0.62f)).toNearestInt());
 }
 
 void ToneBuilder::resized()
@@ -654,8 +753,8 @@ void ToneBuilder::paint (juce::Graphics& g)
     {
         g.setFont (theme::font (12.0f, true));
         g.setColour (theme::dim);
-        g.drawText ("DRAG A BLOCK UP TO ADD IT, DRAG ONE OFF THE CHAIN TO REMOVE IT", paletteArea.withHeight (18.0f).toNearestInt(),
-                    juce::Justification::centredLeft);
+        g.drawText (modButton.isVisible() ? "DRAG A BLOCK UP TO ADD IT" : "DRAG A BLOCK UP TO ADD IT, DRAG ONE OFF THE CHAIN TO REMOVE IT",
+                    paletteArea.withHeight (28.0f).toNearestInt(), juce::Justification::centredLeft);
         for (const auto& chip : chips)
         {
             g.setColour (theme::surface);

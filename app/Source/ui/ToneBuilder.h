@@ -26,6 +26,11 @@ public:
     /// Whether a control is automated by the song, which the builder marks.
     virtual bool isAutomated (const std::string& /*key*/) const { return false; }
 
+    /// The one control of the tone that the mod strip and an expression pedal
+    /// move. A host that has no use for it leaves these alone.
+    virtual bool supportsMod() const { return false; }
+    virtual void setMod (const divague::ModControl& /*mod*/) {}
+
     /// Macro knobs a control can be assigned to (the plugin's host-automatable
     /// controls). None in the app.
     virtual int numMacros() const { return 0; }
@@ -76,6 +81,8 @@ private:
 
     void timerCallback() override;
     void layout();
+    void chooseMod();
+    juce::String describeMod() const;
     int tileAt (juce::Point<float> point) const;
     int chipAt (juce::Point<float> point) const;
     int insertionIndexAt (juce::Point<float> point) const;
@@ -89,6 +96,7 @@ private:
     std::vector<Chip> chips;
     std::string selected;
     std::unique_ptr<Panel> panel;
+    juce::TextButton modButton;
     juce::Rectangle<float> chainArea, paletteArea;
     int numRows = 1;
     juce::String shownShape;

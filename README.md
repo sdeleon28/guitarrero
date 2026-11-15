@@ -26,6 +26,15 @@ library of songs, setlists and tones in sync.
   and any number. The builder shows the whole chain from above; drag a block
   to move it, drag one up from the palette to add it, drag it off the chain to
   remove it, tap it to get its controls.
+- **Presets.** Ready-made tones for metalcore, punk, grunge, clean and reggae,
+  each a starting point to change or copy.
+- **Pedalboards.** A board is four tones that go together, with their levels.
+  Build one in a song, save it, recall it in another; the app comes with a
+  board for each style.
+- **Mod strip.** Every tone names one control for the strip at the side of the
+  Play screen, which is played like a mod wheel; a MIDI expression pedal moves
+  the same control. The tone builder sets which control it is and how far it
+  travels.
 - **In the DAW too.** The same tone builder is a VST3 and AU plugin, *Divague
   Tone*, reading and writing the same library. A project keeps its own copy of
   the tone it uses, so old mixes recall exactly; the plugin says when the

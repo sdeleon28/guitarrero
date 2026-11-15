@@ -80,7 +80,8 @@ void ValueBar::paint (juce::Graphics& g)
     if (badge.isNotEmpty())
     {
         const int nameWidth = juce::GlyphArrangement::getStringWidthInt (theme::font (height, true), title);
-        auto tag = inner.withX (inner.getX() + nameWidth + 8).withWidth (34).withSizeKeepingCentre (34, juce::jmin (20, getHeight() - 8));
+        const int tagWidth = juce::GlyphArrangement::getStringWidthInt (theme::font (11.0f, true), badge) + 12;
+        auto tag = inner.withX (inner.getX() + nameWidth + 8).withWidth (tagWidth).withSizeKeepingCentre (tagWidth, juce::jmin (20, getHeight() - 8));
         g.setColour (theme::background.withAlpha (0.55f));
         g.fillRoundedRectangle (tag.toFloat(), 6.0f);
         g.setColour (theme::text.withAlpha (0.9f));

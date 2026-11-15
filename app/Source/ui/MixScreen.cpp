@@ -35,6 +35,10 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
         addAndMakeVisible (fader);
     }
 
+    boardsButton.getProperties().set (buttonStyle::quiet, true);
+    boardsButton.onClick = [this] { showBoards(); };
+    addAndMakeVisible (boardsButton);
+
     modeSwitch.onChange = [this] (int index)
     {
         controller.setMode (index == 1 ? Controller::Mode::live : Controller::Mode::practice);
@@ -139,6 +143,62 @@ void MixScreen::chooseTone (int slot)
             return;
         const auto& all = safe->controller.library().tones();
         safe->controller.assignTone (slot, result == 1 ? std::string() : all[(size_t) result - 2].id);
+    });
+}
+
+void MixScreen::showBoards()
+{
+    // A board is these four tones and their levels, kept for other songs.
+    const auto& boards = controller.library().boards();
+    juce::PopupMenu menu, remove;
+
+    menu.addSectionHeader ("Put a board in this song");
+    for (int i = 0; i < (int) boards.size(); ++i)
+    {
+        juce::StringArray names;
+        for (const auto& slot : boards[(size_t) i].slots)
+            if (const auto* tone = controller.library().findTone (slot.tone))
+                names.add (juce::String::fromUTF8 (tone->name.c_str()));
+        menu.addItem (100 + i, juce::String::fromUTF8 (boards[(size_t) i].name.c_str()) + "   " + names.joinIntoString (", "));
+        remove.addItem (1000 + i, juce::String::fromUTF8 (boards[(size_t) i].name.c_str()));
+    }
+    if (boards.empty())
+        menu.addItem (-1, "No boards yet", false);
+
+    menu.addSeparator();
+    menu.addItem (1, "Save these four as a board...");
+    if (! boards.empty())
+        menu.addSubMenu ("Delete a board", remove);
+
+    juce::Component::SafePointer<MixScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (boardsButton), [safe] (int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+        const auto& all = safe->controller.library().boards();
+
+        if (result == 1)
+        {
+            ui::askForText ("Name for this board", {}, [safe] (juce::String name)
+            {
+                if (safe != nullptr)
+                    safe->controller.saveBoard (name);
+            });
+        }
+        else if (result >= 1000 && result - 1000 < (int) all.size())
+        {
+            const std::string id = all[(size_t) result - 1000].id;
+            ui::confirm ("Delete the board \"" + juce::String::fromUTF8 (all[(size_t) result - 1000].name.c_str()) + "\"?",
+                         "Its tones stay in the library, and songs that use them are not changed.", "Delete", [safe, id]
+            {
+                if (safe != nullptr)
+                    safe->controller.deleteBoard (id);
+            });
+        }
+        else if (result >= 100 && result - 100 < (int) all.size())
+        {
+            safe->controller.loadBoard (all[(size_t) result - 100].id);
+        }
     });
 }
 
@@ -256,7 +316,9 @@ void MixScreen::resized()
     // --- tones
     auto column = area.removeFromLeft (columnWidth);
     area.removeFromLeft (columnGap);
-    tonesCaption.setBounds (column.removeFromTop (caption));
+    auto tonesHeader = column.removeFromTop (caption);
+    boardsButton.setBounds (tonesHeader.removeFromRight (92).withHeight (ui::muteHeight));
+    tonesCaption.setBounds (tonesHeader);
     const int slotHeight = juce::jlimit (60, 92, (column.getHeight() - theme::gap * 3) / ToneRack::numSlots);
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {

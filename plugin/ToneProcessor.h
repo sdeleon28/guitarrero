@@ -56,6 +56,8 @@ public:
     float value (const std::string& key) const override;
     void setValue (const std::string& key, float value) override;
     void edit (const std::function<void (divague::Tone&)>& change) override;
+    bool supportsMod() const override { return true; }
+    void setMod (const divague::ModControl& mod) override { ownTone.mod = mod; }
     int numMacros() const override { return numMacroKnobs; }
     int macroFor (const std::string& key) const override;
     void assignMacro (const std::string& key, int macro) override;

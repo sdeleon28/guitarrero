@@ -21,6 +21,7 @@ private:
     void refresh();
     void rebuildStems();
     void chooseTone (int slot);
+    void showBoards();
 
     Controller& controller;
 
@@ -36,6 +37,7 @@ private:
     juce::String backingNote;
     juce::Rectangle<int> backingNoteArea;
 
+    juce::TextButton boardsButton { "Boards" };
     juce::TextButton programDown { "-" }, programUp { "+" };
     juce::String programText;
     juce::Rectangle<int> programArea;

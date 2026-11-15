@@ -14,7 +14,7 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
     : host (audioHost), lib (libraryToUse), props (settingsFile)
 {
     lib.scan();
-    lib.addFactoryTonesIfEmpty();
+    lib.installPresets();
 
     if (props != nullptr)
     {
@@ -24,6 +24,7 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
         launchDelay.store (props->getDoubleValue ("launchDelayMs", 0.0));
         recorder.setGrid (props->getDoubleValue ("recordGrid", 1.0));
         setlistId = toStd (props->getValue ("setlist"));
+        expressionCc.store (props->getIntValue ("expressionController", 11));
     }
 
     if (lib.findSetlist (setlistId) == nullptr)
@@ -32,6 +33,7 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
     host.session().rack().setInputTrim (trim);
     host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : 1.0f);
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
+    host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
 
     rebuildLaunchList();
     const auto songs = songList();
@@ -50,6 +52,7 @@ Controller::~Controller()
     stopTimer();
     cancelPendingUpdate();
     host.onProgramChange = nullptr;
+    host.onController = nullptr;
     finishRecordingPass();
     finishTake();
     flushSongData();
@@ -89,7 +92,7 @@ void Controller::reloadLibrary()
     flushSongData();
     const std::string songId = currentSong.id;
     lib.scan();
-    lib.addFactoryTonesIfEmpty();
+    lib.installPresets();
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
     dropChains();       // tones may have changed on disk
@@ -181,9 +184,15 @@ divague::SongUserData Controller::loadJamData() const
     if (props != nullptr)
         divague::parseSongUserData (toStd (props->getValue ("freePlay")), data);
 
+    // Nothing chosen yet: start on a board that covers the usual ground, or failing that the first tones there are.
     if (data.slots.empty())
-        for (int i = 0; i < slotCount() && i < (int) lib.tones().size(); ++i)
-            data.slots.push_back ({ lib.tones()[(size_t) i].id, 1.0f });
+    {
+        if (const auto* board = lib.findBoard ("metalcore-board"))
+            data.slots = board->slots;
+        else
+            for (int i = 0; i < slotCount() && i < (int) lib.tones().size(); ++i)
+                data.slots.push_back ({ lib.tones()[(size_t) i].id, 1.0f });
+    }
     return data;
 }
 
@@ -218,6 +227,7 @@ void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSessio
         host.session().loadSong (prepare (currentSong, currentData));
 
     host.session().setGuitarSource (divague::Session::GuitarSource::live);
+    refreshModTargets();
     lastFinishedCount = host.session().transport().finishedCount();
     loadBackingAndTake();
     sendChangeMessage();
@@ -281,6 +291,7 @@ void Controller::pushSongToSession (bool reload)
     if (! auditionId.empty())
         if (const auto* tone = lib.findTone (auditionId))
             host.session().rack().setChain (auditionSlot, chainFor (*tone, "audition"));
+    refreshModTargets();
 }
 
 void Controller::editSongData (const std::function<void (divague::SongUserData&)>& edit)
@@ -531,10 +542,12 @@ void Controller::editTone (const std::string& toneId, const std::function<void (
         }
     }
 
+    refreshModTargets();
+
     // Written to disk a moment later.
     dataDirty = true;
     saveSongDataSoon();
-    if (reshaped || before.name != after.name)
+    if (reshaped || before.name != after.name || before.mod.control != after.mod.control)
         sendChangeMessage();
 }
 
@@ -562,6 +575,7 @@ void Controller::auditionTone (const std::string& toneId)
     auditionId = toneId;
     rack.setChain (auditionSlot, chainFor (*tone, "audition"));
     rack.selectSlot (auditionSlot);
+    refreshModTargets();
     sendChangeMessage();
 }
 
@@ -580,6 +594,158 @@ void Controller::endAudition()
     // Put the song's own tone back in the slot that was borrowed.
     pushSongToSession (false);
     sendChangeMessage();
+}
+
+// --- pedalboards -----------------------------------------------------------------------
+
+std::string Controller::saveBoard (const juce::String& name)
+{
+    const auto id = lib.createBoard (name.toStdString(), currentData.slots);
+    if (onSaved)
+        onSaved();
+    sendChangeMessage();
+    return id;
+}
+
+void Controller::loadBoard (const std::string& boardId)
+{
+    const auto* board = lib.findBoard (boardId);
+    if (board == nullptr)
+        return;
+
+    const auto slots = board->slots;
+    editSongData ([&slots] (divague::SongUserData& data) { data.slots = slots; });
+
+    // The live slot may now be empty, or hold something else entirely: start on the board's first tone.
+    for (int i = 0; i < slotCount(); ++i)
+        if (slotTone (i) != nullptr)
+        {
+            host.session().selectSlot (i);
+            break;
+        }
+    sendChangeMessage();
+}
+
+void Controller::deleteBoard (const std::string& boardId)
+{
+    lib.deleteBoard (boardId);
+    if (onSaved)
+        onSaved();
+    sendChangeMessage();
+}
+
+// --- the mod strip ------------------------------------------------------------------------
+
+void Controller::refreshModTargets()
+{
+    auto targets = std::make_shared<ModTargets>();
+    for (int slot = 0; slot < slotCount(); ++slot)
+    {
+        // The slot an auditioned tone borrowed answers to that tone's mod control.
+        const bool auditioned = ! auditionId.empty() && slot == auditionSlot;
+        const auto* tone = auditioned ? lib.findTone (auditionId) : slotTone (slot);
+        const auto chain = slotChain (slot);
+        auto& target = targets->slots[(size_t) slot];
+        if (tone == nullptr || chain == nullptr || ! tone->mod.isSet()
+            || ! chain->resolve (tone->mod.control, target.block, target.param) || target.param == divague::Chain::switchIndex)
+            continue;
+        target.chain = chain;
+        target.key = tone->mod.control;
+        target.range = tone->mod;
+    }
+
+    const juce::ScopedLock sl (modLock);
+    modTargets = std::move (targets);
+}
+
+Controller::Mod Controller::mod (int slot) const
+{
+    Mod result;
+    if (slot < 0 || slot >= slotCount())
+        return result;
+
+    std::shared_ptr<const ModTargets> targets;
+    {
+        const juce::ScopedLock sl (modLock);
+        targets = modTargets;
+    }
+    if (targets == nullptr || targets->slots[(size_t) slot].chain == nullptr)
+        return result;
+
+    const auto& target = targets->slots[(size_t) slot];
+    const auto& type = target.chain->blockType (target.block);
+    const auto& spec = type.params[(size_t) target.param];
+    const float value = target.chain->getParam (target.block, target.param);
+
+    result.available = true;
+    result.name = juce::String (type.name) + " " + spec.name;
+    result.reading = juce::String (spec.text (value));
+    result.position = target.range.positionOf (value);
+    return result;
+}
+
+void Controller::setModPosition (int slot, float position)
+{
+    if (slot < 0 || slot >= slotCount())
+        return;
+
+    std::shared_ptr<const ModTargets> targets;
+    {
+        const juce::ScopedLock sl (modLock);
+        targets = modTargets;
+    }
+    if (targets == nullptr || targets->slots[(size_t) slot].chain == nullptr)
+        return;
+
+    const auto& target = targets->slots[(size_t) slot];
+    const float value = target.range.valueAt (position);
+
+    // During a pass the move becomes automation of the song. Otherwise it is a
+    // performance: heard now, and not written into the tone.
+    if (recorder.isRecording())
+        moveControl (slot, target.key, value);
+    else
+        target.chain->setParam (target.block, target.param, value);
+}
+
+void Controller::handleController (int /*channel*/, int controller, int value)
+{
+    lastCc.store (controller);
+    lastCcValue.store (value);
+    if (controller != expressionCc.load())
+        return;
+
+    std::shared_ptr<const ModTargets> targets;
+    {
+        const juce::ScopedLock sl (modLock);
+        targets = modTargets;
+    }
+    const int slot = host.session().rack().liveSlot();
+    if (targets == nullptr || slot < 0 || slot >= slotCount() || targets->slots[(size_t) slot].chain == nullptr)
+        return;
+
+    const auto& target = targets->slots[(size_t) slot];
+    const float moved = target.range.valueAt ((float) value / 127.0f);
+    target.chain->setParam (target.block, target.param, moved);
+
+    // A recording pass notes it from the message thread, at the beat it happened on.
+    pedalValue.store (moved);
+    pedalBeat.store (position());
+    pedalSlot.store (slot);
+}
+
+void Controller::setExpressionController (int controllerNumber)
+{
+    expressionCc.store (juce::jlimit (0, 127, controllerNumber));
+    if (props != nullptr)
+        props->setValue ("expressionController", expressionCc.load());
+    sendChangeMessage();
+}
+
+juce::String Controller::lastControllerReceived() const
+{
+    const int controller = lastCc.load();
+    return controller < 0 ? juce::String ("none yet") : "controller " + juce::String (controller) + " at " + juce::String (lastCcValue.load());
 }
 
 void Controller::setTuning (bool shouldTune)
@@ -1002,6 +1168,22 @@ void Controller::timerCallback()
         recorder.start (beat, juce::jmax (0, liveSlot()));
         host.session().setSwitchPlayback (false);
         sendChangeMessage();
+    }
+
+    // An expression pedal moved during a pass: note it as automation.
+    if (const int slot = pedalSlot.exchange (-1); slot >= 0 && recorder.isRecording())
+    {
+        std::shared_ptr<const ModTargets> targets;
+        {
+            const juce::ScopedLock sl (modLock);
+            targets = modTargets;
+        }
+        if (targets != nullptr && targets->slots[(size_t) slot].chain != nullptr)
+        {
+            const auto& target = targets->slots[(size_t) slot];
+            recorder.paramMoved (slot, target.key, pedalValue.load(), pedalBeat.load());
+            target.chain->setHeld (target.block, target.param, true);
+        }
     }
 
     // A take is finished and saved when the song stops.
