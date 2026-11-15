@@ -28,7 +28,6 @@ add_library(divague_core STATIC
     src/Compressor.cpp
     src/Delay.cpp
     src/NoiseGate.cpp
-    src/Presets.cpp
     src/ProgramChange.cpp
     src/Reverb.cpp
     src/Session.cpp

@@ -5,7 +5,7 @@
 
 #include "divague/AmpEngine.h"
 #include "divague/AmpModel.h"
-#include "divague/Presets.h"
+#include "divague/Tone.h"
 
 using namespace divague;
 using namespace helpers;
@@ -13,25 +13,18 @@ using namespace helpers;
 static const double sr = 48000.0;
 
 static const char* const modelFiles[] = { "modern_a", "modern_b", "mesa_a", "mesa_b", "clean_a", "clean_b" };
-static const char* const cabFiles[] = { "mesa_os_57_m160", "ml_best", "bogren_gates", "bogren_clean" };
 
 static std::unique_ptr<AmpEngine> makeEngine()
 {
     auto engine = std::make_unique<AmpEngine>();
-    for (const char* name : modelFiles)
-    {
-        const auto data = readFile (assetPath (std::string ("models/") + name + ".nam"));
-        std::string error;
-        const int index = engine->addModel (data.data(), data.size(), &error);
-        if (index < 0)
-            throw std::runtime_error (std::string (name) + ": " + error);
-    }
-    for (const char* name : cabFiles)
-    {
-        const auto ir = readFloats (assetPath (std::string ("cabs/processed/") + name + ".f32"));
-        engine->addCab (ir.data(), (int) ir.size(), 48000.0);
-    }
+    addCatalogue (*engine);
     return engine;
+}
+
+/// Loads the factory tone of an amp.
+static void useAmp (AmpEngine& engine, const char* ampId)
+{
+    applyTone (engine, resolve (defaultTone (ampId)));
 }
 
 static void run (AmpEngine& engine, const std::vector<float>& in, std::vector<float>& l, std::vector<float>& r, int blockSize = 128)
@@ -114,14 +107,14 @@ TEST_CASE ("AmpModel: high gain captures distort, clean captures stay mostly lin
     CHECK (clean > 12.0);
 }
 
-TEST_CASE ("AmpEngine: silence in gives silence out in every mode")
+TEST_CASE ("AmpEngine: silence in gives silence out with every amp")
 {
     auto engine = makeEngine();
     engine->prepare (sr, 128);
 
-    for (int mode = 0; mode < numModes; ++mode)
+    for (const auto& amp : ampCatalogue())
     {
-        applySettings (*engine, (Mode) mode, defaultSettings ((Mode) mode));
+        useAmp (*engine, amp.id);
         engine->setParam (Param::reverbOn, 1.0f);
         engine->setParam (Param::delayOn, 1.0f);
         std::vector<float> in (48000, 0.0f), l, r;
@@ -131,18 +124,15 @@ TEST_CASE ("AmpEngine: silence in gives silence out in every mode")
     }
 }
 
-TEST_CASE ("AmpEngine: produces healthy, bounded output in every mode and voicing")
+TEST_CASE ("AmpEngine: produces healthy, bounded output with every amp")
 {
     auto engine = makeEngine();
     engine->prepare (sr, 128);
     const auto in = pluck (82.4, sr, 48000, 0.3f);
 
-    for (int mode = 0; mode < numModes; ++mode)
-        for (int voicing = 0; voicing < voicingsPerMode; ++voicing)
+    for (const auto& amp : ampCatalogue())
         {
-            auto settings = defaultSettings ((Mode) mode);
-            settings.voicing = voicing;
-            applySettings (*engine, (Mode) mode, settings);
+            useAmp (*engine, amp.id);
 
             std::vector<float> l, r, warm;
             run (*engine, std::vector<float> (9600, 0.0f), warm, r); // let the switch fade finish
@@ -152,8 +142,7 @@ TEST_CASE ("AmpEngine: produces healthy, bounded output in every mode and voicin
             CHECK (allFinite (r));
             CHECK (peak (l) <= 1.0f);
             const double level = 20.0 * std::log10 (rms (l) + 1.0e-12);
-            std::printf ("    %-7s %-6s %6.1f dBFS rms, peak %.2f\n", modeInfo ((Mode) mode).name,
-                         modeInfo ((Mode) mode).voicingNames[voicing], level, peak (l));
+            std::printf ("    %-14s %6.1f dBFS rms, peak %.2f\n", amp.name, level, peak (l));
             CHECK (level > -40.0);
             CHECK (level < -3.0);
         }
@@ -205,7 +194,7 @@ TEST_CASE ("AmpEngine: tone controls shape the output")
 {
     auto engine = makeEngine();
     engine->prepare (sr, 128);
-    applySettings (*engine, Mode::clean, defaultSettings (Mode::clean));
+    useAmp (*engine, "clean-glass");
     engine->setParam (Param::cabOn, 0.0f);
 
     const auto levelWith = [&] (Param p, float v, double freq)
@@ -227,7 +216,7 @@ TEST_CASE ("AmpEngine: delay and reverb add a tail only when switched on")
 {
     auto engine = makeEngine();
     engine->prepare (sr, 128);
-    applySettings (*engine, Mode::clean, defaultSettings (Mode::clean));
+    useAmp (*engine, "clean-glass");
 
     const auto tailDb = [&] (bool delayOn, bool reverbOn)
     {
@@ -251,7 +240,7 @@ TEST_CASE ("AmpEngine: gate keeps a high gain amp quiet between notes")
 {
     auto engine = makeEngine();
     engine->prepare (sr, 128);
-    applySettings (*engine, Mode::modern, defaultSettings (Mode::modern));
+    useAmp (*engine, "modern-raw");
 
     // Hum and hiss at -62 dBFS, the sort of noise floor pickups produce.
     std::vector<float> noise (48000);
@@ -281,7 +270,7 @@ TEST_CASE ("AmpEngine: runs at other sample rates and block sizes")
     {
         auto engine = makeEngine();
         engine->prepare (rate, 1024);
-        applySettings (*engine, Mode::mesa, defaultSettings (Mode::mesa));
+        useAmp (*engine, "boogie-mark");
         std::vector<float> l, r;
         run (*engine, pluck (110.0, rate, (int) rate, 0.3f), l, r, 1000);
         CHECK (allFinite (l));
@@ -290,38 +279,14 @@ TEST_CASE ("AmpEngine: runs at other sample rates and block sizes")
     }
 }
 
-TEST_CASE ("Presets: modes map to distinct captures and keep shared effects untouched")
-{
-    CHECK (modelIndexFor (Mode::modern, 0) == 0);
-    CHECK (modelIndexFor (Mode::mesa, 1) == 3);
-    CHECK (modelIndexFor (Mode::clean, 1) == 5);
-    CHECK (! isPerModeParam (Param::reverbMix));
-    CHECK (! isPerModeParam (Param::inputTrim));
-    CHECK (isPerModeParam (Param::gain));
-
-    AmpEngine engine;
-    engine.setParam (Param::reverbMix, 0.9f);
-    engine.setParam (Param::gain, 0.1f);
-    auto settings = defaultSettings (Mode::mesa);
-    applySettings (engine, Mode::mesa, settings);
-    CHECK_NEAR (engine.getParam (Param::reverbMix), 0.9f, 1.0e-6);
-    CHECK_NEAR (engine.getParam (Param::gain), settings.values[(size_t) Param::gain], 1.0e-6);
-
-    for (int i = 0; i < numParams; ++i)
-        CHECK (std::string (paramId ((Param) i)).size() > 2);
-}
-
 TEST_CASE ("Performance: the full chain runs many times faster than real time")
 {
     auto engine = makeEngine();
     engine->prepare (sr, 64);
 
-    for (int mode = 0; mode < numModes; ++mode)
-        for (int voicing = 0; voicing < voicingsPerMode; ++voicing)
+    for (const auto& amp : ampCatalogue())
         {
-            auto settings = defaultSettings ((Mode) mode);
-            settings.voicing = voicing;
-            applySettings (*engine, (Mode) mode, settings);
+            useAmp (*engine, amp.id);
             engine->setParam (Param::boostOn, 1.0f);
             engine->setParam (Param::delayOn, 1.0f);
             engine->setParam (Param::reverbOn, 1.0f);
@@ -334,8 +299,7 @@ TEST_CASE ("Performance: the full chain runs many times faster than real time")
             run (*engine, in, l, r, 64);
             const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
             const double load = 100.0 * seconds / 4.0;
-            std::printf ("    %-7s %-6s %5.1f%% of one core\n", modeInfo ((Mode) mode).name,
-                         modeInfo ((Mode) mode).voicingNames[voicing], load);
+            std::printf ("    %-14s %5.1f%% of one core\n", amp.name, load);
             CHECK (load < 50.0);
         }
 }
