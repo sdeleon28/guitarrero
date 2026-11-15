@@ -11,7 +11,8 @@ add_executable(divague_tests
     SyncTests.cpp
     ToneRackTests.cpp
     ToneTests.cpp
-    TransportTests.cpp)
+    TransportTests.cpp
+    TunerTests.cpp)
 target_link_libraries(divague_tests PRIVATE divague_core)
 target_compile_definitions(divague_tests PRIVATE DIVAGUE_ASSET_DIR="${DIVAGUE_ASSET_DIR}")
 add_test(NAME divague_tests COMMAND divague_tests)

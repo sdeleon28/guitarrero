@@ -39,7 +39,8 @@ add_library(divague_core STATIC
     src/Sync.cpp
     src/Tone.cpp
     src/ToneRack.cpp
-    src/Transport.cpp)
+    src/Transport.cpp
+    src/Tuner.cpp)
 target_include_directories(divague_core PUBLIC include)
 target_link_libraries(divague_core PRIVATE nam_core)
 target_compile_features(divague_core PUBLIC cxx_std_20)
