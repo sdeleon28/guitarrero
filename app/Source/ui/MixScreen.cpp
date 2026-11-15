@@ -106,6 +106,21 @@ void MixScreen::visibilityChanged()
         refresh();
 }
 
+void MixScreen::mouseUp (const juce::MouseEvent& e)
+{
+    // Tapping the program number lets it be typed, which beats pressing + forty times.
+    if (! programArea.contains (e.getPosition()) || ! controller.hasSong())
+        return;
+
+    const int own = controller.songData().programChange;
+    ui::askForText ("Program change for this song (1 to 127, or 0 for its place in the setlist)",
+                    own > 0 ? juce::String (own) : juce::String(), [this] (juce::String entered)
+    {
+        const int program = juce::jlimit (0, 127, entered.getIntValue());
+        controller.editSongData ([program] (divague::SongUserData& data) { data.programChange = program; });
+    });
+}
+
 void MixScreen::chooseTone (int slot)
 {
     juce::PopupMenu menu;
