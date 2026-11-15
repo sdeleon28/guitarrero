@@ -1,6 +1,6 @@
 # Divague
 
-Neural guitar amp for iOS. See `README.md` for layout and `just` for build, test and deploy recipes.
+Live guitar rig for iOS and macOS: neural amp tones, setlists, songs laid out as pads, recorded tone switching, backing stems and sync. See `README.md` for layout and `just` for build, test and deploy recipes.
 
 ## Commit rules
 

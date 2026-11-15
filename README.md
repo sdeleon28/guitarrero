@@ -1,34 +1,105 @@
 # Divague
 
-A guitar amplifier for iPhone: plug an audio interface into the phone and play.
+A live guitar rig for iPhone: plug an audio interface into the phone, bring a
+guitar, and the phone does the rest of the set. It holds your setlists, follows
+each song from start to finish, switches your tones where you recorded them to
+switch, and launches the right song when the band's rig sends a program change.
 
-Three modes, each with two neural captures of a real amplifier, followed by a
-tone stack, a speaker cabinet, delay and reverb.
+The same app runs on the Mac, where songs are prepared, and the two keep one
+library of songs, setlists and tones in sync.
 
-| Mode   | Voicings                                                   |
-|--------|------------------------------------------------------------|
-| MODERN | 5150 III red channel, raw or with an overdrive in front    |
-| BOOGIE | Mark V (IIC+ mode, boosted) or Badlander Rectifier         |
-| CLEAN  | Mark V clean channel or a Twin Reverb                      |
+## What it does
+
+- **Play** shows the current song as pads, one per bar or group of bars,
+  coloured by section as GroupCtl paints them on the Launchpad. Tap a pad to
+  play from it; while playing, a tap jumps there at the next bar line. Loop any
+  stretch by picking its first and last pad.
+- **Tones.** A song has up to four tones, lettered A to D. One guitar input
+  feeds all of them. Switching is click free and the old tone's delay and
+  reverb ring out under the new one.
+- **Recording tone changes.** Press Rec and play the song, switching tones and
+  moving controls as you go. Switches snap to a grid (free, 1/16, beat or bar)
+  and every control of a tone can be recorded. Afterwards the song does it for
+  you. A pass replaces only the stretch it covered.
+- **Tone builder.** A tone is a saved snapshot of an amp and everything around
+  it: gate, compressor, boost, amp, cabinet, EQ, tempo-matched stutter, delay,
+  reverb and an output volume. One module is shown at a time.
+- **Practice and live.** Practice plays the song's backing stems under your
+  guitar, with a level and a mute for each stem. Live sends out the guitar and
+  nothing else.
+- **Reference take.** Record your dry guitar against a song and later listen
+  to it back through the song's tones, in place of the live input.
+- **Program changes** launch songs: program N plays the Nth song of the
+  setlist (or the song that was given that number), program 0 stops. The app
+  can measure how long after a program change the band's click starts, so that
+  the song's first beat lands on it.
+- **Tuner**, which silences the guitar while it is open.
+- **Sync** between the phone and the Mac over the local network, in both
+  directions: edit a setlist, a tone or a song's recorded changes on either
+  and sync.
+
+## Getting songs in
+
+Songs are prepared on the Mac and land in the library at `~/Music/Divague`,
+which the Mac app, the prep tool and GroupCtl share.
+
+1. **From Bitwig.** GroupCtl writes the open project's markers, tempo and time
+   signature to `~/Music/Divague/bitwig/<project>.json` whenever they change.
+   Bounce the project's stems to a folder, then:
+
+       just prep bitwig ~/Music/Divague/bitwig/MySet.json --stems ~/bounces/MySet
+
+   A project using GroupCtl's `{ Song` ... `}` markers becomes one song per pair
+   plus a setlist in project order; a project without them becomes a single
+   song. Markers become sections and keep their colours. Leave `--stems` out
+   to bring in the structure alone.
+2. **From stems you already have:** `just prep stems <folder> --title "Song" --bpm 120`
+3. **From a finished mix,** split into stems with demucs:
+   `just prep split song.wav --title "Song"`
+
+   Tempo and structure are detected when they are not given (needs `librosa`;
+   splitting needs `demucs`).
+
+Then open Divague on the Mac (it offers its library to the network and shows a
+pairing code and address in Settings), enter that address and code in Settings
+on the phone, and press Sync now.
+
+The formats are described in [docs/library-format.md](docs/library-format.md).
 
 ## Building
 
 Requires CMake, Ninja, Xcode and [just](https://github.com/casey/just).
 
     just setup        # fetch submodules
-    just test         # unit tests
+    just test         # unit tests of the core
+    just test-app     # app-level tests: library files, sync over the network, the controller
+    just prep-test    # tests of the song preparation tool
     just run          # macOS app
+    just smoke        # run the real app on the audio device for a few seconds, muted
     just ios-run      # build Release, install and launch on the connected iPhone
 
 Run `just` for the full list.
 
 ## Layout
 
-- `core/` DSP with no framework dependencies (gate, boost, neural amp wrapper, cab, delay, reverb, engine)
-- `tests/` unit tests in plain C++
-- `app/` JUCE application: audio device, saved settings, interface
+- `core/` everything that can be tested without a framework: the signal chain
+  (gate, compressor, boost, neural amp, cabinet, EQ, stutter, delay, reverb),
+  the tone rack, the transport, songs and their pad layout, automation and its
+  recorder, stem playback, the session that ties them together, program change
+  handling, the tuner and the sync logic
+- `tests/` unit tests in plain C++; `tests/app/` tests of the app layer
+- `app/` JUCE application: audio and MIDI devices, the library on disk, the
+  controller, the sync service, and the interface under `app/Source/ui`
+- `tools/divague_prep/` the song preparation tool (Python)
 - `assets/` amp captures, cabinet impulse responses, icon
-- `tools/` scripts that regenerate the processed cabinets and the icon
+- `docs/` the library and sync formats
+
+### Adding an amp
+
+Drop its `.nam` capture into `assets/models` and give it an entry in the
+catalogue in `core/src/Tone.cpp`. Tones refer to amps and cabinets by the ids
+in that catalogue, so entries can be added or reordered freely; an existing id
+must never be reused for something that sounds different.
 
 ## Credits
 

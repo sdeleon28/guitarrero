@@ -8,6 +8,7 @@ identical by syncing, so anything can be edited on either device.
       songs/<song-id>/song.json     the imported song: tempo, structure, stems (written by the prep tool)
       songs/<song-id>/<stem>.flac   audio referenced by song.json
       songs/<song-id>/user.json     what the app adds to a song: tones, automation, mix, program change
+      songs/<song-id>/takes/guitar.flac   the reference take: the dry guitar recorded against the song (24-bit mono, frame 0 on beat 0)
       setlists/<setlist-id>.json    an ordered list of songs
       tones/<tone-id>.json          the tone library
       bitwig/<project>.json         marker exports written by GroupCtl (Mac only, not synced)
