@@ -57,6 +57,7 @@ plugin-install: _configured
     rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Divague Tone.component"
     cp -R "{{desktop_dir}}/plugin/DivagueTone_artefacts/{{config}}/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/"
     cp -R "{{desktop_dir}}/plugin/DivagueTone_artefacts/{{config}}/AU/Divague Tone.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+    codesign --force --deep --sign - "$HOME/Library/Audio/Plug-Ins/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Divague Tone.component"
     @echo "installed Divague Tone; rescan plugins in your DAW"
 
 # Build and launch the macOS app
