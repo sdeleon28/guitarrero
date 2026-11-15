@@ -2,6 +2,7 @@ add_executable(divague_tests
     TestMain.cpp
     BasicDspTests.cpp
     EngineTests.cpp
+    SessionTests.cpp
     SongDataTests.cpp
     SongGridTests.cpp
     SongTests.cpp

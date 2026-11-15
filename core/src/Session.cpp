@@ -1,0 +1,276 @@
+#include "divague/Session.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+namespace divague
+{
+
+namespace
+{
+    constexpr int spanSize = AmpEngine::internalBlockSize;   // automation is evaluated at least this often
+
+    /// Transparent below the knee, then eases into a hard ceiling just under full scale.
+    inline float softLimit (float x) noexcept
+    {
+        constexpr float knee = 0.7f, range = 0.29f;
+        const float a = std::fabs (x);
+        if (a <= knee)
+            return x;
+        const float y = knee + range * std::tanh ((a - knee) / range);
+        return x < 0.0f ? -y : y;
+    }
+
+    static_assert (numParams <= 32, "held lanes are tracked with one bit per parameter");
+}
+
+int PreparedSong::openingSlot() const noexcept
+{
+    if (automation != nullptr && ! automation->switches.empty())
+    {
+        const int slot = slotAt (automation->switches, 0.0);
+        if (slotUsed[(size_t) slot])
+            return slot;
+    }
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+        if (slotUsed[(size_t) i])
+            return i;
+    return ToneRack::noSlot;
+}
+
+std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUserData& data, const ToneLookup& findTone)
+{
+    auto prepared = std::make_shared<PreparedSong>();
+    prepared->id = song.id;
+    prepared->bpm = song.bpm;
+    prepared->beatsPerBar = song.beatsPerBar();
+    prepared->lengthBeats = song.lengthBeats;
+    prepared->faders.fill (1.0f);
+
+    for (int i = 0; i < ToneRack::numSlots && i < (int) data.slots.size(); ++i)
+    {
+        const auto& slot = data.slots[(size_t) i];
+        const Tone* tone = slot.tone.empty() || ! findTone ? nullptr : findTone (slot.tone);
+        if (tone == nullptr)
+            continue;
+        prepared->slotUsed[(size_t) i] = true;
+        prepared->tones[(size_t) i] = resolve (*tone);
+        prepared->faders[(size_t) i] = slot.fader;
+    }
+
+    auto automation = std::make_shared<CompiledAutomation>();
+    automation->switches = data.switches;
+    tidy (automation->switches);
+
+    for (const auto& lane : data.lanes)
+    {
+        const Param param = findParam (lane.param);
+        if (param == Param::count || ! paramInfo (param).perTone || lane.points.empty()
+            || lane.slot < 0 || lane.slot >= ToneRack::numSlots || ! prepared->slotUsed[(size_t) lane.slot])
+            continue;
+
+        CompiledAutomation::Lane compiled;
+        compiled.slot = lane.slot;
+        compiled.param = param;
+        compiled.isSwitch = paramInfo (param).isSwitch;
+        compiled.base = prepared->tones[(size_t) lane.slot].values[(size_t) param];
+        compiled.points = lane.points;
+        tidy (compiled.points);
+        automation->lanes.push_back (std::move (compiled));
+    }
+
+    prepared->automation = std::move (automation);
+    return prepared;
+}
+
+Session::Session()
+{
+    for (auto& bits : heldLanes)
+        bits.store (0);
+}
+
+void Session::prepare (double newSampleRate, int maxBlockSize)
+{
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
+    toneRack.prepare (sampleRate, maxBlockSize);
+    playhead.prepare (sampleRate);
+    backing.prepare (sampleRate);
+    guitar.assign ((size_t) spanSize, 0.0f);
+    automatedSlot = -2;
+    wasPlaying = false;
+    takeFadeIn = 0;
+}
+
+void Session::loadSong (std::shared_ptr<const PreparedSong> song)
+{
+    if (song == nullptr)
+        return;
+
+    playhead.setSong (song->bpm, song->beatsPerBar, song->lengthBeats);
+    backing.setStems (nullptr);
+    setTakeRecording (false);
+    setTake (nullptr);
+    releaseAllLanes();
+
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+    {
+        if (song->slotUsed[(size_t) i])
+        {
+            toneRack.setTone (i, song->tones[(size_t) i]);
+            toneRack.setFader (i, song->faders[(size_t) i]);
+        }
+        else
+        {
+            toneRack.clearSlot (i);
+        }
+    }
+
+    toneRack.selectSlot (song->openingSlot());
+    sharedAutomation.set (song->automation);
+    sharedSong.set (std::move (song));
+}
+
+void Session::setLaneHeld (int slot, Param param, bool held) noexcept
+{
+    if (slot < 0 || slot >= ToneRack::numSlots || (int) param < 0 || (int) param >= numParams)
+        return;
+    const std::uint32_t bit = 1u << (int) param;
+    if (held)
+        heldLanes[(size_t) slot].fetch_or (bit, std::memory_order_relaxed);
+    else
+        heldLanes[(size_t) slot].fetch_and (~bit, std::memory_order_relaxed);
+}
+
+void Session::releaseAllLanes() noexcept
+{
+    for (auto& bits : heldLanes)
+        bits.store (0, std::memory_order_relaxed);
+}
+
+void Session::process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept
+{
+    playhead.beginBlock();
+    const RtShared<const CompiledAutomation>::Use automation (sharedAutomation);
+    const RtShared<AudioClip>::Use take (sharedTake);
+
+    for (int pos = 0; pos < numSamples;)
+    {
+        // End the span at the next tone switch so that it lands on the exact sample.
+        double splitAt = std::numeric_limits<double>::quiet_NaN();
+        if (automation && playhead.audioIsPlaying() && followSwitches.load (std::memory_order_relaxed))
+        {
+            const double next = nextSwitchAfter (automation->switches, playhead.audioPosition());
+            if (next >= 0.0)
+                splitAt = next;
+        }
+
+        const auto span = playhead.advance (std::min (spanSize, numSamples - pos), splitAt);
+        if (span.numSamples <= 0)
+            break;
+
+        processSpan (span, automation.get(), take.get(), input + pos, outLeft + pos, outRight + pos);
+        pos += span.numSamples;
+    }
+
+    float peak = 0.0f;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        outLeft[i] = softLimit (outLeft[i]);
+        outRight[i] = softLimit (outRight[i]);
+        peak = std::max (peak, std::max (std::fabs (outLeft[i]), std::fabs (outRight[i])));
+    }
+    if (peak > outputPeak.load (std::memory_order_relaxed))
+        outputPeak.store (peak, std::memory_order_relaxed);
+}
+
+void Session::processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take,
+                           const float* input, float* outLeft, float* outRight) noexcept
+{
+    const int n = span.numSamples;
+    const bool starting = span.playing && (! wasPlaying || span.discontinuity);
+
+    // --- automation ---------------------------------------------------------
+    if (starting)
+        automatedSlot = -2;
+
+    if (span.playing && automation != nullptr)
+    {
+        // A song with no recorded switches leaves the tone to the player.
+        if (! automation->switches.empty() && followSwitches.load (std::memory_order_relaxed))
+        {
+            const int slot = slotAt (automation->switches, span.startBeat);
+            if (slot != automatedSlot)
+            {
+                toneRack.selectSlot (slot);
+                automatedSlot = slot;
+            }
+        }
+
+        for (const auto& lane : automation->lanes)
+        {
+            const std::uint32_t held = heldLanes[(size_t) lane.slot].load (std::memory_order_relaxed);
+            if ((held & (1u << (int) lane.param)) == 0)
+                toneRack.setParam (lane.slot, lane.param, valueAt (lane.points, span.startBeat, lane.base, lane.isSwitch));
+        }
+    }
+
+    // --- where the song is, in whole device samples ------------------------
+    // Counted while playback is continuous so the take never skips or repeats a sample.
+    if (span.playing)
+    {
+        const auto wanted = (std::int64_t) std::llround (span.startBeat / span.beatsPerSample);
+        if (starting || std::llabs (wanted - takeCursor) > (std::int64_t) (0.002 * sampleRate))
+        {
+            takeCursor = wanted;
+            takeFadeIn = (int) (0.004 * sampleRate);
+        }
+    }
+
+    // --- record the dry guitar ----------------------------------------------
+    const bool takeUsable = take != nullptr && take->channels == 1 && take->isFloat()
+                            && std::fabs (take->sampleRate - sampleRate) < 0.5;
+    if (span.playing && takeUsable && recordingTake.load (std::memory_order_relaxed))
+    {
+        const std::int64_t first = takeCursor - recordLatency.load (std::memory_order_relaxed);
+        const auto frames = (std::int64_t) take->pcmFloat.size();
+        const std::int64_t from = std::max<std::int64_t> (0, -first);
+        const std::int64_t to = std::min<std::int64_t> (n, frames - first);
+        if (to > from)
+        {
+            std::copy (input + from, input + to, take->pcmFloat.data() + first + from);
+            takeWritten.store (true, std::memory_order_relaxed);
+        }
+    }
+
+    // --- the guitar, live or from the take -----------------------------------
+    if (guitarSource.load (std::memory_order_relaxed) == (int) GuitarSource::take)
+    {
+        std::fill (guitar.begin(), guitar.begin() + n, 0.0f);
+        if (span.playing && take != nullptr)
+        {
+            const float fadeStep = 1.0f / (float) std::max (1, (int) (0.004 * sampleRate));
+            const float envelopeStart = takeFadeIn > 0 ? 1.0f - (float) takeFadeIn * fadeStep : 1.0f;
+            const double step = take->sampleRate / sampleRate;
+            mixClip (*take, (double) takeCursor * step, step, 1.0f, 1.0f, envelopeStart, takeFadeIn > 0 ? fadeStep : 0.0f,
+                     guitar.data(), nullptr, n);
+        }
+    }
+    else
+    {
+        std::copy (input, input + n, guitar.begin());
+    }
+
+    if (span.playing)
+    {
+        takeCursor += n;
+        takeFadeIn = std::max (0, takeFadeIn - n);
+    }
+
+    // --- tones, then the backing on top --------------------------------------
+    toneRack.process (guitar.data(), outLeft, outRight, n);
+    backing.render (span, outLeft, outRight, n);
+    wasPlaying = span.playing;
+}
+
+} // namespace divague

@@ -1,0 +1,160 @@
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "AudioClip.h"
+#include "RtShared.h"
+#include "Song.h"
+#include "SongData.h"
+#include "StemPlayer.h"
+#include "ToneRack.h"
+#include "Transport.h"
+
+namespace divague
+{
+
+/// A song's automation with every text id already looked up, for the audio thread.
+struct CompiledAutomation
+{
+    struct Lane
+    {
+        int slot = 0;
+        Param param = Param::count;
+        bool isSwitch = false;
+        float base = 0.0f;                  // the tone's own value, used before the lane's first point
+        std::vector<AutomationPoint> points;
+    };
+
+    std::vector<ToneSwitch> switches;
+    std::vector<Lane> lanes;
+};
+
+/// A song with everything resolved, so that launching it needs no file access
+/// or text lookups and can be done straight from a MIDI callback.
+struct PreparedSong
+{
+    std::string id;
+    double bpm = 120.0, beatsPerBar = 4.0, lengthBeats = 0.0;
+    std::array<bool, (size_t) ToneRack::numSlots> slotUsed {};
+    std::array<ResolvedTone, (size_t) ToneRack::numSlots> tones {};
+    std::array<float, (size_t) ToneRack::numSlots> faders {};
+    std::shared_ptr<const CompiledAutomation> automation;
+
+    /// The slot that should be live when the song is loaded.
+    int openingSlot() const noexcept;
+};
+
+/// Looks a tone up by id in the library; returns nullptr when it is not there.
+using ToneLookup = std::function<const Tone* (const std::string& id)>;
+
+/// Resolves a song against the tone library. A slot whose tone is missing is left empty.
+std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUserData& data, const ToneLookup& findTone);
+
+/// The whole audio side of the app: the guitar through the song's tones,
+/// following the song's automation, over its backing stems.
+///
+/// Control methods may be called from any thread; process() is real-time safe.
+class Session
+{
+public:
+    enum class GuitarSource : int { live = 0, take };
+
+    Session();
+
+    ToneRack& rack() noexcept { return toneRack; }
+    Transport& transport() noexcept { return playhead; }
+    StemPlayer& stems() noexcept { return backing; }
+
+    /// Not real-time safe. Must be called before process() and whenever the device changes.
+    void prepare (double sampleRate, int maxBlockSize);
+
+    // --- songs, any thread -------------------------------------------------
+
+    /// Makes a song current: its timing, tones, faders and automation. Playback
+    /// stops at the start of the song with its opening tone live. The backing
+    /// stems and the guitar take of the previous song are dropped.
+    void loadSong (std::shared_ptr<const PreparedSong> song);
+
+    /// Replaces the automation of the current song, for example after a recording pass.
+    void setAutomation (std::shared_ptr<const CompiledAutomation> automation) noexcept { sharedAutomation.set (std::move (automation)); }
+
+    /// The song that was loaded last.
+    std::shared_ptr<const PreparedSong> song() const noexcept { return sharedSong.get(); }
+
+    // --- performing, any thread ------------------------------------------
+
+    /// Makes a tone live by hand. It stays until the song's next recorded switch.
+    void selectSlot (int slot) noexcept { toneRack.selectSlot (slot); }
+
+    /// Whether recorded tone switches are followed. Off while a pass is being
+    /// recorded, when the player's own switching is what counts.
+    void setSwitchPlayback (bool shouldFollow) noexcept { followSwitches.store (shouldFollow, std::memory_order_relaxed); }
+
+    /// While a control is held (being recorded), its lane is not played back.
+    void setLaneHeld (int slot, Param param, bool held) noexcept;
+    void releaseAllLanes() noexcept;
+
+    // --- guitar source and reference take, any thread ----------------------
+
+    /// What feeds the tones: the interface input, or the recorded take.
+    void setGuitarSource (GuitarSource source) noexcept { guitarSource.store ((int) source, std::memory_order_relaxed); }
+    GuitarSource getGuitarSource() const noexcept { return (GuitarSource) guitarSource.load (std::memory_order_relaxed); }
+
+    /// The current song's reference take: the dry guitar, mono, float, with
+    /// frame 0 on beat 0. Null for none. To record, give a clip at the device's
+    /// sample rate long enough for the song and switch recording on.
+    void setTake (std::shared_ptr<AudioClip> take) noexcept { sharedTake.set (std::move (take)); }
+    std::shared_ptr<AudioClip> take() const noexcept { return sharedTake.get(); }
+
+    /// While on and the song is playing, the interface input is written into
+    /// the take at the playhead, replacing what was there.
+    void setTakeRecording (bool shouldRecord) noexcept { recordingTake.store (shouldRecord, std::memory_order_relaxed); }
+    bool isTakeRecording() const noexcept { return recordingTake.load (std::memory_order_relaxed); }
+
+    /// True once anything has been written to the take since this was last asked.
+    bool takeWasWritten() noexcept { return takeWritten.exchange (false, std::memory_order_relaxed); }
+
+    /// How late the guitar arrives relative to the backing it was played to
+    /// (output plus input latency), so the take can be written that much earlier.
+    void setRecordLatencySamples (int samples) noexcept { recordLatency.store (samples < 0 ? 0 : samples, std::memory_order_relaxed); }
+
+    // --- audio thread ------------------------------------------------------
+
+    /// Mono in, stereo out. The outputs may be the same memory as the input.
+    void process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept;
+
+    /// Peak output level since the last call (linear).
+    float readOutputPeak() noexcept { return outputPeak.exchange (0.0f, std::memory_order_relaxed); }
+
+private:
+    void processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take,
+                      const float* input, float* outLeft, float* outRight) noexcept;
+
+    ToneRack toneRack;
+    Transport playhead;
+    StemPlayer backing;
+
+    RtShared<const PreparedSong> sharedSong;
+    RtShared<const CompiledAutomation> sharedAutomation;
+    RtShared<AudioClip> sharedTake;
+
+    std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false };
+    std::atomic<int> guitarSource { 0 }, recordLatency { 0 };
+    std::array<std::atomic<std::uint32_t>, (size_t) ToneRack::numSlots> heldLanes;
+    std::atomic<float> outputPeak { 0.0f };
+
+    // Audio thread state
+    double sampleRate = 48000.0;
+    int automatedSlot = -2;             // the slot automation last selected; -2 forces the next one through
+    bool wasPlaying = false;
+    std::int64_t takeCursor = 0;        // song position in device samples, counted while playback is continuous
+    int takeFadeIn = 0;
+    std::vector<float> guitar;
+};
+
+} // namespace divague
