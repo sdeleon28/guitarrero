@@ -128,7 +128,7 @@ void Transport::beginBlock() noexcept
     publish();
 }
 
-Transport::Span Transport::advance (int maxSamples) noexcept
+Transport::Span Transport::advance (int maxSamples, double splitAtBeat) noexcept
 {
     Span span;
     span.numSamples = std::max (0, maxSamples);
@@ -142,7 +142,7 @@ Transport::Span Transport::advance (int maxSamples) noexcept
     }
 
     const double beatsPerSample = tempo / (60.0 * sampleRate);
-    enum class Event { end, seek, loop };
+    enum class Event { end, seek, loop, split };
 
     // An event that is already due happens before any audio is produced. This
     // settles within a few rounds; the cap only guards against bad timing data.
@@ -160,6 +160,11 @@ Transport::Span Transport::advance (int maxSamples) noexcept
         {
             event = Event::seek;
             eventBeat = seekAt;
+        }
+        if (splitAtBeat > pos && splitAtBeat < eventBeat) // false for NaN
+        {
+            event = Event::split;
+            eventBeat = splitAtBeat;
         }
 
         const double samplesAway = std::ceil ((eventBeat - pos) / beatsPerSample - 1.0e-6);
@@ -200,6 +205,10 @@ Transport::Span Transport::advance (int maxSamples) noexcept
                 playing = false;
                 ++finished;
                 jumpTo (0.0);
+                break;
+            case Event::split:
+                // Nothing changes in the transport; the span simply ends here.
+                splitAtBeat = none;
                 break;
         }
 

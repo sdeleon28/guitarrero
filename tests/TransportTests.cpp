@@ -491,6 +491,64 @@ TEST_CASE ("Transport: the sample rate sets how fast samples cover beats")
     CHECK_NEAR (transport.position(), 2.0, 1e-6);
 }
 
+TEST_CASE ("Transport: a span can be made to end at a chosen beat")
+{
+    Transport transport;
+    load (transport);
+    transport.play (0.0);
+    transport.beginBlock();
+
+    CHECK (transport.audioIsPlaying());
+    CHECK_NEAR (transport.audioPosition(), 0.0, 1e-12);
+
+    // Ask for a whole bar but split at beat 1.5.
+    const auto first = transport.advance (bar, 1.5);
+    CHECK (first.numSamples == 36000);
+    CHECK (first.playing);
+    CHECK_NEAR (transport.audioPosition(), 1.5, 1e-9);
+
+    // The next span carries straight on: no jump was involved.
+    const auto second = transport.advance (bar, 1.5);
+    CHECK (! second.discontinuity);
+    CHECK_NEAR (second.startBeat, 1.5, 1e-9);
+    CHECK (second.numSamples == bar);
+
+    // A split behind the playhead, or none at all, is ignored.
+    CHECK (transport.advance (1000, 0.5).numSamples == 1000);
+    CHECK (transport.advance (1000).numSamples == 1000);
+}
+
+TEST_CASE ("Transport: a split between samples lands on the first sample after it")
+{
+    Transport transport;
+    load (transport);
+    transport.play (0.0);
+    transport.beginBlock();
+
+    const double splitBeat = 1000.5 / beat; // half way between two samples
+    const auto first = transport.advance (4096, splitBeat);
+    CHECK (first.numSamples == 1001);
+    CHECK (transport.audioPosition() >= splitBeat);
+
+    // Asking again for the same split must not stall.
+    const auto second = transport.advance (4096, splitBeat);
+    CHECK (second.numSamples == 4096);
+}
+
+TEST_CASE ("Transport: a jump that comes before the split wins")
+{
+    Transport transport;
+    load (transport);
+    transport.setLoop ({ 0.0, 1.0 });
+    transport.setLoopEnabled (true);
+    transport.play (0.0);
+    transport.beginBlock();
+
+    const auto span = transport.advance (bar, 2.0);
+    CHECK (span.numSamples == beat);
+    CHECK_NEAR (transport.audioPosition(), 0.0, 1e-9);
+}
+
 TEST_CASE ("CommandQueue: commands come out in the order they went in")
 {
     CommandQueue<int, 8> queue;

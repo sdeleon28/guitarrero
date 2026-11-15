@@ -77,8 +77,14 @@ public:
     void beginBlock() noexcept;
 
     /// Returns the next span of at most maxSamples and moves the playhead past
-    /// it. Call repeatedly until the block is covered. Real-time safe.
-    Span advance (int maxSamples) noexcept;
+    /// it. Call repeatedly until the block is covered. A span also ends at
+    /// splitAtBeat when that beat lies ahead, so the caller can change something
+    /// exactly there (a tone switch, say); pass NaN for no split. Real-time safe.
+    Span advance (int maxSamples, double splitAtBeat = std::numeric_limits<double>::quiet_NaN()) noexcept;
+
+    /// Where the playhead is right now, for the audio thread between spans.
+    double audioPosition() const noexcept { return pos; }
+    bool audioIsPlaying() const noexcept { return playing; }
 
 private:
     struct Command
