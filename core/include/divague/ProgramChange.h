@@ -23,17 +23,20 @@ bool listensToChannel (std::uint32_t channelMask, int channel) noexcept;
 
 /// Measures how a program change lines up with the band's click.
 ///
-/// The rig that sends the program change plays a click. Fed into a spare
-/// interface input, the click tells the app where the beat really is: the meter
-/// listens to it all the time, finds the run of clicks a program change
-/// belongs to, fits a grid to that run, and reports how long after the run's
-/// first click the program change arrived. A program change sent together
-/// with the first click arrives a little late, and that lateness is the number
-/// to move it earlier by in the master session, or for the app to make up for.
+/// The rig that sends the program change plays a click, and sends the program
+/// change on a beat of it. Fed into a spare interface input, the click tells
+/// the app where the beat really is: the meter listens to it all the time,
+/// finds the grid the clicks around a program change sit on, and reports the
+/// smallest shift that puts the program change on a line of that grid. That is
+/// the number to move it earlier by in the master session, or for the app to
+/// make up for.
 ///
-/// Because the meter is already listening when the program change arrives, it
-/// can tell "late by 160 ms" from "440 ms early" at 100 bpm, which the gap to
-/// the next click alone cannot.
+/// Only the grid matters, not which click was the first, so a count-in that
+/// leaves beats out (1, 3, 1, 2, 3, 4) or a click that was already going reads
+/// the same as a plain one. The price is that the lateness is known up to a
+/// whole beat, and is taken to be less than three quarters of one: the last
+/// quarter before a beat is read as that much early, which is where a program
+/// change that has already been moved lands when it comes in a touch soon.
 ///
 /// arm() may be called from any thread (the MIDI callback); process() runs on
 /// the audio thread and is real-time safe.
@@ -43,11 +46,10 @@ public:
     struct Measurement
     {
         bool valid = false;
-        double lateMs = 0.0;        // how long after the first click the program change arrived; negative when it came before
+        double lateMs = 0.0;        // how long after a beat of the click the program change arrived, from minus
+                                    // a quarter of a beat (early) to three quarters of one
         double bpm = 0.0;           // tempo of the click, from the fitted grid
         int clicks = 0;             // how many clicks the grid was fitted to
-        bool fromStart = false;     // true when the click started around the program change; false when it had
-                                    // been running for a while, and lateMs is then measured from the click before it
     };
 
     /// Not real-time safe. Call before the audio starts and when the device changes.
@@ -87,8 +89,15 @@ public:
 private:
     static constexpr int historySize = 32;
 
+    struct Grid
+    {
+        double origin = 0.0, beat = 0.0;    // a line at origin, and one every beat from there, in samples
+        int clicks = 0;                     // how many clicks sit on it
+    };
+
     void noteOnset (std::int64_t sample) noexcept;
     bool finish() noexcept;
+    static bool fitGrid (const std::int64_t* times, int count, int start, double roughBeat, Grid& grid) noexcept;
 
     std::atomic<bool> armRequested { false }, waiting { false };
     std::atomic<int> count { 0 }, attempts { 0 }, heard { 0 };
@@ -98,7 +107,7 @@ private:
     // The latest measurement
     std::atomic<double> resultLateMs { 0.0 }, resultBpm { 0.0 };
     std::atomic<int> resultClicks { 0 };
-    std::atomic<bool> resultFromStart { false }, resultValid { false };
+    std::atomic<bool> resultValid { false };
 
     // Audio thread state
     double sampleRate = 48000.0;

@@ -298,8 +298,6 @@ void SettingsScreen::refresh()
     }
     else
     {
-        // The master never plays a click ahead of a program change, so one heard before it
-        // arrived is the click it was sent with, even when the click's start was not seen.
         reading = juce::String (std::abs (late)) + (late > 0 ? " ms late" : " ms early") + tempo;
         advice = "Send the program change " + juce::String (std::abs (late)) + (late > 0 ? " ms earlier" : " ms later") + ", or press Use it";
     }

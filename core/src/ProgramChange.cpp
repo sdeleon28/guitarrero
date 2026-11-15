@@ -54,7 +54,6 @@ ClickLatencyMeter::Measurement ClickLatencyMeter::last() const noexcept
     m.lateMs = resultLateMs.load (std::memory_order_relaxed);
     m.bpm = resultBpm.load (std::memory_order_relaxed);
     m.clicks = resultClicks.load (std::memory_order_relaxed);
-    m.fromStart = resultFromStart.load (std::memory_order_relaxed);
     return m;
 }
 
@@ -117,86 +116,100 @@ void ClickLatencyMeter::process (const float* clickInput, int numSamples) noexce
     }
 }
 
-bool ClickLatencyMeter::finish() noexcept
+bool ClickLatencyMeter::fitGrid (const std::int64_t* times, int count, int start, double roughBeat, Grid& grid) noexcept
 {
-    // The clicks around the program change: from a little before it, in case it arrived late.
-    const std::int64_t earliest = armedAt - (std::int64_t) sampleRate;
-    int first = 0;
-    while (first < numOnsets && onsets[first] < earliest)
-        ++first;
-    if (numOnsets - first < clicksNeeded)
-        return false;
-
-    // A first idea of the beat: the middle one of the gaps between clicks, which a missed click does not upset.
-    double gaps[historySize];
-    int numGaps = 0;
-    for (int i = first + 1; i < numOnsets; ++i)
-        gaps[numGaps++] = (double) (onsets[i] - onsets[i - 1]);
-    std::sort (gaps, gaps + numGaps);
-    const double roughBeat = gaps[numGaps / 2];
-    if (roughBeat <= 0.0)
-        return false;
-    const double pause = 1.6 * roughBeat;       // a gap longer than this is the click having stopped
-
-    // Was the click going when the program change arrived?
-    int before = -1;
-    for (int i = 0; i < numOnsets && onsets[i] <= armedAt; ++i)
-        before = i;
-    const bool wasRunning = before >= 0 && (double) (armedAt - onsets[before]) <= pause;
-
-    int from = before + 1;      // it was not: the run begins with the first click after the program change
-    bool fromStart = true;
-    if (wasRunning)
-    {
-        // It was: walk back to the click the run began with, if that is recent enough to tell.
-        from = before;
-        while (from > first && (double) (onsets[from] - onsets[from - 1]) <= pause)
-            --from;
-        const double silenceBefore = from > 0 ? (double) (onsets[from] - onsets[from - 1])
-                                   : numOnsets < historySize ? (double) onsets[0]
-                                   : 0.0;
-        fromStart = silenceBefore > pause;
-        if (! fromStart)
-            from = first;
-    }
-
-    const int n = std::min (numOnsets - from, 16);
-    if (n < clicksNeeded)
-        return false;
-
-    // Fit a grid to the run: click number against time, by least squares.
+    // Walk the clicks from one to the next that falls a whole number of beats on. A click that
+    // does not is left out, and so is no obstacle: a stray noise, or a beat this grid is too coarse for.
     double sumK = 0.0, sumT = 0.0, sumKK = 0.0, sumKT = 0.0;
-    const double origin = (double) onsets[from];
-    for (int i = 0; i < n; ++i)
+    double ks[historySize], ts[historySize];
+    ks[0] = ts[0] = 0.0;
+    double k = 0.0;
+    int last = start, used = 1;
+    for (int i = start + 1; i < count && used < historySize; ++i)
     {
-        const double t = (double) onsets[from + i] - origin;
-        const double k = std::round (t / roughBeat);
+        const double beats = (double) (times[i] - times[last]) / roughBeat;
+        const double whole = std::round (beats);
+        if (whole < 1.0 || std::fabs (beats - whole) > 0.15)
+            continue;
+
+        k += whole;
+        const double t = (double) (times[i] - times[start]);
         sumK += k;
         sumT += t;
         sumKK += k * k;
         sumKT += k * t;
+        ks[used] = k;
+        ts[used] = t;
+        last = i;
+        ++used;
     }
-    const double spread = (double) n * sumKK - sumK * sumK;
-    if (spread <= 0.0)
+
+    // Click number against time, by least squares.
+    const double spread = (double) used * sumKK - sumK * sumK;
+    if (used < 2 || spread <= 0.0)
         return false;
-    const double beat = ((double) n * sumKT - sumK * sumT) / spread;
+    const double beat = ((double) used * sumKT - sumK * sumT) / spread;
     if (beat <= 0.0)
         return false;
-    const double gridStart = origin + (sumT - beat * sumK) / (double) n;
 
-    double late = (double) armedAt - gridStart;
-    if (! fromStart)
+    // A click keeps time: noises that only roughly fall into step are not a grid.
+    const double offset = (sumT - beat * sumK) / (double) used;
+    for (int i = 0; i < used; ++i)
+        if (std::fabs (ts[i] - (offset + beat * ks[i])) > 0.04 * beat)
+            return false;
+
+    grid.beat = beat;
+    grid.origin = (double) times[start] + offset;
+    grid.clicks = used;
+    return true;
+}
+
+bool ClickLatencyMeter::finish() noexcept
+{
+    // The clicks around the program change: from a little before it, since it tends to arrive late.
+    const std::int64_t earliest = armedAt - (std::int64_t) sampleRate;
+    int first = 0;
+    while (first < numOnsets && onsets[first] < earliest)
+        ++first;
+    const std::int64_t* times = onsets + first;
+    const int num = numOnsets - first;
+    if (num < clicksNeeded)
+        return false;
+
+    // Which grid do they sit on? Every gap between two clicks is tried as the beat, and the grid
+    // is counted from each of the first few clicks in case the very first is a stray. Of the grids
+    // that most of the clicks sit on, the coarsest is the one: a finer one that happens to fit, say
+    // one made by a stray noise, would be good for less lateness, while a coarser one is as good for
+    // the answer as the true beat.
+    const int enough = std::max (clicksNeeded, (3 * num + 3) / 4);
+    Grid best;
+    for (int gap = 1; gap < num; ++gap)
     {
-        // The click had been going for a while: all that can be said is how far past a click the program change fell.
-        late = std::fmod (late, beat);
-        if (late < 0.0)
-            late += beat;
+        const double roughBeat = (double) (times[gap] - times[gap - 1]);
+        for (int start = 0; start < 3 && start + enough <= num; ++start)
+        {
+            Grid grid;
+            if (! fitGrid (times, num, start, roughBeat, grid) || grid.clicks < enough)
+                continue;
+            const bool coarser = grid.beat > 1.02 * best.beat;
+            const bool same = ! coarser && grid.beat > 0.98 * best.beat;
+            if (coarser || (same && grid.clicks > best.clicks))
+                best = grid;
+        }
     }
+    if (best.clicks == 0)
+        return false;
+
+    // How far past a line of the grid the program change fell. Just before a line counts as early.
+    double late = std::fmod ((double) armedAt - best.origin, best.beat);
+    if (late < 0.0)
+        late += best.beat;
+    if (late >= 0.75 * best.beat)
+        late -= best.beat;
 
     resultLateMs.store (1000.0 * late / sampleRate, std::memory_order_relaxed);
-    resultBpm.store (60.0 * sampleRate / beat, std::memory_order_relaxed);
-    resultClicks.store (n, std::memory_order_relaxed);
-    resultFromStart.store (fromStart, std::memory_order_relaxed);
+    resultBpm.store (60.0 * sampleRate / best.beat, std::memory_order_relaxed);
+    resultClicks.store (best.clicks, std::memory_order_relaxed);
     count.fetch_add (1, std::memory_order_relaxed);
     return true;
 }

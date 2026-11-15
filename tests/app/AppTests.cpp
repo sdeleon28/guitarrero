@@ -721,7 +721,6 @@ TEST_CASE ("Controller: a program change is timed against the click once the cli
 
     const auto measured = meter.last();
     CHECK (measured.valid);
-    CHECK (measured.fromStart);
     CHECK_NEAR (measured.lateMs, 163.0, 0.1);
     CHECK_NEAR (measured.bpm, 150.0, 0.05);
 }

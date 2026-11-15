@@ -119,15 +119,75 @@ TEST_CASE ("ClickLatency: a program change sent with the first click is found la
     CHECK (meter.measurementCount() == 1);
     const auto m = meter.last();
     CHECK (m.valid);
-    CHECK (m.fromStart);
     CHECK_NEAR (m.lateMs, 163.0, 0.1);
     CHECK_NEAR (m.bpm, 158.0, 0.05);
     CHECK (m.clicks >= ClickLatencyMeter::clicksWanted);
 }
 
-TEST_CASE ("ClickLatency: a program change that arrives before the click is early, by any amount")
+TEST_CASE ("ClickLatency: a count-in that leaves beats out reads the same as a plain click")
 {
-    for (double earlyMs : { 3.0, 120.0, 400.0, 2500.0 })
+    // Two bars of count-in at 140 bpm, the first counting only 1 and 3, then the song's click: 1, 3, 1, 2, 3, 4, 1, 2...
+    const double beat = 60.0 * sr / 140.0;
+    const auto countIn = [beat] (int howMany)
+    {
+        std::vector<float> out ((size_t) (10.0 * sr), 0.0f);
+        const int beats[] = { 0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+        for (int i = 0; i < howMany; ++i)
+            addClick (out, 48000.0 + beats[i] * beat);
+        return out;
+    };
+
+    // Sent with the first click of the count-in.
+    ClickLatencyMeter atCountIn;
+    atCountIn.prepare (sr);
+    feedWithProgramChangeAt (atCountIn, countIn (14), 48000 + samples (163.0));
+    CHECK (atCountIn.last().valid);
+    CHECK_NEAR (atCountIn.last().lateMs, 163.0, 0.1);
+    CHECK_NEAR (atCountIn.last().bpm, 140.0, 0.05);
+
+    // Sent with the first beat of the song, after the count-in.
+    ClickLatencyMeter atSong;
+    atSong.prepare (sr);
+    feedWithProgramChangeAt (atSong, countIn (14), 48000 + (int) std::lround (8.0 * beat) + samples (163.0));
+    CHECK_NEAR (atSong.last().lateMs, 163.0, 0.1);
+    CHECK_NEAR (atSong.last().bpm, 140.0, 0.05);
+
+    // Sent on the silent second beat of the count-in: the grid still has a line there.
+    ClickLatencyMeter onSilentBeat;
+    onSilentBeat.prepare (sr);
+    feedWithProgramChangeAt (onSilentBeat, countIn (14), 48000 + (int) std::lround (beat) + samples (163.0));
+    CHECK_NEAR (onSilentBeat.last().lateMs, 163.0, 0.1);
+
+    // The click stops after 1, 3, 1, 2, 3: whichever grid those are put on, the answer is the same.
+    ClickLatencyMeter cutShort;
+    cutShort.prepare (sr);
+    feedWithProgramChangeAt (cutShort, countIn (5), 48000 + samples (163.0));
+    CHECK (cutShort.last().valid);
+    CHECK_NEAR (cutShort.last().lateMs, 163.0, 0.1);
+}
+
+TEST_CASE ("ClickLatency: the answer is the smallest shift, whole beats do not count")
+{
+    // At 120 bpm a beat is 500 ms. A program change 163 ms after any click reads 163 ms late.
+    for (int beatsAfter : { 0, 1, 3 })
+    {
+        ClickLatencyMeter meter;
+        meter.prepare (sr);
+        feedWithProgramChangeAt (meter, clicks (10.0, 48000, 120.0), 48000 + beatsAfter * 24000 + samples (163.0));
+        CHECK_NEAR (meter.last().lateMs, 163.0, 0.1);
+    }
+
+    // One that comes well before the click starts is timed against the grid carried back to it.
+    ClickLatencyMeter before;
+    before.prepare (sr);
+    feedWithProgramChangeAt (before, clicks (10.0, 144000, 120.0), 144000 - samples (2400.0));
+    CHECK (before.last().valid);
+    CHECK_NEAR (before.last().lateMs, 100.0, 0.1);
+}
+
+TEST_CASE ("ClickLatency: a program change that comes in just before a click is a little early")
+{
+    for (double earlyMs : { 3.0, 40.0, 120.0 })
     {
         ClickLatencyMeter meter;
         meter.prepare (sr);
@@ -136,54 +196,38 @@ TEST_CASE ("ClickLatency: a program change that arrives before the click is earl
 
         const auto m = meter.last();
         CHECK (m.valid);
-        CHECK (m.fromStart);
         CHECK_NEAR (m.lateMs, -earlyMs, 0.1);
         CHECK_NEAR (m.bpm, 120.0, 0.05);
     }
+
+    // The same with the click already running.
+    ClickLatencyMeter running;
+    running.prepare (sr);
+    feedWithProgramChangeAt (running, clicks (10.0, 1000.0, 120.0), 1000 + 6 * 24000 - samples (10.0));
+    CHECK_NEAR (running.last().lateMs, -10.0, 0.1);
 }
 
-TEST_CASE ("ClickLatency: a program change that lands on the first click is neither late nor early")
+TEST_CASE ("ClickLatency: a program change that lands on a click is neither late nor early")
 {
     ClickLatencyMeter meter;
     meter.prepare (sr);
     feedWithProgramChangeAt (meter, clicks (6.0, 48000, 140.0), 48000);
     CHECK (meter.last().valid);
-    CHECK (meter.last().fromStart);
     CHECK_NEAR (meter.last().lateMs, 0.0, 0.1);
 }
 
-TEST_CASE ("ClickLatency: late can be told from early even past half a beat")
+TEST_CASE ("ClickLatency: up to three quarters of a beat is late, the last quarter is early")
 {
-    // At 200 bpm a beat is 300 ms. 250 ms late is 50 ms before the second click; only
-    // having heard the first click go by tells the two apart.
+    // At 200 bpm a beat is 300 ms.
     ClickLatencyMeter late;
     late.prepare (sr);
-    feedWithProgramChangeAt (late, clicks (6.0, 48000, 200.0), 48000 + samples (250.0));
-    CHECK (late.last().fromStart);
-    CHECK_NEAR (late.last().lateMs, 250.0, 0.1);
+    feedWithProgramChangeAt (late, clicks (6.0, 48000, 200.0), 48000 + samples (200.0));
+    CHECK_NEAR (late.last().lateMs, 200.0, 0.1);
 
     ClickLatencyMeter early;
     early.prepare (sr);
-    feedWithProgramChangeAt (early, clicks (6.0, 48000, 200.0), 48000 - samples (50.0));
-    CHECK (early.last().fromStart);
+    feedWithProgramChangeAt (early, clicks (6.0, 48000, 200.0), 48000 + samples (250.0));
     CHECK_NEAR (early.last().lateMs, -50.0, 0.1);
-}
-
-TEST_CASE ("ClickLatency: with the click already running, the result is how far past a click the program change fell")
-{
-    ClickLatencyMeter meter;
-    meter.prepare (sr);
-
-    // The click has been going for four seconds at 120 bpm when the program change falls 163 ms after a click.
-    const double beat = 60.0 * sr / 120.0;
-    const int arm = (int) std::lround (1000.0 + 8.0 * beat) + samples (163.0);
-    feedWithProgramChangeAt (meter, clicks (10.0, 1000.0, 120.0), arm);
-
-    const auto m = meter.last();
-    CHECK (m.valid);
-    CHECK (! m.fromStart);
-    CHECK_NEAR (m.lateMs, 163.0, 0.1);
-    CHECK_NEAR (m.bpm, 120.0, 0.05);
 }
 
 TEST_CASE ("ClickLatency: clicks that wander are averaged out by the grid")
@@ -200,7 +244,6 @@ TEST_CASE ("ClickLatency: clicks that wander are averaged out by the grid")
         addClick (input, 48000.0 + k * beat + offMs[k] * sr / 1000.0);
 
     feedWithProgramChangeAt (meter, input, 48000 + samples (163.0));
-    CHECK (meter.last().fromStart);
     CHECK_NEAR (meter.last().lateMs, 163.0, 1.0);
     CHECK_NEAR (meter.last().bpm, 150.0, 0.5);
 }
@@ -217,7 +260,33 @@ TEST_CASE ("ClickLatency: a click that was not heard does not upset the grid")
             addClick (input, 48000.0 + k * beat);
 
     feedWithProgramChangeAt (meter, input, 48000 + samples (163.0));
-    CHECK (meter.last().fromStart);
+    CHECK_NEAR (meter.last().lateMs, 163.0, 0.1);
+    CHECK_NEAR (meter.last().bpm, 120.0, 0.05);
+}
+
+TEST_CASE ("ClickLatency: a stray noise among the clicks does not upset the grid")
+{
+    // A thump between two clicks, a fifth of a beat after one: every click also sits on a grid
+    // five times as fine, which would put the lateness at 63 ms.
+    for (double strayAtBeat : { 2.2, 0.2 })
+    {
+        ClickLatencyMeter meter;
+        meter.prepare (sr);
+        auto input = clicks (8.0, 48000, 120.0);
+        addClick (input, 48000.0 + strayAtBeat * 24000.0);
+
+        feedWithProgramChangeAt (meter, input, 48000 + samples (163.0));
+        CHECK (meter.last().valid);
+        CHECK_NEAR (meter.last().lateMs, 163.0, 0.1);
+        CHECK_NEAR (meter.last().bpm, 120.0, 0.05);
+    }
+
+    // And one just before the click starts, which is the first thing heard.
+    ClickLatencyMeter meter;
+    meter.prepare (sr);
+    auto input = clicks (8.0, 48000, 120.0);
+    addClick (input, 48000.0 - 7000.0);
+    feedWithProgramChangeAt (meter, input, 48000 + samples (163.0));
     CHECK_NEAR (meter.last().lateMs, 163.0, 0.1);
     CHECK_NEAR (meter.last().bpm, 120.0, 0.05);
 }
@@ -289,9 +358,20 @@ TEST_CASE ("ClickLatency: without enough clicks there is no measurement")
     CHECK (meter.attemptCount() == 2);
     CHECK (meter.measurementCount() == 0);
 
+    // Nor are noises that keep no time.
+    meter.arm();
+    std::vector<float> noises ((size_t) (6.0 * sr), 0.0f);
+    for (double at : { 0.3, 0.71, 1.9, 2.37, 3.6 })
+        addClick (noises, at * sr);
+    feed (meter, noises);
+    CHECK (meter.attemptCount() == 3);
+    CHECK (meter.measurementCount() == 0);
+    CHECK (! meter.last().valid);
+
     // Clicks with no program change being timed are only listened to.
+    feedSilence (meter, 3.0);
     feed (meter, clicks (4.0, 4800.0, 120.0));
-    CHECK (meter.attemptCount() == 2);
+    CHECK (meter.attemptCount() == 3);
     CHECK (meter.measurementCount() == 0);
 }
 
@@ -307,7 +387,6 @@ TEST_CASE ("ClickLatency: hum and hiss below the threshold do not count as click
 
     feedWithProgramChangeAt (meter, input, 48000 + samples (163.0));
     CHECK (meter.measurementCount() == 1);
-    CHECK (meter.last().fromStart);
     CHECK_NEAR (meter.last().lateMs, 163.0, 0.2);
     CHECK_NEAR (meter.last().bpm, 120.0, 0.05);
 }
@@ -356,11 +435,10 @@ TEST_CASE ("ClickLatency: each program change gives a fresh measurement")
     CHECK (meter.measurementCount() == 1);
     CHECK_NEAR (meter.last().lateMs, 100.0, 0.1);
 
-    // The click stops, and starts again with the next program change.
+    // The click stops, and starts again at another tempo with the next program change.
     feedSilence (meter, 3.0);
     feedWithProgramChangeAt (meter, clicks (8.0, 48000, 90.0, 10), 48000 + samples (200.0));
     CHECK (meter.measurementCount() == 2);
-    CHECK (meter.last().fromStart);
     CHECK_NEAR (meter.last().lateMs, 200.0, 0.1);
     CHECK_NEAR (meter.last().bpm, 90.0, 0.05);
 
