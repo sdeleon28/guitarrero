@@ -56,7 +56,7 @@ private:
 
 std::string hashOf (std::string_view data);
 
-/// Whether a path may be synced: inside songs/, setlists/ or tones/, with no
+/// Whether a path may be synced: inside songs/, setlists/, tones/ or boards/, with no
 /// empty, hidden or parent components and no backslashes.
 bool isSyncPath (std::string_view path) noexcept;
 

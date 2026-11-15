@@ -42,8 +42,8 @@ public:
 
 private:
     static constexpr int decimation = 2;       // analysis runs at half the device rate
-    static constexpr int windowSize = 2048;    // analysed samples, after decimation
-    static constexpr int ringSize = 8192;      // must exceed the window with room to spare
+    static constexpr int windowSize = 4096;    // analysed samples, after decimation: several periods of a bass's low B
+    static constexpr int ringSize = 16384;     // must exceed the window with room to spare
 
     std::atomic<double> reference { 440.0 };
     double analysisRate = 24000.0;

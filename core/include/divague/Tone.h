@@ -22,6 +22,27 @@ struct BlockState
     std::string extra;                      // unknown keys of the saved block, kept for writing back
 };
 
+/// The one control of a tone that the mod strip and an expression pedal move,
+/// and how far. The strip's bottom gives `from` and its top gives `to`; `from`
+/// may be the larger, for a control that should fall as the pedal goes down.
+struct ModControl
+{
+    std::string control;        // a key, "blockId.paramId"; empty for a tone without one
+    float from = 0.0f, to = 1.0f;
+
+    bool isSet() const noexcept { return ! control.empty(); }
+
+    /// The control's value for a strip position 0..1, and the other way round.
+    float valueAt (float position) const noexcept;
+    float positionOf (float value) const noexcept;
+};
+
+/// What a tone is voiced for. The app shows the tones of the instrument in hand.
+enum class Instrument { guitar = 0, bass };
+
+const char* instrumentId (Instrument instrument) noexcept;
+Instrument instrumentFromId (std::string_view id) noexcept;
+
 /// A saved sound: a chain of blocks, played from first to last.
 ///
 /// Controls are addressed by key: "blockId.paramId" for a control and
@@ -29,7 +50,10 @@ struct BlockState
 struct Tone
 {
     std::string id, name;
+    std::string style;                      // what it is for, as a label to browse by: "Metalcore", "Clean"...
+    Instrument instrument = Instrument::guitar;
     std::vector<BlockState> chain;
+    ModControl mod;
     std::string extra;                      // unknown keys of the document, kept for writing back
 
     BlockState* findBlock (std::string_view blockId) noexcept;

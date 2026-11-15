@@ -126,7 +126,8 @@ std::string hashOf (std::string_view data)
 
 bool isSyncPath (std::string_view path) noexcept
 {
-    const bool inLibrary = path.starts_with ("songs/") || path.starts_with ("setlists/") || path.starts_with ("tones/");
+    const bool inLibrary = path.starts_with ("songs/") || path.starts_with ("setlists/") || path.starts_with ("tones/")
+                           || path.starts_with ("boards/");
     if (! inLibrary || path.size() > 512 || path.back() == '/')
         return false;
 

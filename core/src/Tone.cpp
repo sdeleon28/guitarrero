@@ -1,6 +1,7 @@
 #include "divague/Tone.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "JsonUtil.h"
 
@@ -70,12 +71,15 @@ namespace
         const Tone factory = defaultTone (jsonutil::stringOr (doc, "amp"));
         const std::string amp = jsonutil::stringOr (doc, "amp", factory.firstOfType ("amp")->choice);
         const std::string cab = jsonutil::stringOr (doc, "cab", factory.firstOfType ("cab")->choice);
-        const std::string id = tone.id, name = tone.name, extra = tone.extra;
+        const Tone header = tone;
 
         tone = legacyChain (amp, cab);
-        tone.id = id;
-        tone.name = name;
-        tone.extra = extra;
+        tone.id = header.id;
+        tone.name = header.name;
+        tone.instrument = header.instrument;
+        tone.style = header.style;
+        tone.mod = header.mod;
+        tone.extra = header.extra;
 
         // What the amp's factory sound set, the old tone had too unless it said otherwise.
         for (const auto& block : factory.chain)
@@ -102,6 +106,27 @@ namespace
         if (const auto gate = params->find ("gate"); gate != params->end() && gate->is_number())
             tone.findBlock ("gate")->on = gate->get<float>() > 0.001f;
     }
+}
+
+float ModControl::valueAt (float position) const noexcept
+{
+    return from + std::clamp (position, 0.0f, 1.0f) * (to - from);
+}
+
+float ModControl::positionOf (float value) const noexcept
+{
+    const float span = to - from;
+    return std::abs (span) < 1.0e-6f ? 0.0f : std::clamp ((value - from) / span, 0.0f, 1.0f);
+}
+
+const char* instrumentId (Instrument instrument) noexcept
+{
+    return instrument == Instrument::bass ? "bass" : "guitar";
+}
+
+Instrument instrumentFromId (std::string_view id) noexcept
+{
+    return id == "bass" ? Instrument::bass : Instrument::guitar;
 }
 
 BlockState* Tone::findBlock (std::string_view blockId) noexcept
@@ -272,12 +297,21 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
         return false;
     }
     t.name = jsonutil::stringOr (doc, "name", t.id);
+    t.instrument = instrumentFromId (jsonutil::stringOr (doc, "instrument"));
+    t.style = jsonutil::stringOr (doc, "style");
+
+    if (const auto mod = doc.find ("mod"); mod != doc.end() && mod->is_object())
+    {
+        t.mod.control = jsonutil::stringOr (*mod, "control");
+        t.mod.from = std::clamp ((float) jsonutil::numberOr (*mod, "from", 0.0), 0.0f, 1.0f);
+        t.mod.to = std::clamp ((float) jsonutil::numberOr (*mod, "to", 1.0), 0.0f, 1.0f);
+    }
 
     const auto chain = doc.find ("chain");
     if (chain == doc.end() || ! chain->is_array())
     {
         // Saved before chains existed.
-        t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "amp", "cab", "params" });
+        t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "amp", "cab", "params", "instrument", "style", "mod" });
         readLegacy (doc, t);
         tone = std::move (t);
         return true;
@@ -304,7 +338,7 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
         t.chain.push_back (std::move (block));
     }
 
-    t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "chain" });
+    t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "chain", "instrument", "style", "mod" });
     tone = std::move (t);
     return true;
 }
@@ -315,6 +349,13 @@ std::string toJson (const Tone& tone)
     doc["format"] = 2;
     doc["id"] = tone.id;
     doc["name"] = tone.name;
+    doc["instrument"] = instrumentId (tone.instrument);
+    if (! tone.style.empty())
+        doc["style"] = tone.style;
+    if (tone.mod.isSet())
+        doc["mod"] = { { "control", tone.mod.control }, { "from", tone.mod.from }, { "to", tone.mod.to } };
+    else
+        doc.erase ("mod");
 
     Json chain = Json::array();
     for (const auto& block : tone.chain)

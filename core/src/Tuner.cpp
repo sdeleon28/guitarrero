@@ -8,7 +8,7 @@ namespace divague
 
 namespace
 {
-    constexpr double lowestHz = 55.0;       // below a five-string bass's low B is of no use to a guitar
+    constexpr double lowestHz = 28.0;       // just under a five-string bass's low B
     constexpr double highestHz = 1200.0;
     constexpr double quietestRms = 0.0015;  // about -56 dBFS: below this there is no note to speak of
     constexpr float clearEnough = 0.15f;    // how periodic the signal must be to count as a note

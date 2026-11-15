@@ -36,7 +36,9 @@ namespace blocks
 
 namespace
 {
-    enum { gain = 0, bass, mid, treble, presence, master };
+    enum { gain = 0, bass, mid, treble, presence, master, lowCut };
+
+    float lowCutHz (float v) { return 20.0f * std::pow (10.0f, v); }      // 20..200 Hz
 
     /// A neural capture of a real amplifier with a tone stack and master volume after it.
     class Amp final : public Block
@@ -61,10 +63,9 @@ namespace
             if (model.isLoaded())
                 resources.storeCalibration (id, sampleRate, { model.normalisationGain() });
 
-            rumble.setHighPass (sampleRate, 55.0);
             for (auto* s : { &gainSmooth, &masterSmooth })
                 s->setTimeConstant (sampleRate, 0.02);
-            lastBass = lastMid = lastTreble = lastPresence = -1.0f;
+            lastBass = lastMid = lastTreble = lastPresence = lastLowCut = -1.0f;
             reset();
             snap();
         }
@@ -87,6 +88,8 @@ namespace
             if (const float v = value (mid); v != lastMid)           { midEq.setPeak (sr, 700.0, 0.7, -10.0 + 20.0 * v); lastMid = v; }
             if (const float v = value (treble); v != lastTreble)     { trebleEq.setHighShelf (sr, 2800.0, 0.7, -12.0 + 24.0 * v); lastTreble = v; }
             if (const float v = value (presence); v != lastPresence) { presenceEq.setPeak (sr, 5200.0, 0.8, -10.0 + 20.0 * v); lastPresence = v; }
+
+            if (const float v = value (lowCut); v != lastLowCut)       { rumble.setHighPass (sr, lowCutHz (v)); lastLowCut = v; }
 
             rumble.processBlock (left, n);
 
@@ -116,7 +119,7 @@ namespace
         double sr = 48000.0;
         Biquad rumble, bassEq, midEq, trebleEq, presenceEq;
         OnePole gainSmooth, masterSmooth;
-        float lastBass = -1.0f, lastMid = -1.0f, lastTreble = -1.0f, lastPresence = -1.0f;
+        float lastBass = -1.0f, lastMid = -1.0f, lastTreble = -1.0f, lastPresence = -1.0f, lastLowCut = -1.0f;
         std::array<float, (size_t) maxProcessSize> scratch {};
     };
 
@@ -138,7 +141,10 @@ const BlockType& amp()
           { "mid", "Mid", 0.5f, readings::zeroToTen },
           { "treble", "Treble", 0.5f, readings::zeroToTen },
           { "presence", "Presence", 0.5f, readings::zeroToTen },
-          { "master", "Master", 0.6f, readings::zeroToTen } },
+          { "master", "Master", 0.6f, readings::zeroToTen },
+          // What reaches the amp below this is rumble for a guitar and the note itself for a bass.
+          // The default, 55 Hz, is what the amp always did; bass tones bring it down.
+          { "lowCut", "Low cut", 0.4393f, [] (float v) { return std::to_string ((int) std::lround (lowCutHz (v))) + " Hz"; } } },
         "Amp", ampChoices(),
         [] (const Resources& resources, const std::string& choice) -> std::unique_ptr<Block>
         {
