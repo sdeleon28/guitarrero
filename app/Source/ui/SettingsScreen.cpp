@@ -393,6 +393,6 @@ void SettingsScreen::chooseClickChannel()
 
 void SettingsScreen::resized()
 {
-    viewport.setBounds (getLocalBounds());
+    viewport.setBounds (getLocalBounds().withTrimmedTop (ui::cornerHeight));
     content->layout (juce::jmax (200, getWidth() - 12));
 }

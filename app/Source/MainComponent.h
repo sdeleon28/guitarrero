@@ -25,6 +25,7 @@ public:
 
 private:
     void timerCallback() override;
+    void showMuteState();
 
     Controller& controller;
     SyncService& sync;
@@ -35,7 +36,7 @@ private:
     PerformScreen* perform = nullptr;
     Screen current = play;
 
-    juce::String notice;        // a startup problem or a warning shown along the top
-    juce::TextButton noticeButton;
+    juce::TextButton muteButton;    // the kill switch, in the top right corner of every screen
+    juce::String notice;            // a startup problem shown along the top
     juce::Rectangle<int> noticeArea;
 };

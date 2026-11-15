@@ -111,8 +111,8 @@ juce::String AudioHost::start (const juce::String& preferredInput)
         selectInputDevice (preferredInput);
    #endif
 
-    if (builtIn)
-        muted.store (true);
+    juce::ignoreUnused (builtIn);
+    muted.store (true);
 
     deviceManager.addAudioCallback (this);
 
@@ -193,6 +193,8 @@ std::vector<AudioHost::InputDevice> AudioHost::getInputDevices() const
 
 juce::String AudioHost::selectInputDevice (const juce::String& id)
 {
+    muted.store (true);     // a different input may be a microphone: stay silent until the player says so
+
    #if JUCE_IOS
     // The route change makes JUCE restart the device with the new port's channels and sample rate.
     return juce::String (routing::selectInput (id.toStdString()));

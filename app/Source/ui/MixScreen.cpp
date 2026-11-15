@@ -252,7 +252,7 @@ void MixScreen::resized()
     auto area = getLocalBounds();
     const int columnGap = 20;
     const int columnWidth = (area.getWidth() - 2 * columnGap) / 3;
-    const int caption = 22;
+    const int caption = ui::cornerHeight;      // tall enough to clear the mute button's corner
 
     // --- tones
     auto column = area.removeFromLeft (columnWidth);
@@ -302,7 +302,7 @@ void MixScreen::resized()
     programArea = programRow;
     column.removeFromTop (theme::gap * 2);
 
-    takeCaption.setBounds (column.removeFromTop (caption));
+    takeCaption.setBounds (column.removeFromTop (22));
     auto takeRow = column.removeFromTop (40);
     const int third = (takeRow.getWidth() - 2 * theme::gap) / 3;
     takeRecord.setBounds (takeRow.removeFromLeft (third));
@@ -312,7 +312,7 @@ void MixScreen::resized()
     takeDelete.setBounds (takeRow);
     column.removeFromTop (theme::gap * 2);
 
-    recordCaption.setBounds (column.removeFromTop (caption));
+    recordCaption.setBounds (column.removeFromTop (22));
     gridSwitch.setBounds (column.removeFromTop (38));
     column.removeFromTop (theme::gap);
     clearAutomation.setBounds (column.removeFromTop (38));

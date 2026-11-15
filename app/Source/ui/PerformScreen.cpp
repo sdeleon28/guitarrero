@@ -306,6 +306,8 @@ void PerformScreen::setEditing (bool shouldEdit)
 juce::String PerformScreen::statusLine() const
 {
     const auto& song = controller.song();
+    if (controller.audio().isMuted())
+        return "Muted: tap the red button to be heard";
     if (! controller.hasSong())
         return "No song loaded";
     if (controller.isRecording())
@@ -410,20 +412,22 @@ void PerformScreen::resized()
 
     // Header: previous/next, title and status, then mode and meters.
     auto top = area.removeFromTop (52);
-    previousButton.setBounds (top.removeFromLeft (38).reduced (0, 8));
+    const int controlHeight = ui::muteHeight;
+    previousButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
     top.removeFromLeft (4);
-    nextButton.setBounds (top.removeFromLeft (38).reduced (0, 8));
+    nextButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
     top.removeFromLeft (12);
 
-    auto meters = top.removeFromRight (70).reduced (0, 16);
+    top.removeFromRight (ui::cornerWidth);      // the mute button's corner
+    auto meters = top.removeFromRight (56).withHeight (controlHeight).reduced (0, 9);
     inputMeter.setBounds (meters.removeFromTop (6));
     outputMeter.setBounds (meters.removeFromBottom (6));
     top.removeFromRight (12);
-    modeSwitch.setBounds (top.removeFromRight (170).reduced (0, 9));
+    modeSwitch.setBounds (top.removeFromRight (160).withHeight (controlHeight));
     top.removeFromRight (12);
-    zoomInButton.setBounds (top.removeFromRight (34).reduced (0, 9));
+    zoomInButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
     top.removeFromRight (4);
-    zoomOutButton.setBounds (top.removeFromRight (34).reduced (0, 9));
+    zoomOutButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
     top.removeFromRight (12);
     headerArea = top;
 

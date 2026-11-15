@@ -64,6 +64,10 @@ public:
 
     double getSampleRate() const;
 
+    /// Silences everything the app sends out. The app always starts muted, and
+    /// mutes itself again whenever the input changes, because whatever is
+    /// plugged into the chosen input might be a live microphone in front of
+    /// the speakers. Only the player unmutes.
     void setMuted (bool shouldMute) noexcept { muted.store (shouldMute); }
     bool isMuted() const noexcept { return muted.load(); }
 
@@ -104,7 +108,7 @@ private:
     divague::Tuner pitchTuner;
     juce::AudioDeviceManager deviceManager;
     std::atomic<int> inputChannel { 0 }, clickChannel { -1 };
-    std::atomic<bool> muted { false };
+    std::atomic<bool> muted { true };
     std::atomic<int> activeInputs { 0 };
     std::vector<float> scratchLeft, scratchRight, silence;
     float muteGain = 0.0f;

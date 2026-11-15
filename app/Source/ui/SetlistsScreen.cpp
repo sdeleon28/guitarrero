@@ -242,7 +242,7 @@ void SetlistsScreen::resized()
     auto left = area.removeFromLeft (juce::jlimit (220, 320, area.getWidth() * 34 / 100));
     area.removeFromLeft (20);
 
-    setlistsCaption.setBounds (left.removeFromTop (22));
+    setlistsCaption.setBounds (left.removeFromTop (ui::cornerHeight));
     auto leftButtons = left.removeFromBottom (buttonHeight);
     left.removeFromBottom (theme::gap);
     const int leftWidth = (leftButtons.getWidth() - 3 * theme::gap) / 4;
@@ -253,7 +253,7 @@ void SetlistsScreen::resized()
     }
     setlistRows.setBounds (left);
 
-    songsCaption.setBounds (area.removeFromTop (22));
+    songsCaption.setBounds (area.removeFromTop (ui::cornerHeight));
     auto rightButtons = area.removeFromBottom (buttonHeight);
     area.removeFromBottom (theme::gap);
     playButton.setBounds (rightButtons.removeFromRight (84));

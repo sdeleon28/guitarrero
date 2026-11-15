@@ -123,6 +123,11 @@ private:
 
 namespace ui
 {
+    /// The top right corner of every screen belongs to the mute button, which
+    /// sits above the screens. Screens keep this much of their first row clear.
+    constexpr int cornerWidth = 100, cornerHeight = 40;
+    constexpr int muteWidth = 88, muteHeight = 34;
+
     /// Asks for a line of text. The callback gets the trimmed text when the user confirms something non-empty.
     void askForText (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> done);
 

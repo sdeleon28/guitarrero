@@ -806,3 +806,41 @@ TEST_CASE ("Controller: tuning silences the guitar and gives the tone back after
     controller.setTuning (false);
     CHECK (controller.liveSlot() == 1);
 }
+
+TEST_CASE ("AudioHost: the output is muted until the player unmutes, and again when the input changes")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    // Whatever the interface, the app starts silent: the chosen input may be a live microphone.
+    CHECK (rig.host->isMuted());
+    controller.audioStarted();
+    CHECK (rig.host->isMuted());
+
+    rig.host->setMuted (false);
+    CHECK (! rig.host->isMuted());
+
+    // Choosing the same input again changes nothing; choosing another one mutes.
+    controller.setGuitarChannel (rig.host->getInputChannel());
+    CHECK (! rig.host->isMuted());
+    controller.setGuitarChannel (rig.host->getInputChannel() + 1);
+    CHECK (rig.host->isMuted());
+
+    rig.host->setMuted (false);
+
+    // Ordinary use neither mutes nor unmutes.
+    controller.selectSong (1);
+    controller.padTapped (0.0);
+    controller.setMode (Controller::Mode::live);
+    controller.setTuning (true);
+    controller.setTuning (false);
+    runAudio (*rig.host, 0.2);
+    CHECK (! rig.host->isMuted());
+
+    // ...and nothing but the player unmutes either.
+    rig.host->setMuted (true);
+    controller.selectSong (0);
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 0.2);
+    CHECK (rig.host->isMuted());
+}

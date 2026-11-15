@@ -154,7 +154,7 @@ void TonesScreen::resized()
     auto left = area.removeFromLeft (juce::jlimit (220, 300, area.getWidth() * 32 / 100));
     area.removeFromLeft (20);
 
-    caption.setBounds (left.removeFromTop (22));
+    caption.setBounds (left.removeFromTop (ui::cornerHeight));
     auto buttons = left.removeFromBottom (40);
     left.removeFromBottom (theme::gap);
     const int width = (buttons.getWidth() - 3 * theme::gap) / 4;
@@ -165,6 +165,6 @@ void TonesScreen::resized()
     }
     rows.setBounds (left);
 
-    area.removeFromTop (22);
+    area.removeFromTop (ui::cornerHeight);
     editor.setBounds (area);
 }

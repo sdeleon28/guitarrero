@@ -39,22 +39,15 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
         addChildComponent (*screens[(size_t) i]);
     }
 
-    // With the phone's own microphone as input, monitoring through the speaker
-    // would howl, so the output starts muted until the player says otherwise.
-    if (notice.isEmpty() && controller.audio().isMuted())
+    // The kill switch for feedback. The app starts muted whatever the input is.
+    muteButton.getProperties().set (buttonStyle::danger, true);
+    muteButton.onClick = [this]
     {
-        notice = "Using the built-in microphone, so the output is muted to avoid feedback.";
-        noticeButton.setButtonText ("Unmute");
-        noticeButton.onClick = [this]
-        {
-            controller.audio().setMuted (false);
-            notice.clear();
-            noticeButton.setVisible (false);
-            resized();
-            repaint();
-        };
-        addAndMakeVisible (noticeButton);
-    }
+        controller.audio().setMuted (! controller.audio().isMuted());
+        showMuteState();
+    };
+    addAndMakeVisible (muteButton);
+    showMuteState();
 
     setSize (980, 452);
     showScreen (play);
@@ -98,6 +91,17 @@ void MainComponent::timerCallback()
 {
     if (current == play && perform != nullptr)
         perform->tick();
+
+    // The app mutes itself when the input changes.
+    if (muteButton.getToggleState() != controller.audio().isMuted())
+        showMuteState();
+}
+
+void MainComponent::showMuteState()
+{
+    const bool muted = controller.audio().isMuted();
+    muteButton.setToggleState (muted, juce::dontSendNotification);
+    muteButton.setButtonText (muted ? "Muted" : "Mute");
 }
 
 void MainComponent::paint (juce::Graphics& g)
@@ -110,8 +114,7 @@ void MainComponent::paint (juce::Graphics& g)
         g.fillRoundedRectangle (noticeArea.toFloat(), theme::corner);
         g.setColour (theme::warning);
         g.setFont (theme::font (14.0f));
-        g.drawFittedText (notice, noticeArea.reduced (12, 0).withTrimmedRight (noticeButton.isVisible() ? 96 : 0),
-                          juce::Justification::centredLeft, 2);
+        g.drawFittedText (notice, noticeArea.reduced (12, 0), juce::Justification::centredLeft, 2);
     }
 }
 
@@ -131,10 +134,11 @@ void MainComponent::resized()
     if (notice.isNotEmpty())
     {
         noticeArea = area.removeFromTop (40);
-        noticeButton.setBounds (noticeArea.removeFromRight (96).reduced (8, 6));
-        noticeArea = noticeArea.getUnion (noticeButton.getBounds().expanded (8, 6));
         area.removeFromTop (theme::gap);
     }
+
+    muteButton.setBounds (area.getRight() - ui::muteWidth, area.getY(), ui::muteWidth, ui::muteHeight);
+    muteButton.toFront (false);
 
     for (auto& screen : screens)
         if (screen != nullptr)

@@ -895,6 +895,9 @@ void Controller::setInputTrim (float value)
 
 void Controller::setGuitarChannel (int index)
 {
+    // Whatever is on the newly chosen input is unknown: stay silent until the player unmutes.
+    if (juce::jmax (0, index) != host.getInputChannel())
+        host.setMuted (true);
     host.setInputChannel (juce::jmax (0, index));
     if (props != nullptr)
         props->setValue ("guitarChannel", juce::jmax (0, index));
