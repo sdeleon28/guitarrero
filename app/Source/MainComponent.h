@@ -1,72 +1,41 @@
 #pragma once
 
-#include <juce_gui_basics/juce_gui_basics.h>
+#include "Controller.h"
+#include "SyncService.h"
+#include "ui/Theme.h"
 
-#include "AppState.h"
-#include "AudioHost.h"
-#include "DivagueLookAndFeel.h"
+class PerformScreen;
 
-/// A rotary control with its name underneath.
-class Knob final : public juce::Component
-{
-public:
-    Knob (const juce::String& name, divague::Param param);
-
-    void resized() override;
-    void paint (juce::Graphics&) override;
-
-    juce::Slider slider;
-    const divague::Param param;
-
-private:
-    juce::String title;
-};
-
-/// Horizontal level meter with a clip indicator.
-class LevelMeter final : public juce::Component
-{
-public:
-    explicit LevelMeter (const juce::String& name) : title (name) {}
-    void setLevel (float linearPeak);
-    void setAccent (juce::Colour c) { accent = c; }
-    void paint (juce::Graphics&) override;
-
-private:
-    juce::String title;
-    juce::Colour accent { juce::Colours::white };
-    float display = 0.0f;
-    int clipHold = 0;
-};
-
+/// The app's window: a rail of screens on the left and the chosen screen beside it.
 class MainComponent final : public juce::Component, private juce::Timer
 {
 public:
-    MainComponent (AudioHost& host, AppState& state, const juce::String& startupError);
+    enum Screen { play = 0, mix, setlists, tones, settings, numScreens };
+
+    MainComponent (Controller& controllerToUse, SyncService& syncToUse, const juce::String& startupError);
     ~MainComponent() override;
+
+    void showScreen (Screen screen);
+
+    /// The screen with a name ("play", "mix", "setlists", "tones", "settings"), for snapshots.
+    static Screen screenNamed (const juce::String& name);
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
     void timerCallback() override;
-    void refreshFromState();
-    void updateEnablement();
-    void showDeviceMenu();
-    Knob& addKnob (const juce::String& name, divague::Param p);
-    juce::TextButton& styleToggle (juce::TextButton& b, divague::Param p);
-    juce::Rectangle<int> safeBounds() const;
 
-    AudioHost& host;
-    AppState& state;
+    Controller& controller;
+    SyncService& sync;
     DivagueLookAndFeel lookAndFeel;
-    juce::String errorText;
 
-    std::array<juce::TextButton, 3> modeButtons;
-    juce::TextButton voicingButton, cabButton, muteButton, deviceButton, inputButton, bufferButton, resetButton;
-    juce::TextButton boostToggle { "BOOST" }, cabToggle { "CAB" }, delayToggle { "DELAY" }, reverbToggle { "REVERB" };
-    juce::OwnedArray<Knob> knobs;
-    LevelMeter inputMeter { "IN" }, outputMeter { "OUT" };
-    juce::Label statusLabel;
-    juce::Rectangle<int> ampPanel, fxPanel;
-    int statusCounter = 0;
+    std::array<juce::TextButton, (size_t) numScreens> railButtons;
+    std::array<std::unique_ptr<juce::Component>, (size_t) numScreens> screens;
+    PerformScreen* perform = nullptr;
+    Screen current = play;
+
+    juce::String notice;        // a startup problem or a warning shown along the top
+    juce::TextButton noticeButton;
+    juce::Rectangle<int> noticeArea;
 };

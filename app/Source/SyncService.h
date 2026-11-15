@@ -1,0 +1,66 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+#include <juce_data_structures/juce_data_structures.h>
+#include <juce_events/juce_events.h>
+
+#include "Library.h"
+
+/// Sync between this device's library and another's over the local network.
+///
+/// Hosting serves the library to other devices (the computer does this); syncing
+/// brings this library and a host's into line (the phone does this). Both run on
+/// their own threads. See docs/library-format.md for the protocol.
+class SyncService final
+{
+public:
+    static constexpr int defaultPort = 7355;
+
+    /// onLibraryChanged is called on the message thread after files of this
+    /// library were changed by a sync, in either role.
+    SyncService (const juce::File& libraryRoot, juce::PropertiesFile* settings, std::function<void()> onLibraryChanged);
+    ~SyncService();
+
+    // --- hosting ---------------------------------------------------------------
+    void setHosting (bool shouldHost, int port = defaultPort);
+    bool isHosting() const noexcept { return listener != nullptr; }
+
+    /// The code another device must enter to sync with this one.
+    juce::String pairingCode() const { return hostKey; }
+
+    /// The addresses this device can be reached at, most convenient first.
+    juce::StringArray addresses() const;
+
+    /// What the host last did, for display ("Santi's iPhone synced 3 files").
+    juce::String hostActivity() const;
+
+    // --- syncing ---------------------------------------------------------------
+    struct Outcome
+    {
+        bool succeeded = false;
+        juce::String message;
+    };
+
+    /// Starts a sync with a host ("studio.local" or "192.168.1.20", optionally
+    /// with ":port"). progress and done are called on the message thread.
+    void syncWith (const juce::String& hostAddress, const juce::String& code,
+                   std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done);
+    bool isSyncing() const noexcept { return syncing.load(); }
+
+    juce::String savedHost() const;
+    juce::String savedCode() const;
+
+private:
+    class Listener;
+    class Client;
+
+    juce::File root;
+    juce::PropertiesFile* props;
+    std::function<void()> libraryChanged;
+    juce::String hostKey, deviceName;
+    std::unique_ptr<Listener> listener;
+    std::unique_ptr<Client> client;
+    std::atomic<bool> syncing { false };
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (SyncService)
+};

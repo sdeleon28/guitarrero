@@ -1,0 +1,220 @@
+#pragma once
+
+#include <juce_data_structures/juce_data_structures.h>
+#include <juce_events/juce_events.h>
+
+#include "AudioHost.h"
+#include "Library.h"
+
+/// What the app is doing: which setlist and song are current, what is playing,
+/// which tone is live, what is being recorded. The screens read it and call it;
+/// it keeps the audio session, the library on disk and the saved settings in
+/// step. It sends a change message whenever something other than the playhead
+/// changes.
+///
+/// Used from the message thread, except handleProgramChange().
+class Controller final : public juce::ChangeBroadcaster,
+                         private juce::Timer,
+                         private juce::AsyncUpdater
+{
+public:
+    enum class Mode { practice = 0, live };
+
+    Controller (AudioHost& audioHost, Library& libraryToUse, juce::PropertiesFile* settingsFile);
+    ~Controller() override;
+
+    AudioHost& audio() noexcept { return host; }
+    Library& library() noexcept { return lib; }
+    divague::Session& session() noexcept { return host.session(); }
+
+    /// A setlist or the tone library was edited through the library directly:
+    /// brings the song list, the program change list and the screens up to date.
+    void libraryEdited();
+
+    /// Reads the library from disk again (after a sync or an import) and
+    /// reloads the current song.
+    void reloadLibrary();
+
+    // --- setlist and song ---------------------------------------------------
+
+    /// The setlist being played; empty when browsing every song.
+    const std::string& currentSetlistId() const noexcept { return setlistId; }
+    juce::String currentSetlistName() const;
+    void selectSetlist (const std::string& id);
+
+    /// The songs of the current setlist in playing order (every song when no setlist is chosen).
+    std::vector<const divague::Song*> songList() const;
+
+    /// Position of the current song in songList(), or -1 when no song is loaded.
+    int songIndex() const noexcept { return currentIndex; }
+    void selectSong (int index);
+    void selectSongById (const std::string& id);
+
+    bool hasSong() const noexcept { return ! currentSong.id.empty(); }
+
+    /// The current song. With no song loaded this is an empty stand-in that
+    /// still has tone slots, so the app is always a playable amp.
+    const divague::Song& song() const noexcept { return currentSong; }
+    const divague::SongUserData& songData() const noexcept { return currentData; }
+
+    /// Changes the current song's data, saves it and updates what is playing.
+    void editSongData (const std::function<void (divague::SongUserData&)>& edit);
+
+    /// The program change that launches a song of the current list: its own, or
+    /// its position; 0 when another song has claimed its position's number.
+    int programFor (int indexInList) const;
+
+    // --- transport ----------------------------------------------------------
+    bool isPlaying() const noexcept;
+    double position() const noexcept;
+    void togglePlay();
+    void play (double fromBeat);
+    void stop();
+
+    /// A pad was tapped: starts playing from there, or while playing jumps there at the next bar line.
+    void padTapped (double beat);
+
+    divague::BeatRange loop() const noexcept;
+    bool isLoopEnabled() const noexcept;
+    void setLoop (divague::BeatRange range);
+    void setLoopEnabled (bool enabled);
+
+    // --- tones ---------------------------------------------------------------
+    int liveSlot() const noexcept;
+    void selectSlot (int slot);
+
+    /// The tone in a slot of the current song, or nullptr for an empty slot.
+    const divague::Tone* slotTone (int slot) const;
+    void assignTone (int slot, const std::string& toneId);
+    float slotFader (int slot) const;
+    void setSlotFader (int slot, float gain);
+
+    /// Where a control of a slot stands right now, automation included.
+    float controlValue (int slot, divague::Param param) const;
+
+    /// The player moved a control of a slot. While recording this is captured
+    /// as automation of the song; otherwise it edits the tone itself, in the
+    /// library, for every song that uses it.
+    void moveControl (int slot, divague::Param param, float value);
+    void setSlotAmp (int slot, const std::string& ampId);
+    void setSlotCab (int slot, const std::string& cabId);
+
+    /// Tone library editing. While a tone is auditioned it replaces the live
+    /// slot's sound until endAudition(), without touching the song.
+    void auditionTone (const std::string& toneId);
+    void endAudition();
+    const std::string& auditionedTone() const noexcept { return auditionId; }
+    void editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit);
+    void deleteTone (const std::string& toneId);
+
+    // --- recording tone switches and control moves ------------------------------
+    bool isRecording() const noexcept { return recorder.isRecording() || recordArmed; }
+    void setRecording (bool shouldRecord);
+    double recordGrid() const noexcept { return recorder.getGrid(); }
+    void setRecordGrid (double beats);
+    void clearAutomation();
+
+    // --- the reference take of the dry guitar -----------------------------------
+    bool hasTake() const noexcept { return takeAvailable; }
+    bool isTakeRecording() const noexcept { return takeArmed; }
+    void setTakeRecording (bool shouldRecord);
+    bool isPlayingTake() const noexcept;
+    void setPlayingTake (bool shouldPlayTake);
+    void deleteTake();
+
+    // --- backing ----------------------------------------------------------------
+    Mode mode() const noexcept { return currentMode; }
+    void setMode (Mode newMode);
+    bool areStemsLoading() const noexcept { return stemsLoading; }
+    divague::StemMix stemMix (int stemIndex) const;
+    void setStemMix (int stemIndex, divague::StemMix mix);
+
+    // --- program change -----------------------------------------------------------
+
+    /// Launches the song a program change asks for, or stops on program 0.
+    /// Called on the MIDI thread; does no file access and waits for nothing.
+    void handleProgramChange (int channel, int program);
+
+    std::uint32_t programChannels() const noexcept { return channelMask.load(); }
+    void setProgramChannels (std::uint32_t mask);
+
+    /// How long after a program change the band's first beat falls, in milliseconds.
+    double launchDelayMs() const noexcept { return launchDelay.load(); }
+    void setLaunchDelayMs (double ms);
+
+    /// The last program change received, as "channel:program", for the settings screen.
+    juce::String lastProgramChange() const;
+
+    // --- device settings ------------------------------------------------------------
+    float inputTrim() const noexcept { return trim; }
+    void setInputTrim (float value);
+    void setGuitarChannel (int index);
+    void setClickChannel (int index);
+    void setBufferSize (int samples);
+    void setInputDevice (const juce::String& id);
+
+    /// Applies the saved device settings once the audio device is running.
+    void audioStarted();
+
+    juce::PropertiesFile* settings() noexcept { return props; }
+
+private:
+    struct LaunchList
+    {
+        std::vector<std::shared_ptr<const divague::PreparedSong>> songs;
+        std::vector<int> programs;       // each song's own program change, 0 for none
+        std::vector<double> bpms;
+    };
+
+    void timerCallback() override;
+    void handleAsyncUpdate() override;
+
+    void loadSong (const divague::Song* songToLoad, bool alreadyInSession);
+    std::shared_ptr<const divague::PreparedSong> prepare (const divague::Song& song, const divague::SongUserData& data) const;
+    void pushSongToSession (bool reload);
+    void rebuildLaunchList();
+    void saveSongDataSoon();
+    void flushSongData();
+    void loadBackingAndTake();
+    void applyStemMix();
+    void finishRecordingPass();
+    void finishTake();
+    divague::SongUserData loadJamData() const;
+    int slotCount() const noexcept { return divague::ToneRack::numSlots; }
+
+    AudioHost& host;
+    Library& lib;
+    juce::PropertiesFile* props;
+
+    std::string setlistId;
+    int currentIndex = -1;
+    divague::Song currentSong;
+    divague::SongUserData currentData;
+    bool dataDirty = false;
+    int saveCountdown = 0;
+
+    Mode currentMode = Mode::practice;
+    float trim = 0.5f;
+    std::string auditionId;
+    int auditionSlot = 0;
+
+    divague::AutomationRecorder recorder;
+    bool recordArmed = false;          // record was pressed while stopped: starts with playback
+
+    bool takeArmed = false, takeAvailable = false, takeDirty = false;
+    bool stemsLoading = false;
+    int loadGeneration = 0;
+    int lastFinishedCount = 0;
+    bool wasPlaying = false;
+
+    juce::ThreadPool background { 2 };
+
+    // Shared with the MIDI thread
+    juce::CriticalSection launchLock;
+    std::shared_ptr<const LaunchList> launchList;
+    std::atomic<std::uint32_t> channelMask { 0 };
+    std::atomic<double> launchDelay { 0.0 };
+    std::atomic<int> launchedIndex { -1 }, lastChannel { 0 }, lastProgram { -1 };
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Controller)
+};

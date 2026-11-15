@@ -1,0 +1,136 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+#include "Theme.h"
+
+/// A horizontal value control: the whole bar is the handle, the fill shows the
+/// value, the name sits inside on the left and the reading on the right. Used
+/// for every continuous setting in the app, from amp gain to stem levels.
+class ValueBar final : public juce::Component
+{
+public:
+    explicit ValueBar (const juce::String& nameToShow = {});
+
+    void setName (const juce::String& newName) override;
+
+    /// 0..1. Does not call onChange.
+    void setValue (float newValue);
+    float getValue() const noexcept { return value; }
+
+    /// Where a double tap returns the control to.
+    void setDefaultValue (float v) noexcept { defaultValue = v; }
+
+    /// Turns the value into the text shown on the right.
+    std::function<juce::String (float)> format;
+
+    std::function<void (float)> onChange;
+    std::function<void()> onDragStart, onDragEnd;
+
+    /// A dimmed bar still works; it shows that what it controls is switched off.
+    void setDimmed (bool shouldDim);
+
+    /// Draws a small marker, for a control that is being automated.
+    void setMarked (bool shouldMark);
+
+    bool isBeingDragged() const noexcept { return dragging; }
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+private:
+    juce::String title;
+    float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f;
+    bool dragging = false, dimmed = false, marked = false;
+};
+
+/// A row of mutually exclusive choices drawn as one control.
+class Segmented final : public juce::Component
+{
+public:
+    explicit Segmented (const juce::StringArray& choices);
+
+    void setSelected (int index);
+    int getSelected() const noexcept { return selected; }
+    std::function<void (int)> onChange;
+
+    void resized() override;
+
+private:
+    juce::OwnedArray<juce::TextButton> buttons;
+    int selected = 0;
+};
+
+/// A thin level meter with a clip light.
+class LevelMeter final : public juce::Component
+{
+public:
+    void setLevel (float linearPeak);
+    void paint (juce::Graphics&) override;
+
+private:
+    float display = 0.0f;
+    int clipHold = 0;
+};
+
+/// A small caption above a group of controls.
+class Caption final : public juce::Component
+{
+public:
+    explicit Caption (const juce::String& textToShow = {}) : text (textToShow) { setInterceptsMouseClicks (false, false); }
+    void setText (const juce::String& newText) { text = newText; repaint(); }
+    void paint (juce::Graphics&) override;
+
+private:
+    juce::String text;
+};
+
+/// A list of rows with a title, a detail and an optional badge, drawn in the
+/// app's style. The owner supplies the rows and hears about taps.
+class RowList final : public juce::Component, private juce::ListBoxModel
+{
+public:
+    struct Row
+    {
+        juce::String title, detail, badge;
+        juce::Colour swatch;            // transparent for none
+        bool dimmed = false;
+    };
+
+    RowList();
+
+    void setRows (std::vector<Row> newRows);
+    void setSelected (int index);
+    int getSelected() const noexcept { return list.getSelectedRow(); }
+
+    std::function<void (int)> onSelect;        // a row was tapped
+    std::function<void (int)> onDoubleTap;
+
+    void resized() override;
+
+private:
+    int getNumRows() override { return (int) rows.size(); }
+    void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
+
+    juce::ListBox list;
+    std::vector<Row> rows;
+};
+
+namespace ui
+{
+    /// Asks for a line of text. The callback gets the trimmed text when the user confirms something non-empty.
+    void askForText (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> done);
+
+    /// Asks before doing something that cannot be undone.
+    void confirm (const juce::String& title, const juce::String& message, const juce::String& actionName, std::function<void()> action);
+
+    /// The area of a component that is clear of the notch and home indicator.
+    juce::Rectangle<int> safeArea (const juce::Component& component);
+
+    juce::String percent (float value);
+}

@@ -1,0 +1,398 @@
+#include "SettingsScreen.h"
+
+#include "ToneEditor.h"
+
+class SettingsScreen::Content final : public juce::Component
+{
+public:
+    explicit Content (SettingsScreen& ownerToUse) : owner (ownerToUse) {}
+
+    void paint (juce::Graphics& g) override
+    {
+        for (const auto& row : owner.rows)
+        {
+            if (row.isCaption)
+            {
+                g.setFont (theme::font (12.0f, true));
+                g.setColour (theme::dim);
+                g.drawText (row.name.toUpperCase(), row.bounds.withTrimmedTop (10), juce::Justification::centredLeft);
+                continue;
+            }
+
+            if (row.name.isEmpty())
+                continue;
+
+            g.setColour (theme::surface);
+            g.fillRoundedRectangle (row.bounds.toFloat(), theme::corner);
+
+            auto textArea = row.bounds.reduced (12, 0);
+            if (row.control != nullptr)
+                textArea = textArea.withRight (row.control->getX() - 10);
+            if (row.second != nullptr)
+                textArea = textArea.withRight (row.second->getX() - 10);
+
+            g.setColour (theme::text);
+            g.setFont (theme::font (15.0f, true));
+            if (row.reading.isEmpty())
+            {
+                g.drawText (row.name, textArea, juce::Justification::centredLeft, true);
+            }
+            else
+            {
+                const int nameWidth = juce::jmin (textArea.getWidth() / 2, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), row.name) + 14);
+                g.drawText (row.name, textArea.removeFromLeft (nameWidth), juce::Justification::centredLeft, true);
+                g.setColour (theme::dim);
+                g.setFont (theme::font (14.0f));
+                g.drawFittedText (row.reading, textArea, juce::Justification::centredLeft, 2, 0.85f);
+            }
+        }
+    }
+
+    void layout (int width)
+    {
+        int y = 0;
+        for (auto& row : owner.rows)
+        {
+            const int height = row.isCaption ? 34 : theme::rowHeight + 4;
+            row.bounds = { 0, y, width, height };
+            y += height + (row.isCaption ? 2 : 6);
+
+            if (row.isCaption)
+                continue;
+
+            auto controls = row.bounds.reduced (6, 5);
+            const int controlWidth = juce::jlimit (120, 300, width * 2 / 5);
+            if (row.name.isEmpty() && row.control != nullptr)
+            {
+                row.control->setBounds (row.bounds);     // a value bar is its own row
+            }
+            else if (row.control != nullptr && row.second != nullptr)
+            {
+                row.control->setBounds (controls.removeFromRight (56));
+                controls.removeFromRight (6);
+                row.second->setBounds (controls.removeFromRight (56));
+            }
+            else if (row.control != nullptr)
+            {
+                row.control->setBounds (controls.removeFromRight (controlWidth));
+            }
+        }
+        setSize (width, y);
+    }
+
+private:
+    SettingsScreen& owner;
+};
+
+SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncToUse)
+    : controller (controllerToUse), sync (syncToUse)
+{
+    content = std::make_unique<Content> (*this);
+
+    const auto caption = [this] (const juce::String& name) { rows.push_back ({ name, {}, nullptr, nullptr, true, {} }); };
+    const auto add = [this] (const juce::String& name, juce::Component* control = nullptr, juce::Component* second = nullptr)
+    {
+        rows.push_back ({ name, {}, control, second, false, {} });
+        for (auto* c : { control, second })
+            if (c != nullptr)
+                content->addAndMakeVisible (c);
+    };
+
+    caption ("Guitar input");
+    add ("Interface", &inputButton);
+    add ("Guitar is on", &channelButton);
+    add ("", &trimBar);
+    add ("Buffer", &bufferButton);
+    add ("Audio");
+
+    caption ("Program change");
+    add ("MIDI inputs");
+    add ("Listen on", &programChannelsButton);
+    add ("Last received");
+    add ("Count-in", &delayUp, &delayDown);
+    add ("Click is on", &clickButton);
+    add ("Measured", &useMeasuredButton);
+
+    caption ("Sync");
+    add ("Share this library", &hostingButton);
+    add ("Sync with", &hostButton);
+    add ("Pairing code", &codeButton);
+    add ("Status", &syncButton);
+
+    caption ("Library");
+    add ("Folder", &reloadButton);
+
+    inputButton.onClick = [this] { chooseInput(); };
+    channelButton.onClick = [this] { chooseGuitarChannel(); };
+    bufferButton.onClick = [this] { chooseBuffer(); };
+    programChannelsButton.onClick = [this] { chooseProgramChannels(); };
+    clickButton.onClick = [this] { chooseClickChannel(); };
+
+    trimBar.format = [] (float v) { return paramText (divague::Param::inputTrim, v); };
+    trimBar.setDefaultValue (0.5f);
+    trimBar.onChange = [this] (float v) { controller.setInputTrim (v); };
+
+    for (auto* button : { &delayDown, &delayUp })
+        button->getProperties().set (buttonStyle::quiet, true);
+    delayDown.onClick = [this] { controller.setLaunchDelayMs (controller.launchDelayMs() - 1.0); };
+    delayUp.onClick = [this] { controller.setLaunchDelayMs (controller.launchDelayMs() + 1.0); };
+    delayDown.setRepeatSpeed (400, 40);
+    delayUp.setRepeatSpeed (400, 40);
+
+    useMeasuredButton.onClick = [this]
+    {
+        const double measured = controller.audio().clickMeter().lastMilliseconds();
+        if (measured >= 0.0)
+            controller.setLaunchDelayMs (std::round (measured));
+    };
+
+    hostingButton.onClick = [this]
+    {
+        sync.setHosting (! sync.isHosting());
+        refresh();
+    };
+
+    hostButton.onClick = [this]
+    {
+        ui::askForText ("Sync with", sync.savedHost(), [this] (juce::String host)
+        {
+            controller.settings()->setValue ("syncHost", host);
+            refresh();
+        });
+    };
+
+    codeButton.onClick = [this]
+    {
+        ui::askForText ("Pairing code shown on the other device", sync.savedCode(), [this] (juce::String code)
+        {
+            controller.settings()->setValue ("syncCode", code);
+            refresh();
+        });
+    };
+
+    syncButton.onClick = [this] { startSync(); };
+
+    reloadButton.getProperties().set (buttonStyle::quiet, true);
+    reloadButton.onClick = [this] { controller.reloadLibrary(); };
+
+    viewport.setViewedComponent (content.get(), false);
+    viewport.setScrollBarsShown (true, false);
+    viewport.setScrollBarThickness (8);
+    addAndMakeVisible (viewport);
+
+    controller.addChangeListener (this);
+    refresh();
+}
+
+SettingsScreen::~SettingsScreen()
+{
+    stopTimer();
+    controller.removeChangeListener (this);
+}
+
+SettingsScreen::Row& SettingsScreen::row (const juce::String& name)
+{
+    for (auto& r : rows)
+        if (r.name == name && ! r.isCaption)
+            return r;
+    jassertfalse;
+    return rows.front();
+}
+
+void SettingsScreen::visibilityChanged()
+{
+    if (isVisible())
+    {
+        refresh();
+        startTimerHz (4);
+    }
+    else
+    {
+        stopTimer();
+    }
+}
+
+void SettingsScreen::timerCallback()
+{
+    refresh();
+}
+
+void SettingsScreen::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (isVisible())
+        refresh();
+}
+
+void SettingsScreen::refresh()
+{
+    auto& audio = controller.audio();
+    const auto status = audio.getStatus();
+
+    inputButton.setButtonText (audio.getInputDeviceName());
+    channelButton.setButtonText ("Input " + juce::String (audio.getInputChannel() + 1));
+    bufferButton.setButtonText (juce::String (status.bufferSize) + " samples");
+    if (! trimBar.isBeingDragged())
+        trimBar.setValue (controller.inputTrim());
+
+    row ("Audio").reading = status.running
+        ? juce::String (status.sampleRate / 1000.0, 1) + " kHz   " + juce::String (status.latencyMs, 1) + " ms round trip   "
+              + juce::String (juce::roundToInt (status.cpu * 100.0)) + "% CPU"
+              + (status.xruns > 0 ? "   " + juce::String (status.xruns) + " dropouts" : juce::String())
+        : juce::String ("Not running");
+
+    const auto midi = audio.getMidiInputNames();
+    row ("MIDI inputs").reading = midi.isEmpty() ? juce::String ("None connected") : midi.joinIntoString (", ");
+
+    const auto mask = controller.programChannels();
+    juce::StringArray channels;
+    for (int channel = 1; channel <= 16; ++channel)
+        if ((mask & (1u << (channel - 1))) != 0)
+            channels.add (juce::String (channel));
+    programChannelsButton.setButtonText (channels.isEmpty() ? juce::String ("Every channel") : "Channel " + channels.joinIntoString (", "));
+    row ("Last received").reading = controller.lastProgramChange();
+
+    row ("Count-in").reading = juce::String (juce::roundToInt (controller.launchDelayMs())) + " ms from program change to the first beat";
+
+    const int click = audio.getClickChannel();
+    clickButton.setButtonText (click < 0 ? juce::String ("Not connected") : "Input " + juce::String (click + 1));
+
+    auto& meter = audio.clickMeter();
+    const double measured = meter.lastMilliseconds();
+    row ("Measured").reading = click < 0 ? juce::String ("Connect the click to a spare input to measure")
+                             : meter.isWaiting() ? juce::String ("Waiting for the click")
+                             : measured < 0.0 ? juce::String ("Send a program change, then start the click")
+                             : juce::String (measured, 1) + " ms";
+    useMeasuredButton.setEnabled (measured >= 0.0);
+
+    hostingButton.setButtonText (sync.isHosting() ? "On" : "Off");
+    hostingButton.setToggleState (sync.isHosting(), juce::dontSendNotification);
+    row ("Share this library").reading = sync.isHosting()
+        ? "Code " + sync.pairingCode() + " at " + sync.addresses().joinIntoString (" or ")
+              + (sync.hostActivity().isNotEmpty() ? ".  " + sync.hostActivity() : juce::String())
+        : juce::String ("Other devices cannot sync with this one");
+
+    hostButton.setButtonText (sync.savedHost().isEmpty() ? juce::String ("Set address") : sync.savedHost());
+    codeButton.setButtonText (sync.savedCode().isEmpty() ? juce::String ("Set code") : sync.savedCode());
+    syncButton.setEnabled (! sync.isSyncing() && sync.savedHost().isNotEmpty() && sync.savedCode().isNotEmpty());
+    syncButton.setButtonText (sync.isSyncing() ? "Syncing" : "Sync now");
+    row ("Status").reading = syncStatus.isNotEmpty() ? syncStatus
+                           : sync.savedHost().isEmpty() ? juce::String ("Enter the address and code shown on your computer")
+                           : juce::String ("Ready");
+
+    row ("Folder").reading = controller.library().root().getFullPathName();
+
+    content->repaint();
+}
+
+void SettingsScreen::startSync()
+{
+    syncStatus = "Connecting";
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    sync.syncWith (sync.savedHost(), sync.savedCode(),
+                   [safe] (const juce::String& line)
+                   {
+                       if (safe != nullptr)
+                       {
+                           safe->syncStatus = line;
+                           safe->refresh();
+                       }
+                   },
+                   [safe] (SyncService::Outcome outcome)
+                   {
+                       if (safe != nullptr)
+                       {
+                           safe->syncStatus = outcome.message;
+                           safe->refresh();
+                       }
+                   });
+    refresh();
+}
+
+void SettingsScreen::chooseInput()
+{
+    juce::PopupMenu menu;
+    const auto devices = controller.audio().getInputDevices();
+    for (int i = 0; i < (int) devices.size(); ++i)
+        menu.addItem (i + 1, devices[(size_t) i].name, true, devices[(size_t) i].selected);
+    if (devices.empty())
+        menu.addItem (-1, "No inputs found: check the cable and the interface's power", false);
+
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputButton), [safe, devices] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->controller.setInputDevice (devices[(size_t) result - 1].id);
+    });
+}
+
+void SettingsScreen::chooseGuitarChannel()
+{
+    juce::PopupMenu menu;
+    const int count = juce::jmax (1, controller.audio().getStatus().numInputs);
+    for (int i = 0; i < count; ++i)
+        menu.addItem (i + 1, "Input " + juce::String (i + 1), true, i == controller.audio().getInputChannel());
+
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (channelButton), [safe] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->controller.setGuitarChannel (result - 1);
+    });
+}
+
+void SettingsScreen::chooseBuffer()
+{
+    juce::PopupMenu menu;
+    for (int size : { 32, 64, 128, 256, 512 })
+        menu.addItem (size, juce::String (size) + " samples", true, size == controller.audio().getBufferSize());
+
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bufferButton), [safe] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->controller.setBufferSize (result);
+    });
+}
+
+void SettingsScreen::chooseProgramChannels()
+{
+    juce::PopupMenu menu;
+    const auto mask = controller.programChannels();
+    menu.addItem (100, "Every channel", true, mask == 0);
+    menu.addSeparator();
+    for (int channel = 1; channel <= 16; ++channel)
+        menu.addItem (channel, "Channel " + juce::String (channel), true, (mask & (1u << (channel - 1))) != 0);
+
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (programChannelsButton), [safe] (int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+        // Picking a channel adds it to, or takes it out of, the ones listened to.
+        const auto current = safe->controller.programChannels();
+        safe->controller.setProgramChannels (result == 100 ? 0u : current ^ (1u << (result - 1)));
+    });
+}
+
+void SettingsScreen::chooseClickChannel()
+{
+    juce::PopupMenu menu;
+    const int current = controller.audio().getClickChannel();
+    const int count = juce::jmax (1, controller.audio().getStatus().numInputs);
+    menu.addItem (1, "Not connected", true, current < 0);
+    for (int i = 0; i < count; ++i)
+        menu.addItem (i + 2, "Input " + juce::String (i + 1), i != controller.audio().getInputChannel(), i == current);
+
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (clickButton), [safe] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->controller.setClickChannel (result - 2);
+    });
+}
+
+void SettingsScreen::resized()
+{
+    viewport.setBounds (getLocalBounds());
+    content->layout (juce::jmax (200, getWidth() - 12));
+}

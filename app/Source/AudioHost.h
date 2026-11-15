@@ -2,10 +2,13 @@
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
-#include "divague/AmpEngine.h"
+#include "divague/ProgramChange.h"
+#include "divague/Session.h"
 
-/// Owns the audio device and runs the amp engine on it.
-class AudioHost final : private juce::AudioIODeviceCallback
+/// Owns the audio and MIDI devices and runs the session on them.
+class AudioHost final : private juce::AudioIODeviceCallback,
+                        private juce::MidiInputCallback,
+                        private juce::Timer
 {
 public:
     AudioHost();
@@ -15,6 +18,11 @@ public:
     /// Returns an empty string on success, otherwise a message for the user.
     /// preferredInput is the id of the input device chosen last time, or empty to pick automatically.
     juce::String start (const juce::String& preferredInput = {});
+
+    /// Loads the bundled captures and cabinets and prepares the session without
+    /// opening any device, for tests and for rendering the interface. The
+    /// caller then runs session().process() itself.
+    juce::String prepareOffline (double sampleRate, int blockSize);
 
     struct InputDevice
     {
@@ -32,10 +40,27 @@ public:
     /// Name of the input currently in use.
     juce::String getInputDeviceName() const;
 
-    divague::AmpEngine& engine() noexcept { return ampEngine; }
+    divague::Session& session() noexcept { return audioSession; }
+    divague::ClickLatencyMeter& clickMeter() noexcept { return latencyMeter; }
 
+    /// The interface input the guitar is plugged into (0 is the first). One
+    /// input feeds every tone.
     void setInputChannel (int index) noexcept { inputChannel.store (index); }
     int getInputChannel() const noexcept { return inputChannel.load(); }
+
+    /// The interface input carrying the band's click, used only to measure how
+    /// long after a program change the click starts. -1 when not in use.
+    void setClickChannel (int index) noexcept { clickChannel.store (index); }
+    int getClickChannel() const noexcept { return clickChannel.load(); }
+
+    /// Called on the MIDI thread for every program change, with the channel
+    /// (1..16) and the program number (0..127) as sent.
+    std::function<void (int channel, int program)> onProgramChange;
+
+    /// Names of the MIDI inputs the app is listening to.
+    juce::StringArray getMidiInputNames() const;
+
+    double getSampleRate() const;
 
     void setMuted (bool shouldMute) noexcept { muted.store (shouldMute); }
     bool isMuted() const noexcept { return muted.load(); }
@@ -66,12 +91,16 @@ private:
                                            int numSamples, const juce::AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart (juce::AudioIODevice*) override;
     void audioDeviceStopped() override {}
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+    void timerCallback() override;
 
     juce::String loadAssets();
+    void openMidiInputs();
 
-    divague::AmpEngine ampEngine;
+    divague::Session audioSession;
+    divague::ClickLatencyMeter latencyMeter;
     juce::AudioDeviceManager deviceManager;
-    std::atomic<int> inputChannel { 0 };
+    std::atomic<int> inputChannel { 0 }, clickChannel { -1 };
     std::atomic<bool> muted { false };
     std::atomic<int> activeInputs { 0 };
     std::vector<float> scratchLeft, scratchRight, silence;

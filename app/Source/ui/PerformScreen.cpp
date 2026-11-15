@@ -1,0 +1,458 @@
+#include "PerformScreen.h"
+
+using divague::ToneRack;
+
+namespace
+{
+    constexpr int largestPadCount = 64;     // a Launchpad's worth
+    const char* const slotLetters[] = { "A", "B", "C", "D" };
+
+    /// A section's name as shown. A song imported from Bitwig opens with the
+    /// marker that names the song itself; on screen that stretch is the intro.
+    juce::String sectionLabel (const divague::Song& song, int index)
+    {
+        const auto& name = song.sections[(size_t) index].name;
+        if (index == 0 && (name == song.title || name.empty()) && song.sections.size() > 1)
+            return "Intro";
+        return juce::String::fromUTF8 (name.c_str());
+    }
+}
+
+// --- PadGrid ------------------------------------------------------------------------
+
+PadGrid::PadGrid (Controller& controllerToUse) : controller (controllerToUse)
+{
+    rebuild();
+}
+
+void PadGrid::rebuild()
+{
+    const auto& song = controller.song();
+
+    // A new song starts at the finest zoom that fits; a zoom chosen by hand is kept within a song.
+    if (laidOutSong != song.id || ! zoomedByHand)
+    {
+        barsEach = divague::fitBarsPerPad (song, largestPadCount);
+        zoomedByHand = false;
+        loopAnchor = -1;
+    }
+    laidOutSong = song.id;
+    pads = divague::buildPads (song, barsEach);
+
+    switchSlots.assign (pads.size(), -1);
+    for (const auto& change : controller.songData().switches)
+    {
+        const int pad = divague::padAt (pads, change.beat);
+        if (pad >= 0)
+            switchSlots[(size_t) pad] = change.slot;
+    }
+
+    shownPlayingPad = -2;
+    resized();
+    repaint();
+}
+
+bool PadGrid::canZoom (int direction) const noexcept
+{
+    return direction > 0 ? barsEach > divague::minBarsPerPad : barsEach < divague::maxBarsPerPad;
+}
+
+void PadGrid::zoom (int direction)
+{
+    const int wanted = direction > 0 ? divague::finerBarsPerPad (barsEach) : divague::coarserBarsPerPad (barsEach);
+    if (wanted == barsEach)
+        return;
+    barsEach = wanted;
+    zoomedByHand = true;
+    laidOutSong = controller.song().id;
+    pads = divague::buildPads (controller.song(), barsEach);
+    rebuild();
+}
+
+void PadGrid::setSelectingLoop (bool shouldSelect)
+{
+    selectingLoop = shouldSelect;
+    loopAnchor = -1;
+    repaint();
+}
+
+void PadGrid::resized()
+{
+    const int count = (int) pads.size();
+    if (count == 0 || getWidth() <= 0 || getHeight() <= 0)
+        return;
+
+    // Sixteen across reads as four-bar phrases; fewer when the pads would get too small to hit.
+    columns = 16;
+    while (columns > 4 && (float) getWidth() / (float) columns < 34.0f)
+        columns /= 2;
+    rows = (count + columns - 1) / columns;
+    padWidth = (float) getWidth() / (float) columns;
+    padHeight = juce::jmin ((float) getHeight() / (float) rows, padWidth * 1.15f, 72.0f);
+}
+
+juce::Rectangle<float> PadGrid::padBounds (int index) const
+{
+    const int column = index % columns, row = index / columns;
+    const float top = ((float) getHeight() - padHeight * (float) rows) * 0.5f;
+    return juce::Rectangle<float> ((float) column * padWidth, top + (float) row * padHeight, padWidth, padHeight).reduced (2.5f);
+}
+
+int PadGrid::padAtPoint (juce::Point<int> point) const
+{
+    for (int i = 0; i < (int) pads.size(); ++i)
+        if (padBounds (i).expanded (2.5f).contains (point.toFloat()))
+            return i;
+    return -1;
+}
+
+void PadGrid::tick()
+{
+    ++blink;
+    const int playing = divague::padAt (pads, controller.position());
+    const auto& transport = controller.session().transport();
+    const int pending = transport.hasPendingSeek() ? divague::padAt (pads, transport.pendingSeek()) : -1;
+    const auto loop = controller.loop();
+    const bool loopOn = controller.isLoopEnabled();
+
+    const bool animating = pending >= 0 || (selectingLoop && loopAnchor >= 0);
+    if (playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
+        || loop.start != shownLoop.start || loop.end != shownLoop.end || (animating && blink % 4 == 0))
+    {
+        shownPlayingPad = playing;
+        shownPendingPad = pending;
+        shownLoop = loop;
+        shownLoopEnabled = loopOn;
+        repaint();
+    }
+}
+
+void PadGrid::paint (juce::Graphics& g)
+{
+    if (pads.empty())
+    {
+        g.setFont (theme::font (15.0f));
+        g.setColour (theme::dim);
+        g.drawFittedText (controller.library().songs().empty()
+                              ? "No songs yet. Sync with your computer in Settings, or just play: the tones below are live."
+                              : "Choose a song in Setlists.",
+                          getLocalBounds().reduced (20), juce::Justification::centred, 2);
+        return;
+    }
+
+    const bool pulse = (blink / 8) % 2 == 0;
+    const auto loop = shownLoop;
+    int lastSection = -1;
+
+    for (int i = 0; i < (int) pads.size(); ++i)
+    {
+        const auto& pad = pads[(size_t) i];
+        const auto bounds = padBounds (i);
+        const float radius = juce::jmin (7.0f, bounds.getHeight() * 0.22f);
+        const auto colour = theme::sectionColour (pad.colour);
+        const bool playing = i == shownPlayingPad;
+        const bool inLoop = shownLoopEnabled && pad.startBeat >= loop.start - 1.0e-6 && pad.endBeat <= loop.end + 1.0e-6;
+
+        // The playhead is the one bright pad; its section colour stays as a rim.
+        g.setColour (playing ? theme::active : colour.withMultipliedBrightness (inLoop || ! shownLoopEnabled ? 1.0f : 0.45f));
+        g.fillRoundedRectangle (bounds, radius);
+        if (playing)
+        {
+            g.setColour (colour);
+            g.drawRoundedRectangle (bounds.reduced (1.5f), radius, 3.0f);
+        }
+
+        const auto ink = theme::textOn (playing ? theme::active : colour);
+
+        // Name each section on its first pad when there is room.
+        if (pad.section != lastSection && bounds.getWidth() >= 30.0f)
+        {
+            g.setFont (theme::font (juce::jmin (11.0f, bounds.getHeight() * 0.3f), true));
+            g.setColour (ink.withAlpha (0.9f));
+            g.drawText (sectionLabel (controller.song(), pad.section), bounds.reduced (4.0f, 3.0f), juce::Justification::topLeft, true);
+        }
+        lastSection = pad.section;
+
+        // A recorded tone switch shows as the letter of the tone it goes to.
+        if (switchSlots[(size_t) i] >= 0 && bounds.getWidth() >= 22.0f)
+        {
+            g.setFont (theme::font (juce::jmin (11.0f, bounds.getHeight() * 0.3f), true));
+            g.setColour (ink.withAlpha (0.8f));
+            g.drawText (slotLetters[switchSlots[(size_t) i]], bounds.reduced (4.0f, 2.0f), juce::Justification::bottomRight);
+        }
+
+        const bool pendingSeek = i == shownPendingPad && pulse;
+        const bool anchor = selectingLoop && i == loopAnchor && pulse;
+        if (pendingSeek || anchor)
+        {
+            g.setColour (theme::active);
+            g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 2.5f);
+        }
+    }
+}
+
+void PadGrid::mouseDown (const juce::MouseEvent& e)
+{
+    const int index = padAtPoint (e.getPosition());
+    if (index < 0)
+        return;
+
+    if (! selectingLoop)
+    {
+        controller.padTapped (pads[(size_t) index].startBeat);
+        return;
+    }
+
+    if (loopAnchor < 0)
+    {
+        loopAnchor = index;
+        repaint();
+        return;
+    }
+
+    controller.setLoop (divague::rangeOfPads (pads, loopAnchor, index));
+    selectingLoop = false;
+    loopAnchor = -1;
+    repaint();
+    if (onLoopChosen)
+        onLoopChosen();
+}
+
+// --- PerformScreen ----------------------------------------------------------------------
+
+PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()> openMix)
+    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), editor (controllerToUse)
+{
+    addAndMakeVisible (grid);
+    addChildComponent (editor);
+    addAndMakeVisible (modeSwitch);
+    addAndMakeVisible (inputMeter);
+    addAndMakeVisible (outputMeter);
+
+    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton,
+                          &zoomOutButton, &zoomInButton, &editButton, &mixButton })
+        addAndMakeVisible (button);
+
+    for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton })
+        button->getProperties().set (buttonStyle::quiet, true);
+    recordButton.getProperties().set (buttonStyle::danger, true);
+
+    previousButton.onClick = [this] { controller.selectSong (controller.songIndex() - 1); };
+    nextButton.onClick = [this] { controller.selectSong (controller.songIndex() + 1); };
+    playButton.onClick = [this] { controller.togglePlay(); };
+    recordButton.onClick = [this] { controller.setRecording (! controller.isRecording()); };
+    mixButton.onClick = [this] { if (showMix) showMix(); };
+    editButton.onClick = [this] { setEditing (! editing); };
+    zoomOutButton.onClick = [this] { grid.zoom (-1); refresh(); };
+    zoomInButton.onClick = [this] { grid.zoom (1); refresh(); };
+
+    // Loop: off -> choose two pads -> on -> off.
+    loopButton.onClick = [this]
+    {
+        if (grid.isSelectingLoop())
+            grid.setSelectingLoop (false);
+        else if (controller.isLoopEnabled())
+            controller.setLoop ({});
+        else
+            grid.setSelectingLoop (true);
+        refresh();
+    };
+    grid.onLoopChosen = [this] { refresh(); };
+
+    modeSwitch.onChange = [this] (int index)
+    {
+        controller.setMode (index == 1 ? Controller::Mode::live : Controller::Mode::practice);
+    };
+
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+    {
+        auto& button = slotButtons[(size_t) i];
+        button.getProperties().set (buttonStyle::twoLines, true);
+        button.onClick = [this, i]
+        {
+            controller.selectSlot (i);
+            if (editing)
+                editor.showSlot (i);
+        };
+        addAndMakeVisible (button);
+    }
+
+    controller.addChangeListener (this);
+    refresh();
+}
+
+PerformScreen::~PerformScreen()
+{
+    controller.removeChangeListener (this);
+}
+
+void PerformScreen::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    grid.rebuild();
+    refresh();
+}
+
+void PerformScreen::setEditing (bool shouldEdit)
+{
+    editing = shouldEdit;
+    if (editing)
+        editor.showSlot (juce::jmax (0, controller.liveSlot()));
+    editor.setVisible (editing);
+    grid.setVisible (! editing);
+    refresh();
+    resized();
+}
+
+juce::String PerformScreen::statusLine() const
+{
+    const auto& song = controller.song();
+    if (! controller.hasSong())
+        return "No song loaded";
+    if (controller.isRecording())
+        return controller.isPlaying() ? "Recording tone changes" : "Ready to record: press Play";
+    if (grid.isSelectingLoop())
+        return "Selecting loop: tap the first and last pad";
+    if (controller.areStemsLoading())
+        return "Loading backing";
+
+    const double beat = controller.position();
+    const int bar = juce::jlimit (1, juce::jmax (1, song.numBars()), (int) std::floor (juce::jmax (0.0, beat) / song.beatsPerBar()) + 1);
+    const auto section = sectionLabel (song, song.sectionAt (beat));
+    const juce::String where = section + "   bar " + juce::String (bar) + " of " + juce::String (song.numBars());
+
+    if (! controller.isPlaying())
+        return "Stopped at " + where;
+    if (beat < 0.0)
+        return "Counting in";
+    return (controller.isPlayingTake() ? "Playing your take: " : "Playing: ") + where;
+}
+
+void PerformScreen::refresh()
+{
+    const bool playing = controller.isPlaying();
+    const int count = (int) controller.songList().size();
+    const int index = controller.songIndex();
+
+    playButton.setButtonText (playing ? "Stop" : "Play");
+    playButton.setToggleState (playing, juce::dontSendNotification);
+    playButton.setEnabled (controller.hasSong());
+
+    loopButton.setToggleState (controller.isLoopEnabled() || grid.isSelectingLoop(), juce::dontSendNotification);
+    loopButton.setButtonText (grid.isSelectingLoop() ? "Pick 2" : "Loop");
+    loopButton.setEnabled (controller.hasSong());
+
+    recordButton.setToggleState (controller.isRecording(), juce::dontSendNotification);
+    recordButton.setEnabled (controller.hasSong());
+
+    previousButton.setEnabled (index > 0);
+    nextButton.setEnabled (index >= 0 && index + 1 < count);
+    zoomOutButton.setEnabled (grid.canZoom (-1) && ! editing);
+    zoomInButton.setEnabled (grid.canZoom (1) && ! editing);
+    editButton.setToggleState (editing, juce::dontSendNotification);
+    modeSwitch.setSelected (controller.mode() == Controller::Mode::live ? 1 : 0);
+
+    const int live = controller.liveSlot();
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+    {
+        auto& button = slotButtons[(size_t) i];
+        const auto* tone = controller.slotTone (i);
+        button.setButtonText (tone != nullptr ? juce::String (slotLetters[i]) + "  " + juce::String::fromUTF8 (tone->name.c_str())
+                                              : juce::String (slotLetters[i]));
+        button.setEnabled (tone != nullptr);
+        button.setToggleState (i == live, juce::dontSendNotification);
+    }
+
+    shownStatus = statusLine();
+    repaint (headerArea);
+}
+
+void PerformScreen::tick()
+{
+    grid.tick();
+    inputMeter.setLevel (controller.session().rack().readInputPeak());
+    outputMeter.setLevel (controller.session().readOutputPeak());
+
+    const auto status = statusLine();
+    if (status != shownStatus)
+    {
+        shownStatus = status;
+        repaint (headerArea);
+    }
+
+    // Recorded tone switches move the live tone without anyone telling the screen.
+    const int live = controller.liveSlot();
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+        if (slotButtons[(size_t) i].getToggleState() != (i == live))
+            slotButtons[(size_t) i].setToggleState (i == live, juce::dontSendNotification);
+}
+
+void PerformScreen::paint (juce::Graphics& g)
+{
+    auto header = headerArea;
+    const int index = controller.songIndex();
+    const auto title = juce::String::fromUTF8 (controller.song().title.c_str());
+
+    auto titleRow = header.removeFromTop (header.getHeight() * 3 / 5);
+    g.setColour (theme::text);
+    g.setFont (theme::font (juce::jmin (24.0f, (float) titleRow.getHeight() * 0.8f), true));
+    const int program = controller.programFor (index);
+    g.drawText (program > 0 ? juce::String (program) + "   " + title : title,
+                titleRow, juce::Justification::centredLeft, true);
+
+    g.setColour (controller.isRecording() ? theme::record : theme::dim);
+    g.setFont (theme::font (14.0f));
+    g.drawText (shownStatus, header, juce::Justification::centredLeft, true);
+}
+
+void PerformScreen::resized()
+{
+    auto area = getLocalBounds();
+
+    // Header: previous/next, title and status, then mode and meters.
+    auto top = area.removeFromTop (52);
+    previousButton.setBounds (top.removeFromLeft (38).reduced (0, 8));
+    top.removeFromLeft (4);
+    nextButton.setBounds (top.removeFromLeft (38).reduced (0, 8));
+    top.removeFromLeft (12);
+
+    auto meters = top.removeFromRight (70).reduced (0, 16);
+    inputMeter.setBounds (meters.removeFromTop (6));
+    outputMeter.setBounds (meters.removeFromBottom (6));
+    top.removeFromRight (12);
+    modeSwitch.setBounds (top.removeFromRight (170).reduced (0, 9));
+    top.removeFromRight (12);
+    zoomInButton.setBounds (top.removeFromRight (34).reduced (0, 9));
+    top.removeFromRight (4);
+    zoomOutButton.setBounds (top.removeFromRight (34).reduced (0, 9));
+    top.removeFromRight (12);
+    headerArea = top;
+
+    area.removeFromTop (theme::gap);
+
+    // Bottom: transport on the left, the song's tones in the middle, edit and mix on the right.
+    auto bottom = area.removeFromBottom (48);
+    area.removeFromBottom (theme::gap);
+
+    playButton.setBounds (bottom.removeFromLeft (76));
+    bottom.removeFromLeft (theme::gap);
+    loopButton.setBounds (bottom.removeFromLeft (64));
+    bottom.removeFromLeft (theme::gap);
+    recordButton.setBounds (bottom.removeFromLeft (56));
+    bottom.removeFromLeft (theme::gap * 2);
+
+    mixButton.setBounds (bottom.removeFromRight (52));
+    bottom.removeFromRight (theme::gap);
+    editButton.setBounds (bottom.removeFromRight (56));
+    bottom.removeFromRight (theme::gap);
+    bottom.removeFromRight (theme::gap);
+
+    const int slotWidth = (bottom.getWidth() - theme::gap * (ToneRack::numSlots - 1)) / ToneRack::numSlots;
+    for (auto& button : slotButtons)
+    {
+        button.setBounds (bottom.removeFromLeft (slotWidth));
+        bottom.removeFromLeft (theme::gap);
+    }
+
+    grid.setBounds (area);
+    editor.setBounds (area);
+}

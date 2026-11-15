@@ -1,8 +1,10 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include "AppState.h"
 #include "AudioHost.h"
+#include "Controller.h"
+#include "Library.h"
 #include "MainComponent.h"
+#include "SyncService.h"
 
 class DivagueApplication final : public juce::JUCEApplication
 {
@@ -13,6 +15,16 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
+        // Options are written "--name value".
+        const auto arguments = juce::StringArray::fromTokens (commandLine, true);
+        const auto has = [&arguments] (const char* name) { return arguments.contains (name); };
+        const auto valueOf = [&arguments] (const char* name)
+        {
+            const int index = arguments.indexOf (name);
+            return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1].unquoted() : juce::String();
+        };
+        const bool snapshot = has ("--snapshot") && valueOf ("--snapshot").isNotEmpty();
+
         juce::PropertiesFile::Options options;
         options.applicationName = "Divague";
         options.filenameSuffix = ".settings";
@@ -22,15 +34,37 @@ public:
 
         juce::Desktop::getInstance().setScreenSaverEnabled (false);
 
-        host = std::make_unique<AudioHost>();
-        state = std::make_unique<AppState> (host->engine(), properties.getUserSettings());
+        // "--library <folder>" uses another library than the usual one, for trying things out.
+        const auto root = valueOf ("--library").isNotEmpty()
+                              ? juce::File::getCurrentWorkingDirectory().getChildFile (valueOf ("--library"))
+                              : Library::defaultRoot();
 
-        // Development aid: "--snapshot <file.png>" renders the interface to an image and exits.
-        if (commandLine.contains ("--snapshot"))
+        // A snapshot must not disturb the saved settings.
+        auto* settings = snapshot ? nullptr : properties.getUserSettings();
+
+        host = std::make_unique<AudioHost>();
+        library = std::make_unique<Library> (root);
+        controller = std::make_unique<Controller> (*host, *library, settings);
+        sync = std::make_unique<SyncService> (root, settings, [this]
         {
-            const auto target = juce::File::getCurrentWorkingDirectory().getChildFile (
-                commandLine.fromFirstOccurrenceOf ("--snapshot", false, false).trim().unquoted());
-            MainComponent component (*host, *state, {});
+            if (controller != nullptr)
+                controller->reloadLibrary();
+        });
+
+        // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>]" renders
+        // one screen to an image and exits.
+        if (snapshot)
+        {
+            const auto target = juce::File::getCurrentWorkingDirectory().getChildFile (valueOf ("--snapshot"));
+            MainComponent component (*controller, *sync, {});
+            if (has ("--size"))
+            {
+                const auto size = valueOf ("--size");
+                component.setSize (size.upToFirstOccurrenceOf ("x", false, true).getIntValue(),
+                                   size.fromFirstOccurrenceOf ("x", false, true).getIntValue());
+            }
+            component.showScreen (MainComponent::screenNamed (valueOf ("--screen")));
+
             const auto image = component.createComponentSnapshot (component.getLocalBounds(), true, 2.0f);
             target.deleteFile();
             if (auto stream = target.createOutputStream())
@@ -39,27 +73,37 @@ public:
             return;
         }
 
+       #if ! (JUCE_IOS || JUCE_ANDROID)
+        // A computer is where the library lives, so it offers it to the phone unless told not to.
+        if (settings != nullptr && ! settings->containsKey ("hosting"))
+            sync->setHosting (true);
+       #endif
+
         // The window appears straight away; audio starts once microphone access is granted.
-        window = std::make_unique<MainWindow> (*host, *state, juce::String());
+        window = std::make_unique<MainWindow> (*controller, *sync, juce::String());
 
         juce::RuntimePermissions::request (juce::RuntimePermissions::recordAudio, [this] (bool granted)
         {
             if (host == nullptr)
                 return;
 
-            auto error = granted ? host->start (state->inputDevice()) : juce::String ("Audio input permission was denied. Enable it in Settings.");
-            if (error.isEmpty() && state->bufferSize() != host->getBufferSize())
-                host->setBufferSize (state->bufferSize());
+            const auto preferred = properties.getUserSettings()->getValue ("inputDevice");
+            const auto error = granted ? host->start (preferred)
+                                       : juce::String ("Audio input permission was denied. Enable it in Settings.");
+            if (error.isEmpty())
+                controller->audioStarted();
 
             window.reset();
-            window = std::make_unique<MainWindow> (*host, *state, error);
+            window = std::make_unique<MainWindow> (*controller, *sync, error);
         });
     }
 
     void shutdown() override
     {
         window.reset();
-        state.reset();
+        sync.reset();
+        controller.reset();
+        library.reset();
         host.reset();
         properties.saveIfNeeded();
         properties.closeFiles();
@@ -73,17 +117,17 @@ private:
     class MainWindow final : public juce::DocumentWindow
     {
     public:
-        MainWindow (AudioHost& host, AppState& state, const juce::String& error)
-            : DocumentWindow ("Divague", palette::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+        MainWindow (Controller& controller, SyncService& sync, const juce::String& error)
+            : DocumentWindow ("Divague", theme::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent (host, state, error), true);
+            setContentOwned (new MainComponent (controller, sync, error), true);
 
            #if JUCE_IOS || JUCE_ANDROID
             setFullScreen (true);
            #else
             setResizable (true, false);
-            setResizeLimits (720, 340, 1600, 900);
+            setResizeLimits (760, 380, 1800, 1000);
             centreWithSize (getWidth(), getHeight());
            #endif
 
@@ -95,7 +139,9 @@ private:
 
     juce::ApplicationProperties properties;
     std::unique_ptr<AudioHost> host;
-    std::unique_ptr<AppState> state;
+    std::unique_ptr<Library> library;
+    std::unique_ptr<Controller> controller;
+    std::unique_ptr<SyncService> sync;
     std::unique_ptr<MainWindow> window;
 };
 

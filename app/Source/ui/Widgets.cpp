@@ -1,0 +1,339 @@
+#include "Widgets.h"
+
+// --- ValueBar ------------------------------------------------------------------
+
+ValueBar::ValueBar (const juce::String& nameToShow) : title (nameToShow)
+{
+    format = [] (float v) { return ui::percent (v); };
+}
+
+void ValueBar::setName (const juce::String& newName)
+{
+    title = newName;
+    repaint();
+}
+
+void ValueBar::setValue (float newValue)
+{
+    newValue = juce::jlimit (0.0f, 1.0f, newValue);
+    if (std::abs (newValue - value) < 1.0e-5f)
+        return;
+    value = newValue;
+    repaint();
+}
+
+void ValueBar::setDimmed (bool shouldDim)
+{
+    if (dimmed != shouldDim)
+    {
+        dimmed = shouldDim;
+        repaint();
+    }
+}
+
+void ValueBar::setMarked (bool shouldMark)
+{
+    if (marked != shouldMark)
+    {
+        marked = shouldMark;
+        repaint();
+    }
+}
+
+void ValueBar::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    const float radius = juce::jmin (theme::corner, bounds.getHeight() * 0.5f);
+
+    g.setColour (theme::raised);
+    g.fillRoundedRectangle (bounds, radius);
+
+    // The fill is clipped to the rounded track so its right edge stays straight.
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path track;
+        track.addRoundedRectangle (bounds, radius);
+        g.reduceClipRegion (track);
+        g.setColour (dimmed ? theme::line : (dragging ? theme::faint.brighter (0.25f) : theme::faint));
+        g.fillRect (bounds.withWidth (bounds.getWidth() * value));
+    }
+
+    const auto inner = getLocalBounds().reduced (12, 0);
+    const float height = juce::jlimit (12.0f, 15.0f, (float) getHeight() * 0.36f);
+    g.setFont (theme::font (height, true));
+    g.setColour (dimmed ? theme::dim : theme::text);
+    g.drawText (title, inner, juce::Justification::centredLeft);
+
+    g.setFont (theme::font (height));
+    g.setColour (dimmed ? theme::faint : theme::text.withAlpha (0.85f));
+    g.drawText (format ? format (value) : juce::String(), inner, juce::Justification::centredRight);
+
+    if (marked)
+    {
+        g.setColour (theme::record);
+        g.fillEllipse (bounds.getRight() - 9.0f, bounds.getY() + 5.0f, 4.0f, 4.0f);
+    }
+}
+
+void ValueBar::mouseDown (const juce::MouseEvent&)
+{
+    dragStartValue = value;
+    dragging = true;
+    if (onDragStart)
+        onDragStart();
+    repaint();
+}
+
+void ValueBar::mouseDrag (const juce::MouseEvent& e)
+{
+    // Relative to where the finger went down, so a touch never makes the value jump.
+    const float travel = (float) e.getDistanceFromDragStartX() / (float) juce::jmax (60, getWidth());
+    const float wanted = juce::jlimit (0.0f, 1.0f, dragStartValue + travel);
+    if (std::abs (wanted - value) < 1.0e-5f)
+        return;
+    value = wanted;
+    repaint();
+    if (onChange)
+        onChange (value);
+}
+
+void ValueBar::mouseUp (const juce::MouseEvent&)
+{
+    dragging = false;
+    if (onDragEnd)
+        onDragEnd();
+    repaint();
+}
+
+void ValueBar::mouseDoubleClick (const juce::MouseEvent&)
+{
+    value = defaultValue;
+    repaint();
+    if (onDragStart) onDragStart();
+    if (onChange)    onChange (value);
+    if (onDragEnd)   onDragEnd();
+}
+
+// --- Segmented ------------------------------------------------------------------
+
+Segmented::Segmented (const juce::StringArray& choices)
+{
+    for (int i = 0; i < choices.size(); ++i)
+    {
+        auto* button = buttons.add (new juce::TextButton (choices[i]));
+        button->setClickingTogglesState (false);
+        button->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
+                                   | (i < choices.size() - 1 ? juce::Button::ConnectedOnRight : 0));
+        button->onClick = [this, i]
+        {
+            if (selected != i)
+            {
+                setSelected (i);
+                if (onChange)
+                    onChange (i);
+            }
+        };
+        addAndMakeVisible (button);
+    }
+    setSelected (0);
+}
+
+void Segmented::setSelected (int index)
+{
+    selected = index;
+    for (int i = 0; i < buttons.size(); ++i)
+        buttons[i]->setToggleState (i == index, juce::dontSendNotification);
+}
+
+void Segmented::resized()
+{
+    if (buttons.isEmpty())
+        return;
+    auto area = getLocalBounds();
+    const int each = area.getWidth() / buttons.size();
+    for (int i = 0; i < buttons.size(); ++i)
+        buttons[i]->setBounds (i == buttons.size() - 1 ? area : area.removeFromLeft (each).withTrimmedRight (2));
+}
+
+// --- LevelMeter -----------------------------------------------------------------
+
+void LevelMeter::setLevel (float linearPeak)
+{
+    const float db = juce::Decibels::gainToDecibels (linearPeak, -60.0f);
+    const float target = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+    const float next = target > display ? target : display + 0.25f * (target - display);
+    if (linearPeak >= 0.98f)
+        clipHold = 30;
+    else if (clipHold > 0)
+        --clipHold;
+
+    if (std::abs (next - display) > 0.002f || clipHold > 0 || next < 0.003f)
+    {
+        display = next;
+        repaint();
+    }
+}
+
+void LevelMeter::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float radius = bounds.getHeight() * 0.5f;
+    g.setColour (theme::raised);
+    g.fillRoundedRectangle (bounds, radius);
+    if (display > 0.004f)
+    {
+        g.setColour (clipHold > 0 ? theme::record : theme::dim);
+        g.fillRoundedRectangle (bounds.withWidth (juce::jmax (bounds.getHeight(), bounds.getWidth() * display)), radius);
+    }
+}
+
+// --- Caption --------------------------------------------------------------------
+
+void Caption::paint (juce::Graphics& g)
+{
+    g.setFont (theme::font (12.0f, true));
+    g.setColour (theme::dim);
+    g.drawText (text.toUpperCase(), getLocalBounds(), juce::Justification::centredLeft);
+}
+
+// --- RowList --------------------------------------------------------------------
+
+RowList::RowList()
+{
+    list.setModel (this);
+    list.setRowHeight (theme::rowHeight + 6);
+    list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    list.setOutlineThickness (0);
+    addAndMakeVisible (list);
+}
+
+void RowList::setRows (std::vector<Row> newRows)
+{
+    const int selected = list.getSelectedRow();
+    rows = std::move (newRows);
+    list.updateContent();
+    if (selected >= 0 && selected < (int) rows.size())
+        list.selectRow (selected, true, true);
+    else
+        list.deselectAllRows();
+    list.repaint();
+}
+
+void RowList::setSelected (int index)
+{
+    if (index >= 0 && index < (int) rows.size())
+        list.selectRow (index, false, true);
+    else
+        list.deselectAllRows();
+}
+
+void RowList::resized()
+{
+    list.setBounds (getLocalBounds());
+}
+
+void RowList::paintListBoxItem (int index, juce::Graphics& g, int width, int height, bool selected)
+{
+    if (index < 0 || index >= (int) rows.size())
+        return;
+    const Row& row = rows[(size_t) index];
+
+    auto bounds = juce::Rectangle<int> (0, 0, width, height).reduced (0, 3);
+    g.setColour (selected ? theme::active : theme::surface);
+    g.fillRoundedRectangle (bounds.toFloat(), theme::corner);
+
+    const auto ink = selected ? theme::textOn (theme::active) : (row.dimmed ? theme::dim : theme::text);
+    const auto secondary = selected ? theme::textOn (theme::active).withAlpha (0.65f) : theme::dim;
+
+    auto content = bounds.reduced (12, 0);
+    if (! row.swatch.isTransparent())
+    {
+        g.setColour (row.swatch);
+        g.fillRoundedRectangle (content.removeFromLeft (6).withSizeKeepingCentre (6, height - 22).toFloat(), 3.0f);
+        content.removeFromLeft (10);
+    }
+
+    if (row.badge.isNotEmpty())
+    {
+        g.setFont (theme::font (13.0f, true));
+        const int badgeWidth = juce::jmax (30, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), row.badge) + 14);
+        auto badge = content.removeFromRight (badgeWidth).withSizeKeepingCentre (badgeWidth, 24);
+        g.setColour (selected ? theme::textOn (theme::active).withAlpha (0.12f) : theme::raised);
+        g.fillRoundedRectangle (badge.toFloat(), 12.0f);
+        g.setColour (secondary);
+        g.drawText (row.badge, badge, juce::Justification::centred);
+        content.removeFromRight (8);
+    }
+
+    g.setColour (ink);
+    g.setFont (theme::font (16.0f, true));
+    if (row.detail.isEmpty())
+    {
+        g.drawText (row.title, content, juce::Justification::centredLeft);
+    }
+    else
+    {
+        g.drawText (row.title, content.withTrimmedBottom (height / 2 - 4).withTrimmedTop (7), juce::Justification::centredLeft);
+        g.setColour (secondary);
+        g.setFont (theme::font (12.5f));
+        g.drawText (row.detail, content.withTrimmedTop (height / 2 - 1).withTrimmedBottom (7), juce::Justification::centredLeft);
+    }
+}
+
+void RowList::listBoxItemClicked (int row, const juce::MouseEvent&)
+{
+    if (onSelect)
+        onSelect (row);
+}
+
+void RowList::listBoxItemDoubleClicked (int row, const juce::MouseEvent&)
+{
+    if (onDoubleTap)
+        onDoubleTap (row);
+}
+
+// --- helpers --------------------------------------------------------------------
+
+void ui::askForText (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> done)
+{
+    auto* window = new juce::AlertWindow (title, {}, juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor ("text", initial);
+    window->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([window, done = std::move (done)] (int result)
+    {
+        const auto text = window->getTextEditorContents ("text").trim();
+        if (result == 1 && text.isNotEmpty() && done)
+            done (text);
+    }), true);
+}
+
+void ui::confirm (const juce::String& title, const juce::String& message, const juce::String& actionName, std::function<void()> action)
+{
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::NoIcon)
+                             .withTitle (title)
+                             .withMessage (message)
+                             .withButton (actionName, 1)
+                             .withButton ("Cancel", 0);
+
+    juce::AlertWindow::showAsync (options, [action = std::move (action)] (int result)
+    {
+        if (result == 1 && action)
+            action();
+    });
+}
+
+juce::Rectangle<int> ui::safeArea (const juce::Component& component)
+{
+    auto bounds = component.getLocalBounds();
+    if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (component.getScreenBounds()))
+        bounds = display->safeAreaInsets.subtractedFrom (bounds);
+    return bounds;
+}
+
+juce::String ui::percent (float value)
+{
+    return juce::String (juce::roundToInt (value * 100.0f));
+}

@@ -1,0 +1,969 @@
+#include "Controller.h"
+
+using divague::Param;
+using divague::ToneRack;
+
+namespace
+{
+    constexpr int ticksPerSecond = 30;
+    constexpr int saveDelayTicks = ticksPerSecond;     // edits are written a second after the last one
+
+    std::string toStd (const juce::String& s) { return s.toStdString(); }
+}
+
+Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::PropertiesFile* settingsFile)
+    : host (audioHost), lib (libraryToUse), props (settingsFile)
+{
+    lib.scan();
+    lib.addFactoryTonesIfEmpty();
+
+    if (props != nullptr)
+    {
+        currentMode = props->getIntValue ("mode", 0) == 1 ? Mode::live : Mode::practice;
+        trim = (float) props->getDoubleValue ("inputTrim", 0.5);
+        channelMask.store ((std::uint32_t) props->getIntValue ("programChannels", 0));
+        launchDelay.store (props->getDoubleValue ("launchDelayMs", 0.0));
+        recorder.setGrid (props->getDoubleValue ("recordGrid", 1.0));
+        setlistId = toStd (props->getValue ("setlist"));
+    }
+
+    if (lib.findSetlist (setlistId) == nullptr)
+        setlistId.clear();
+
+    host.session().rack().setInputTrim (trim);
+    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : 1.0f);
+    host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
+
+    rebuildLaunchList();
+    const auto songs = songList();
+    const auto wanted = props != nullptr ? toStd (props->getValue ("song")) : std::string();
+    int index = songs.empty() ? -1 : 0;
+    for (int i = 0; i < (int) songs.size(); ++i)
+        if (songs[(size_t) i]->id == wanted)
+            index = i;
+    selectSong (index);
+
+    startTimerHz (ticksPerSecond);
+}
+
+Controller::~Controller()
+{
+    stopTimer();
+    cancelPendingUpdate();
+    host.onProgramChange = nullptr;
+    finishRecordingPass();
+    finishTake();
+    flushSongData();
+    background.removeAllJobs (true, 5000);
+    masterReference.clear();
+}
+
+void Controller::libraryEdited()
+{
+    if (lib.findSetlist (setlistId) == nullptr)
+        setlistId.clear();
+
+    // The current song may have moved within its setlist, or left it.
+    const auto songs = songList();
+    int index = -1;
+    for (int i = 0; i < (int) songs.size() && index < 0; ++i)
+        if (songs[(size_t) i]->id == currentSong.id)
+            index = i;
+    if (currentIndex >= 0 && currentIndex < (int) songs.size() && songs[(size_t) currentIndex]->id == currentSong.id)
+        index = currentIndex;       // a song that is in the list twice keeps its place
+
+    rebuildLaunchList();
+    if (index < 0 && hasSong())
+    {
+        selectSong (songs.empty() ? -1 : 0);
+        return;
+    }
+    currentIndex = index;
+    pushSongToSession (false);
+    sendChangeMessage();
+}
+
+void Controller::reloadLibrary()
+{
+    flushSongData();
+    const std::string songId = currentSong.id;
+    lib.scan();
+    lib.addFactoryTonesIfEmpty();
+    if (lib.findSetlist (setlistId) == nullptr)
+        setlistId.clear();
+    rebuildLaunchList();
+
+    currentIndex = -1;
+    const auto songs = songList();
+    for (int i = 0; i < (int) songs.size(); ++i)
+        if (songs[(size_t) i]->id == songId)
+            currentIndex = i;
+
+    const bool playing = isPlaying();
+    if (currentIndex >= 0 && playing)
+    {
+        // Keep playing: take up whatever changed without restarting the song.
+        currentSong = *songs[(size_t) currentIndex];
+        currentData = lib.loadUserData (currentSong.id);
+        pushSongToSession (false);
+        sendChangeMessage();
+    }
+    else
+    {
+        selectSong (currentIndex >= 0 ? currentIndex : (songs.empty() ? -1 : 0));
+    }
+}
+
+// --- setlist and song ------------------------------------------------------------
+
+juce::String Controller::currentSetlistName() const
+{
+    if (const auto* setlist = lib.findSetlist (setlistId))
+        return juce::String::fromUTF8 (setlist->name.c_str());
+    return "All songs";
+}
+
+void Controller::selectSetlist (const std::string& id)
+{
+    flushSongData();
+    setlistId = lib.findSetlist (id) != nullptr ? id : std::string();
+    if (props != nullptr)
+        props->setValue ("setlist", juce::String (setlistId));
+    rebuildLaunchList();
+    selectSong (songList().empty() ? -1 : 0);
+}
+
+std::vector<const divague::Song*> Controller::songList() const
+{
+    std::vector<const divague::Song*> list;
+    if (const auto* setlist = lib.findSetlist (setlistId))
+    {
+        for (const auto& id : setlist->songs)
+            if (const auto* song = lib.findSong (id))
+                list.push_back (song);
+    }
+    else
+    {
+        for (const auto& song : lib.songs())
+            list.push_back (&song);
+    }
+    return list;
+}
+
+void Controller::selectSong (int index)
+{
+    const auto songs = songList();
+    if (index < 0 || index >= (int) songs.size())
+    {
+        currentIndex = -1;
+        loadSong (nullptr, false);
+    }
+    else
+    {
+        currentIndex = index;
+        loadSong (songs[(size_t) index], false);
+    }
+}
+
+void Controller::selectSongById (const std::string& id)
+{
+    const auto songs = songList();
+    for (int i = 0; i < (int) songs.size(); ++i)
+        if (songs[(size_t) i]->id == id)
+            return selectSong (i);
+}
+
+divague::SongUserData Controller::loadJamData() const
+{
+    divague::SongUserData data;
+    if (props != nullptr)
+        divague::parseSongUserData (toStd (props->getValue ("freePlay")), data);
+
+    if (data.slots.empty())
+        for (int i = 0; i < slotCount() && i < (int) lib.tones().size(); ++i)
+            data.slots.push_back ({ lib.tones()[(size_t) i].id, 1.0f });
+    return data;
+}
+
+void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSession)
+{
+    finishRecordingPass();
+    recordArmed = false;
+    finishTake();
+    flushSongData();
+    auditionId.clear();
+
+    if (songToLoad != nullptr)
+    {
+        currentSong = *songToLoad;
+        currentData = lib.loadUserData (currentSong.id);
+
+        // A song that has never been set up starts with the player's usual tones.
+        if (currentData.slots.empty())
+            currentData.slots = loadJamData().slots;
+    }
+    else
+    {
+        currentSong = divague::Song();
+        currentSong.title = "Free play";
+        currentData = loadJamData();
+    }
+
+    if (props != nullptr)
+        props->setValue ("song", juce::String (currentSong.id));
+
+    if (! alreadyInSession)
+        host.session().loadSong (prepare (currentSong, currentData));
+
+    host.session().setGuitarSource (divague::Session::GuitarSource::live);
+    lastFinishedCount = host.session().transport().finishedCount();
+    loadBackingAndTake();
+    sendChangeMessage();
+}
+
+std::shared_ptr<const divague::PreparedSong> Controller::prepare (const divague::Song& song, const divague::SongUserData& data) const
+{
+    return divague::prepareSong (song, data, [this] (const std::string& id) { return lib.findTone (id); });
+}
+
+void Controller::pushSongToSession (bool reload)
+{
+    const auto prepared = prepare (currentSong, currentData);
+    auto& session = host.session();
+
+    if (reload)
+    {
+        session.loadSong (prepared);
+        return;
+    }
+
+    // Update what changed without interrupting playback. A slot's tone is only
+    // loaded again when it really differs, because loading wakes the slot up.
+    const auto previous = session.song();
+    auto& rack = session.rack();
+    for (int i = 0; i < slotCount(); ++i)
+    {
+        const auto slot = (size_t) i;
+        if (! prepared->slotUsed[slot])
+        {
+            rack.clearSlot (i);
+            continue;
+        }
+
+        const bool same = previous != nullptr && previous->slotUsed[slot] && rack.isSlotUsed (i)
+                          && previous->tones[slot].model == prepared->tones[slot].model
+                          && previous->tones[slot].cab == prepared->tones[slot].cab
+                          && previous->tones[slot].values == prepared->tones[slot].values;
+        if (! same)
+            rack.setTone (i, prepared->tones[slot]);
+        rack.setFader (i, prepared->faders[slot]);
+    }
+
+    if (! rack.isSlotUsed (rack.liveSlot()))
+        rack.selectSlot (prepared->openingSlot());
+
+    session.replaceSong (prepared);
+}
+
+void Controller::editSongData (const std::function<void (divague::SongUserData&)>& edit)
+{
+    edit (currentData);
+    dataDirty = true;
+    saveSongDataSoon();
+    pushSongToSession (false);
+    applyStemMix();
+    sendChangeMessage();
+}
+
+void Controller::saveSongDataSoon()
+{
+    saveCountdown = saveDelayTicks;
+}
+
+void Controller::flushSongData()
+{
+    saveCountdown = 0;
+    if (! dataDirty)
+        return;
+    dataDirty = false;
+
+    if (hasSong())
+        lib.saveUserData (currentSong.id, currentData);
+    else if (props != nullptr)
+        props->setValue ("freePlay", juce::String (divague::toJson (currentData)));
+
+    // Tones edited by hand were only changed in memory; write them out now, and
+    // let the song's automation and the program change list take up their new values.
+    for (const auto& tone : lib.tones())
+        lib.saveTone (tone);
+
+    if (auditionId.empty())
+        pushSongToSession (false);
+    rebuildLaunchList();
+}
+
+int Controller::programFor (int indexInList) const
+{
+    const juce::ScopedLock sl (launchLock);
+    if (launchList == nullptr || indexInList < 0 || indexInList >= (int) launchList->programs.size())
+        return 0;
+    if (launchList->programs[(size_t) indexInList] > 0)
+        return launchList->programs[(size_t) indexInList];
+
+    // Its place in the list, unless another song has claimed that number for itself.
+    return divague::songForProgram (launchList->programs, indexInList + 1) == indexInList ? indexInList + 1 : 0;
+}
+
+void Controller::rebuildLaunchList()
+{
+    auto list = std::make_shared<LaunchList>();
+    const auto jamSlots = loadJamData().slots;
+
+    for (const auto* song : songList())
+    {
+        divague::SongUserData data = song->id == currentSong.id ? currentData : lib.loadUserData (song->id);
+        if (data.slots.empty())
+            data.slots = jamSlots;
+        list->songs.push_back (prepare (*song, data));
+        list->programs.push_back (data.programChange);
+        list->bpms.push_back (song->bpm);
+    }
+
+    const juce::ScopedLock sl (launchLock);
+    launchList = std::move (list);
+}
+
+// --- transport ----------------------------------------------------------------------
+
+bool Controller::isPlaying() const noexcept     { return host.session().transport().isPlaying(); }
+double Controller::position() const noexcept    { return host.session().transport().position(); }
+
+void Controller::togglePlay()
+{
+    if (isPlaying())
+        stop();
+    else if (hasSong())
+        host.session().transport().play();
+}
+
+void Controller::play (double fromBeat)
+{
+    if (hasSong())
+        host.session().transport().play (fromBeat);
+}
+
+void Controller::stop()
+{
+    host.session().transport().stop();
+}
+
+void Controller::padTapped (double beat)
+{
+    if (! hasSong())
+        return;
+    if (isPlaying())
+        host.session().transport().seek (beat);
+    else
+        host.session().transport().play (beat);
+}
+
+divague::BeatRange Controller::loop() const noexcept   { return host.session().transport().loop(); }
+bool Controller::isLoopEnabled() const noexcept        { return host.session().transport().isLoopEnabled(); }
+
+void Controller::setLoop (divague::BeatRange range)
+{
+    host.session().transport().setLoop (range);
+    host.session().transport().setLoopEnabled (! range.isEmpty());
+}
+
+void Controller::setLoopEnabled (bool enabled)
+{
+    host.session().transport().setLoopEnabled (enabled);
+}
+
+// --- tones -----------------------------------------------------------------------------
+
+int Controller::liveSlot() const noexcept { return host.session().rack().liveSlot(); }
+
+void Controller::selectSlot (int slot)
+{
+    if (slot != ToneRack::noSlot && slotTone (slot) == nullptr)
+        return;
+    host.session().selectSlot (slot);
+    if (recorder.isRecording() && slot != ToneRack::noSlot)
+        recorder.switchedTo (slot, position());
+    sendChangeMessage();
+}
+
+const divague::Tone* Controller::slotTone (int slot) const
+{
+    if (slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
+        return nullptr;
+    return lib.findTone (currentData.slots[(size_t) slot].tone);
+}
+
+void Controller::assignTone (int slot, const std::string& toneId)
+{
+    if (slot < 0 || slot >= slotCount())
+        return;
+    editSongData ([&] (divague::SongUserData& data)
+    {
+        if ((int) data.slots.size() <= slot)
+            data.slots.resize ((size_t) slot + 1);
+        data.slots[(size_t) slot].tone = toneId;
+
+        // Trailing empty slots are not worth saving.
+        while (! data.slots.empty() && data.slots.back().tone.empty())
+            data.slots.pop_back();
+    });
+}
+
+float Controller::slotFader (int slot) const
+{
+    return slot >= 0 && slot < (int) currentData.slots.size() ? currentData.slots[(size_t) slot].fader : 1.0f;
+}
+
+void Controller::setSlotFader (int slot, float gain)
+{
+    if (slot < 0 || slot >= (int) currentData.slots.size())
+        return;
+    // Straight to the rack for a smooth move; the song is saved shortly after.
+    currentData.slots[(size_t) slot].fader = gain;
+    host.session().rack().setFader (slot, gain);
+    dataDirty = true;
+    saveSongDataSoon();
+}
+
+float Controller::controlValue (int slot, Param param) const
+{
+    return host.session().rack().getParam (slot, param);
+}
+
+void Controller::moveControl (int slot, Param param, float value)
+{
+    const auto* tone = slotTone (slot);
+    if (tone == nullptr)
+        return;
+
+    if (recorder.isRecording())
+    {
+        // Captured as automation of this song; the tone itself is left as it is.
+        recorder.paramMoved (slot, param, value, position());
+        host.session().setLaneHeld (slot, param, true);
+        host.session().rack().setParam (slot, param, value);
+        return;
+    }
+
+    editTone (tone->id, [param, value] (divague::Tone& t) { t.values[(size_t) param] = value; });
+}
+
+void Controller::setSlotAmp (int slot, const std::string& ampId)
+{
+    if (const auto* tone = slotTone (slot))
+        editTone (tone->id, [&ampId] (divague::Tone& t) { t.amp = ampId; });
+}
+
+void Controller::setSlotCab (int slot, const std::string& cabId)
+{
+    if (const auto* tone = slotTone (slot))
+        editTone (tone->id, [&cabId] (divague::Tone& t) { t.cab = cabId; });
+}
+
+void Controller::editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit)
+{
+    const auto* existing = lib.findTone (toneId);
+    if (existing == nullptr)
+        return;
+
+    const divague::Tone before = *existing;
+    divague::Tone after = before;
+    edit (after);
+    after.id = before.id;
+    lib.saveTone (after, false);
+
+    // Bring every slot playing this tone up to date straight away.
+    auto& rack = host.session().rack();
+    const auto resolved = divague::resolve (after);
+    const bool chainChanged = before.amp != after.amp || before.cab != after.cab;
+
+    const auto refresh = [&] (int slot)
+    {
+        if (chainChanged)
+        {
+            rack.setTone (slot, resolved);
+            return;
+        }
+        for (int p = 0; p < divague::numParams; ++p)
+            if (before.values[(size_t) p] != after.values[(size_t) p] && divague::paramInfo ((Param) p).perTone)
+                rack.setParam (slot, (Param) p, after.values[(size_t) p]);
+    };
+
+    for (int slot = 0; slot < (int) currentData.slots.size(); ++slot)
+        if (currentData.slots[(size_t) slot].tone == toneId && ! (auditionId == toneId && slot == auditionSlot))
+            refresh (slot);
+    if (auditionId == toneId)
+        refresh (auditionSlot);
+
+    // Written to disk, and folded into the songs that use it, a moment later.
+    dataDirty = true;
+    saveSongDataSoon();
+    if (before.name != after.name || chainChanged)
+        sendChangeMessage();
+}
+
+void Controller::deleteTone (const std::string& toneId)
+{
+    if (auditionId == toneId)
+        endAudition();
+    lib.deleteTone (toneId);
+    pushSongToSession (false);
+    rebuildLaunchList();
+    sendChangeMessage();
+}
+
+void Controller::auditionTone (const std::string& toneId)
+{
+    const auto* tone = lib.findTone (toneId);
+    if (tone == nullptr)
+        return;
+
+    auto& rack = host.session().rack();
+    auditionSlot = juce::jmax (0, rack.liveSlot());
+    auditionId = toneId;
+    rack.setTone (auditionSlot, divague::resolve (*tone));
+    rack.selectSlot (auditionSlot);
+    sendChangeMessage();
+}
+
+void Controller::endAudition()
+{
+    if (auditionId.empty())
+        return;
+    auditionId.clear();
+
+    // Put the song's own tone back in the slot that was borrowed.
+    auto& rack = host.session().rack();
+    if (const auto* tone = slotTone (auditionSlot))
+        rack.setTone (auditionSlot, divague::resolve (*tone));
+    else
+        rack.clearSlot (auditionSlot);
+    pushSongToSession (false);
+    sendChangeMessage();
+}
+
+// --- recording automation ----------------------------------------------------------------
+
+void Controller::setRecording (bool shouldRecord)
+{
+    if (shouldRecord == isRecording())
+        return;
+
+    if (shouldRecord)
+    {
+        if (! hasSong())
+            return;
+        setTakeRecording (false);
+        recordArmed = true;     // the pass itself starts with playback, in the timer
+    }
+    else
+    {
+        recordArmed = false;
+        finishRecordingPass();
+    }
+    sendChangeMessage();
+}
+
+void Controller::finishRecordingPass()
+{
+    if (! recorder.isRecording())
+        return;
+
+    const bool changed = recorder.finish (currentData, [this] (int slot, Param param)
+    {
+        const auto* tone = slotTone (slot);
+        return tone != nullptr ? tone->values[(size_t) param] : divague::AmpEngine::defaultValue (param);
+    });
+
+    host.session().setSwitchPlayback (true);
+    host.session().releaseAllLanes();
+
+    if (changed)
+    {
+        dataDirty = true;
+        saveSongDataSoon();
+        pushSongToSession (false);
+    }
+    sendChangeMessage();
+}
+
+void Controller::setRecordGrid (double beats)
+{
+    recorder.setGrid (beats);
+    if (props != nullptr)
+        props->setValue ("recordGrid", beats);
+    sendChangeMessage();
+}
+
+void Controller::clearAutomation()
+{
+    editSongData ([] (divague::SongUserData& data)
+    {
+        data.switches.clear();
+        data.lanes.clear();
+    });
+}
+
+// --- reference take -------------------------------------------------------------------------
+
+void Controller::setTakeRecording (bool shouldRecord)
+{
+    if (shouldRecord == takeArmed)
+        return;
+
+    if (! shouldRecord)
+    {
+        finishTake();
+        sendChangeMessage();
+        return;
+    }
+
+    if (! hasSong())
+        return;
+
+    setRecording (false);
+    auto& session = host.session();
+    const double rate = host.getSampleRate();
+    const auto needed = (size_t) ((currentSong.secondsAt (currentSong.lengthBeats) + 2.0) * rate);
+
+    // Record over the existing take where it can be reused, so a section can be redone.
+    auto take = session.take();
+    if (take == nullptr || ! take->isFloat() || take->channels != 1 || std::abs (take->sampleRate - rate) > 0.5)
+    {
+        take = std::make_shared<divague::AudioClip>();
+        take->sampleRate = rate;
+        take->pcmFloat.assign (needed, 0.0f);
+    }
+    else if (take->pcmFloat.size() < needed)
+    {
+        auto longer = std::make_shared<divague::AudioClip> (*take);
+        longer->pcmFloat.resize (needed, 0.0f);
+        take = longer;
+    }
+
+    session.setGuitarSource (divague::Session::GuitarSource::live);
+    session.setTake (take);
+    session.takeWasWritten();
+    session.setTakeRecording (true);
+    takeArmed = true;
+    sendChangeMessage();
+}
+
+void Controller::finishTake()
+{
+    if (! takeArmed)
+        return;
+    takeArmed = false;
+
+    auto& session = host.session();
+    session.setTakeRecording (false);
+    if (! session.takeWasWritten())
+        return;
+
+    takeAvailable = true;
+    const auto take = session.take();
+    const std::string songId = currentSong.id;
+    Library* library = &lib;
+
+    background.addJob ([take, songId, library]
+    {
+        // The audio thread may still be finishing the block it was writing.
+        juce::Thread::sleep (100);
+        const divague::AudioClip copy = *take;
+        library->saveTake (songId, copy);
+    });
+}
+
+bool Controller::isPlayingTake() const noexcept
+{
+    return host.session().getGuitarSource() == divague::Session::GuitarSource::take;
+}
+
+void Controller::setPlayingTake (bool shouldPlayTake)
+{
+    if (shouldPlayTake)
+        setTakeRecording (false);
+    host.session().setGuitarSource (shouldPlayTake && takeAvailable ? divague::Session::GuitarSource::take
+                                                                    : divague::Session::GuitarSource::live);
+    sendChangeMessage();
+}
+
+void Controller::deleteTake()
+{
+    setTakeRecording (false);
+    setPlayingTake (false);
+    host.session().setTake (nullptr);
+    lib.deleteTake (currentSong.id);
+    takeAvailable = false;
+    sendChangeMessage();
+}
+
+// --- backing ------------------------------------------------------------------------------------
+
+void Controller::setMode (Mode newMode)
+{
+    if (newMode == currentMode)
+        return;
+    currentMode = newMode;
+    if (props != nullptr)
+        props->setValue ("mode", currentMode == Mode::live ? 1 : 0);
+    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : 1.0f);
+
+    // Live mode never loads the backing; practice needs it.
+    if (currentMode == Mode::practice && host.session().stems().stems() == nullptr)
+        loadBackingAndTake();
+    sendChangeMessage();
+}
+
+divague::StemMix Controller::stemMix (int stemIndex) const
+{
+    if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
+        return {};
+    return currentData.stemMix (currentSong.stems[(size_t) stemIndex].file);
+}
+
+void Controller::setStemMix (int stemIndex, divague::StemMix mix)
+{
+    if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
+        return;
+    currentData.stems[currentSong.stems[(size_t) stemIndex].file] = mix;
+    host.session().stems().setStemGain (stemIndex, mix.mute ? 0.0f : mix.gain);
+    dataDirty = true;
+    saveSongDataSoon();
+}
+
+void Controller::applyStemMix()
+{
+    for (int i = 0; i < (int) currentSong.stems.size(); ++i)
+    {
+        const auto mix = stemMix (i);
+        host.session().stems().setStemGain (i, mix.mute ? 0.0f : mix.gain);
+    }
+}
+
+void Controller::loadBackingAndTake()
+{
+    const int generation = ++loadGeneration;
+    takeAvailable = lib.hasTake (currentSong.id);
+    applyStemMix();
+
+    const bool wantStems = currentMode == Mode::practice && ! currentSong.stems.empty();
+    stemsLoading = wantStems;
+    if (! wantStems && ! takeAvailable)
+        return;
+
+    const divague::Song song = currentSong;
+    Library* library = &lib;
+    juce::WeakReference<Controller> weak (this);
+    const bool wantTake = takeAvailable;
+
+    background.addJob ([weak, library, song, generation, wantStems, wantTake]
+    {
+        auto stems = wantStems ? library->loadStems (song) : nullptr;
+        auto take = wantTake ? library->loadTake (song.id) : nullptr;
+
+        juce::MessageManager::callAsync ([weak, stems, take, generation, wantStems]
+        {
+            auto* self = weak.get();
+            if (self == nullptr || generation != self->loadGeneration)
+                return;     // another song was chosen while this one was loading
+
+            if (wantStems)
+                self->host.session().stems().setStems (stems);
+            if (take != nullptr && ! self->takeArmed)
+                self->host.session().setTake (take);
+            self->stemsLoading = false;
+            self->sendChangeMessage();
+        });
+    });
+}
+
+// --- program change --------------------------------------------------------------------------------
+
+void Controller::handleProgramChange (int channel, int program)
+{
+    lastChannel.store (channel);
+    lastProgram.store (program);
+    host.clickMeter().arm();
+
+    if (! divague::listensToChannel (channelMask.load(), channel))
+        return;
+
+    auto& session = host.session();
+    if (program == 0)
+    {
+        session.transport().stop();
+        return;
+    }
+
+    std::shared_ptr<const LaunchList> list;
+    {
+        const juce::ScopedLock sl (launchLock);
+        list = launchList;
+    }
+    if (list == nullptr)
+        return;
+
+    const int index = divague::songForProgram (list->programs, program);
+    if (index < 0)
+        return;
+
+    // The band's first beat falls a known time after the program change: count in for that long.
+    const double bpm = list->bpms[(size_t) index];
+    session.loadSong (list->songs[(size_t) index]);
+    session.transport().play (-launchDelay.load() / 1000.0 * bpm / 60.0);
+
+    launchedIndex.store (index);
+    triggerAsyncUpdate();
+}
+
+void Controller::handleAsyncUpdate()
+{
+    // A program change launched a song on the MIDI thread; catch the interface up.
+    const int index = launchedIndex.exchange (-1);
+    const auto songs = songList();
+    if (index < 0 || index >= (int) songs.size())
+        return;
+
+    currentIndex = index;
+    loadSong (songs[(size_t) index], true);
+}
+
+void Controller::setProgramChannels (std::uint32_t mask)
+{
+    channelMask.store (mask & 0xffffu);
+    if (props != nullptr)
+        props->setValue ("programChannels", (int) (mask & 0xffffu));
+    sendChangeMessage();
+}
+
+void Controller::setLaunchDelayMs (double ms)
+{
+    launchDelay.store (juce::jlimit (0.0, 10000.0, ms));
+    if (props != nullptr)
+        props->setValue ("launchDelayMs", launchDelay.load());
+    sendChangeMessage();
+}
+
+juce::String Controller::lastProgramChange() const
+{
+    const int program = lastProgram.load();
+    if (program < 0)
+        return "none yet";
+    return "program " + juce::String (program) + " on channel " + juce::String (lastChannel.load());
+}
+
+// --- device settings -----------------------------------------------------------------------------------
+
+void Controller::setInputTrim (float value)
+{
+    trim = juce::jlimit (0.0f, 1.0f, value);
+    host.session().rack().setInputTrim (trim);
+    if (props != nullptr)
+        props->setValue ("inputTrim", trim);
+}
+
+void Controller::setGuitarChannel (int index)
+{
+    host.setInputChannel (juce::jmax (0, index));
+    if (props != nullptr)
+        props->setValue ("guitarChannel", juce::jmax (0, index));
+    sendChangeMessage();
+}
+
+void Controller::setClickChannel (int index)
+{
+    host.setClickChannel (index);
+    if (props != nullptr)
+        props->setValue ("clickChannel", index);
+    sendChangeMessage();
+}
+
+void Controller::setBufferSize (int samples)
+{
+    host.setBufferSize (samples);
+    if (props != nullptr)
+        props->setValue ("bufferSize", samples);
+    sendChangeMessage();
+}
+
+void Controller::setInputDevice (const juce::String& id)
+{
+    host.selectInputDevice (id);
+    if (props != nullptr)
+        props->setValue ("inputDevice", id);
+    sendChangeMessage();
+}
+
+void Controller::audioStarted()
+{
+    if (props != nullptr)
+    {
+        host.setInputChannel (props->getIntValue ("guitarChannel", 0));
+        host.setClickChannel (props->getIntValue ("clickChannel", -1));
+        const int buffer = props->getIntValue ("bufferSize", AudioHost::preferredBufferSize);
+        if (buffer != host.getBufferSize())
+            host.setBufferSize (buffer);
+    }
+    host.session().rack().setInputTrim (trim);
+    sendChangeMessage();
+}
+
+// --- housekeeping ----------------------------------------------------------------------------------------
+
+void Controller::timerCallback()
+{
+    const bool playing = isPlaying();
+    const double beat = position();
+
+    // Recording passes follow playback: one pass per continuous stretch.
+    if (recorder.isRecording() && ! recorder.tick (beat, playing))
+    {
+        finishRecordingPass();
+        if (! playing)
+        {
+            recordArmed = false;
+            sendChangeMessage();
+        }
+    }
+    if (recordArmed && playing && ! recorder.isRecording())
+    {
+        recorder.start (beat, juce::jmax (0, liveSlot()));
+        host.session().setSwitchPlayback (false);
+        sendChangeMessage();
+    }
+
+    // A take is finished and saved when the song stops.
+    if (takeArmed && wasPlaying && ! playing)
+    {
+        finishTake();
+        sendChangeMessage();
+    }
+
+    // When a song plays through to its end, line up the next one.
+    const int finished = host.session().transport().finishedCount();
+    if (finished != lastFinishedCount)
+    {
+        lastFinishedCount = finished;
+        if (currentIndex >= 0 && currentIndex + 1 < (int) songList().size())
+            selectSong (currentIndex + 1);
+    }
+
+    if (playing != wasPlaying)
+    {
+        wasPlaying = playing;
+        sendChangeMessage();
+    }
+
+    if (saveCountdown > 0 && --saveCountdown == 0)
+        flushSongData();
+}

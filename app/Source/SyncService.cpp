@@ -1,0 +1,369 @@
+#include "SyncService.h"
+
+namespace
+{
+    constexpr std::size_t largestBody = 512u * 1024u * 1024u;
+    constexpr int ioTimeoutMs = 15000;
+
+    /// Reads from a socket until either a whole HTTP message has arrived or the
+    /// peer closes. parseHead reports the size of the head once it is complete.
+    template <typename ParseHead>
+    bool readMessage (juce::StreamingSocket& socket, std::string& head, std::string& body, ParseHead&& parseHead,
+                      std::size_t& expectedBody, const std::function<bool()>& shouldStop)
+    {
+        std::string data;
+        int headSize = 0;
+        juce::HeapBlock<char> buffer (1 << 16);
+
+        for (;;)
+        {
+            if (shouldStop && shouldStop())
+                return false;
+
+            if (headSize == 0)
+            {
+                headSize = parseHead (data, expectedBody);
+                if (headSize < 0 || expectedBody > largestBody)
+                    return false;
+            }
+            if (headSize > 0 && data.size() >= (std::size_t) headSize + expectedBody)
+                break;
+
+            const int ready = socket.waitUntilReady (true, ioTimeoutMs);
+            if (ready <= 0)
+                return false;
+            const int n = socket.read (buffer, 1 << 16, false);
+            if (n <= 0)
+                return false;
+            data.append (buffer, (std::size_t) n);
+        }
+
+        head = data.substr (0, (std::size_t) headSize);
+        body = data.substr ((std::size_t) headSize, expectedBody);
+        return true;
+    }
+
+    bool writeAll (juce::StreamingSocket& socket, const std::string& data)
+    {
+        std::size_t sent = 0;
+        while (sent < data.size())
+        {
+            if (socket.waitUntilReady (false, ioTimeoutMs) <= 0)
+                return false;
+            const int n = socket.write (data.data() + sent, (int) juce::jmin<std::size_t> (data.size() - sent, 1 << 18));
+            if (n <= 0)
+                return false;
+            sent += (std::size_t) n;
+        }
+        return true;
+    }
+
+    juce::String describe (const divague::SyncResult& result)
+    {
+        if (! result.reachedHost)
+            return "Could not reach the other device.";
+
+        juce::StringArray parts;
+        if (result.downloaded > 0)      parts.add (juce::String (result.downloaded) + " received");
+        if (result.uploaded > 0)        parts.add (juce::String (result.uploaded) + " sent");
+        if (result.deletedHere + result.deletedOnHost > 0)
+            parts.add (juce::String (result.deletedHere + result.deletedOnHost) + " removed");
+        if (result.conflicts > 0)       parts.add (juce::String (result.conflicts) + " edited on both (newer kept)");
+
+        juce::String text = parts.isEmpty() ? "Already up to date" : parts.joinIntoString (", ");
+        if (result.hostName.empty() == false)
+            text += " with " + juce::String::fromUTF8 (result.hostName.c_str());
+        if (result.failed > 0)
+            text += ". " + juce::String (result.failed) + " could not be synced: "
+                    + juce::String::fromUTF8 (result.errors.empty() ? "" : result.errors.front().c_str());
+        return text;
+    }
+}
+
+// --- hosting -------------------------------------------------------------------------
+
+class SyncService::Listener final : private juce::Thread
+{
+public:
+    Listener (SyncService& ownerToUse, int portToUse) : Thread ("Divague sync host"), owner (ownerToUse), port (portToUse)
+    {
+        started = socket.createListener (port);
+        if (started)
+            startThread();
+    }
+
+    ~Listener() override
+    {
+        signalThreadShouldExit();
+        socket.close();
+        stopThread (3000);
+    }
+
+    bool isRunning() const noexcept { return started; }
+
+    juce::String activity() const
+    {
+        const juce::ScopedLock sl (activityLock);
+        return lastActivity;
+    }
+
+private:
+    void run() override
+    {
+        DiskSyncStorage storage (owner.root, owner.deviceName);
+
+        while (! threadShouldExit())
+        {
+            std::unique_ptr<juce::StreamingSocket> connection (socket.waitForNextConnection());
+            if (connection == nullptr)
+                break;
+            serve (*connection, storage);
+        }
+    }
+
+    void serve (juce::StreamingSocket& connection, DiskSyncStorage& storage)
+    {
+        divague::HttpRequest request;
+        std::string head, body;
+        std::size_t expected = 0;
+
+        const auto parse = [&request] (const std::string& data, std::size_t& bodySize)
+        {
+            const int size = divague::parseHttpRequestHead (data, request);
+            if (size > 0)
+                bodySize = divague::contentLength (request.headers);
+            return size;
+        };
+
+        if (! readMessage (connection, head, body, parse, expected, [this] { return threadShouldExit(); }))
+            return;
+        request.body = std::move (body);
+
+        const auto response = divague::handleSyncRequest (request, storage, owner.hostKey.toStdString());
+        writeAll (connection, divague::toWire (response));
+
+        const bool changed = (request.method == "PUT" || request.method == "DELETE") && response.status < 300;
+        {
+            const juce::ScopedLock sl (activityLock);
+            if (response.status == 401)
+                lastActivity = "A device tried a wrong pairing code";
+            else if (changed)
+                lastActivity = "Receiving changes, " + juce::Time::getCurrentTime().toString (false, true, false);
+            else
+                lastActivity = "Last contact " + juce::Time::getCurrentTime().toString (false, true, false);
+        }
+
+        if (changed)
+        {
+            juce::WeakReference<SyncService> weak (&owner);
+            juce::MessageManager::callAsync ([weak]
+            {
+                if (auto* service = weak.get())
+                    if (service->libraryChanged)
+                        service->libraryChanged();
+            });
+        }
+    }
+
+    SyncService& owner;
+    const int port;
+    juce::StreamingSocket socket;
+    bool started = false;
+    juce::CriticalSection activityLock;
+    juce::String lastActivity;
+};
+
+// --- syncing -----------------------------------------------------------------------------
+
+class SyncService::Client final : private juce::Thread
+{
+public:
+    Client (SyncService& ownerToUse, juce::String hostToUse, int portToUse, juce::String codeToUse,
+            std::function<void (const juce::String&)> progressToUse, std::function<void (Outcome)> doneToUse)
+        : Thread ("Divague sync"), owner (ownerToUse), hostName (std::move (hostToUse)), port (portToUse),
+          code (std::move (codeToUse)), progress (std::move (progressToUse)), done (std::move (doneToUse))
+    {
+        startThread();
+    }
+
+    ~Client() override
+    {
+        stopThread (20000);
+    }
+
+private:
+    bool send (const divague::HttpRequest& request, divague::HttpResponse& response)
+    {
+        juce::StreamingSocket socket;
+        if (! socket.connect (hostName, port, 5000))
+            return false;
+        if (! writeAll (socket, divague::toWire (request, hostName.toStdString() + ":" + std::to_string (port))))
+            return false;
+
+        std::string head, body;
+        std::size_t expected = 0;
+        const auto parse = [&response] (const std::string& data, std::size_t& bodySize)
+        {
+            const int size = divague::parseHttpResponseHead (data, response);
+            if (size > 0)
+                bodySize = divague::contentLength (response.headers);
+            return size;
+        };
+
+        if (! readMessage (socket, head, body, parse, expected, [this] { return threadShouldExit(); }))
+            return false;
+        response.body = std::move (body);
+        return true;
+    }
+
+    void run() override
+    {
+        DiskSyncStorage here (owner.root, owner.deviceName);
+        divague::RemoteLibrary host ([this] (const divague::HttpRequest& request, divague::HttpResponse& response)
+                                     { return send (request, response); },
+                                     code.toStdString());
+
+        // What the two libraries shared after the last sync with this host.
+        const auto baseFile = owner.root.getChildFile (".divague")
+                                  .getChildFile ("sync-" + juce::String (divague::slugify (hostName.toStdString())) + ".json");
+        divague::SyncBase base;
+        divague::parseSyncBase (baseFile.loadFileAsString().toStdString(), base);
+
+        juce::WeakReference<SyncService> weak (&owner);
+        const auto report = progress;
+        const auto result = divague::runSync (here, host, base, [&] (const divague::SyncStep& step, int index, int total)
+        {
+            const char* verb = step.action == divague::SyncAction::upload ? "Sending"
+                             : step.action == divague::SyncAction::download ? "Receiving" : "Removing";
+            const juce::String line = juce::String (verb) + " " + juce::String (index + 1) + " of " + juce::String (total) + ": "
+                                      + juce::String::fromUTF8 (step.path.c_str()).fromLastOccurrenceOf ("/", false, false);
+            juce::MessageManager::callAsync ([weak, report, line]
+            {
+                if (weak.get() != nullptr && report)
+                    report (line);
+            });
+            return ! threadShouldExit();
+        });
+
+        if (result.reachedHost)
+        {
+            baseFile.getParentDirectory().createDirectory();
+            baseFile.replaceWithText (juce::String (divague::toJson (base)));
+        }
+
+        Outcome outcome;
+        outcome.succeeded = result.succeeded();
+        outcome.message = describe (result);
+        if (! result.reachedHost && host.lastStatus() == 401)
+            outcome.message = "The pairing code is not the one shown on the other device.";
+
+        const bool changedHere = result.downloaded + result.deletedHere > 0;
+        const auto finished = done;
+        juce::MessageManager::callAsync ([weak, finished, outcome, changedHere]
+        {
+            auto* service = weak.get();
+            if (service == nullptr)
+                return;
+            service->syncing.store (false);
+            if (changedHere && service->libraryChanged)
+                service->libraryChanged();
+            if (finished)
+                finished (outcome);
+        });
+    }
+
+    SyncService& owner;
+    const juce::String hostName;
+    const int port;
+    const juce::String code;
+    std::function<void (const juce::String&)> progress;
+    std::function<void (Outcome)> done;
+};
+
+// --- service ---------------------------------------------------------------------------------
+
+SyncService::SyncService (const juce::File& libraryRoot, juce::PropertiesFile* settings, std::function<void()> onLibraryChanged)
+    : root (libraryRoot), props (settings), libraryChanged (std::move (onLibraryChanged))
+{
+    deviceName = juce::SystemStats::getComputerName();
+    if (deviceName.isEmpty())
+        deviceName = juce::SystemStats::getDeviceDescription();
+
+    if (props != nullptr)
+        hostKey = props->getValue ("pairingCode");
+    if (hostKey.length() != 6)
+    {
+        juce::Random random;
+        hostKey = juce::String (100000 + random.nextInt (900000));
+        if (props != nullptr)
+            props->setValue ("pairingCode", hostKey);
+    }
+
+    if (props != nullptr && props->getBoolValue ("hosting", false))
+        setHosting (true);
+}
+
+SyncService::~SyncService()
+{
+    client.reset();
+    listener.reset();
+    masterReference.clear();
+}
+
+void SyncService::setHosting (bool shouldHost, int port)
+{
+    if (shouldHost == isHosting())
+        return;
+
+    listener.reset();
+    if (shouldHost)
+    {
+        auto started = std::make_unique<Listener> (*this, port);
+        if (started->isRunning())
+            listener = std::move (started);
+    }
+    if (props != nullptr)
+        props->setValue ("hosting", isHosting());
+}
+
+juce::StringArray SyncService::addresses() const
+{
+    juce::StringArray result;
+    const auto name = juce::SystemStats::getComputerName().replaceCharacter (' ', '-').retainCharacters (
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-");
+    if (name.isNotEmpty())
+        result.add (name + ".local");
+    for (const auto& address : juce::IPAddress::getAllAddresses (false))
+        if (address != juce::IPAddress::local (false))
+            result.add (address.toString());
+    return result;
+}
+
+juce::String SyncService::hostActivity() const
+{
+    return listener != nullptr ? listener->activity() : juce::String();
+}
+
+void SyncService::syncWith (const juce::String& hostAddress, const juce::String& code,
+                            std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done)
+{
+    if (syncing.exchange (true))
+        return;
+
+    const auto address = hostAddress.trim();
+    const auto hostName = address.upToLastOccurrenceOf (":", false, false).isNotEmpty() && address.containsChar (':')
+                              ? address.upToLastOccurrenceOf (":", false, false) : address;
+    const int port = address.containsChar (':') ? address.fromLastOccurrenceOf (":", false, false).getIntValue() : defaultPort;
+
+    if (props != nullptr)
+    {
+        props->setValue ("syncHost", address);
+        props->setValue ("syncCode", code.trim());
+    }
+
+    client.reset();
+    client = std::make_unique<Client> (*this, hostName, port > 0 ? port : defaultPort, code.trim(), std::move (progress), std::move (done));
+}
+
+juce::String SyncService::savedHost() const { return props != nullptr ? props->getValue ("syncHost") : juce::String(); }
+juce::String SyncService::savedCode() const { return props != nullptr ? props->getValue ("syncCode") : juce::String(); }

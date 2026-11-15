@@ -1,0 +1,766 @@
+#include "AppTestHelpers.h"
+
+#include <thread>
+
+using namespace apptest;
+using divague::Param;
+
+// --- Library --------------------------------------------------------------------------
+
+TEST_CASE ("Library: a folder is scanned into songs, setlists and tones")
+{
+    TempFolder temp;
+    addSong (temp.folder, "zebra", "Zebra", 32.0, false);
+    addSong (temp.folder, "apple", "apple", 32.0, false);
+    temp.folder.getChildFile ("songs/broken/song.json").create();
+    temp.folder.getChildFile ("songs/broken/song.json").replaceWithText ("{ not json");
+    temp.folder.getChildFile ("songs/mismatch").createDirectory();
+    temp.folder.getChildFile ("songs/mismatch/song.json").replaceWithText (R"({ "id": "something-else", "bpm": 120 })");
+    temp.folder.getChildFile ("setlists/gig.json").create();
+    temp.folder.getChildFile ("setlists/gig.json").replaceWithText (R"({ "id": "gig", "name": "Gig", "songs": ["zebra", "apple"] })");
+
+    Library library (temp.folder);
+    library.scan();
+
+    REQUIRE (library.songs().size() == 2);
+    CHECK (library.songs()[0].id == "apple");       // sorted by title, whatever the case
+    CHECK (library.findSong ("zebra") != nullptr);
+    CHECK (library.findSong ("broken") == nullptr);
+    CHECK (library.findSong ("something-else") == nullptr);
+
+    REQUIRE (library.setlists().size() == 1);
+    CHECK (library.findSetlist ("gig")->songs.size() == 2);
+
+    CHECK (library.tones().empty());
+    library.addFactoryTonesIfEmpty();
+    CHECK (library.tones().size() == divague::ampCatalogue().size());
+    CHECK (temp.folder.getChildFile ("tones/modern-raw.json").existsAsFile());
+
+    // A second library on the same folder sees what the first wrote.
+    Library again (temp.folder);
+    again.scan();
+    CHECK (again.tones().size() == library.tones().size());
+    again.addFactoryTonesIfEmpty();
+    CHECK (again.tones().size() == library.tones().size());
+}
+
+TEST_CASE ("Library: setlists can be created, copied, edited and deleted")
+{
+    TempFolder temp;
+    addSong (temp.folder, "a", "A", 32.0, false);
+    Library library (temp.folder);
+    library.scan();
+
+    const auto id = library.createSetlist ("Niceto Club");
+    CHECK (id == "niceto-club");
+    CHECK (library.createSetlist ("Niceto Club") == "niceto-club-2");
+    CHECK (library.createSetlist ("") == "new-setlist");
+
+    auto setlist = *library.findSetlist (id);
+    setlist.songs = { "a", "a" };
+    CHECK (library.saveSetlist (setlist));
+
+    const auto copy = library.duplicateSetlist (id);
+    REQUIRE (library.findSetlist (copy) != nullptr);
+    CHECK (library.findSetlist (copy)->name == "Niceto Club copy");
+    CHECK (library.findSetlist (copy)->songs.size() == 2);
+    CHECK (library.duplicateSetlist ("nope").empty());
+
+    CHECK (library.deleteSetlist (id));
+    CHECK (! library.deleteSetlist (id));
+    CHECK (! temp.folder.getChildFile ("setlists/niceto-club.json").existsAsFile());
+
+    Library again (temp.folder);
+    again.scan();
+    CHECK (again.setlists().size() == 3);
+    CHECK (again.findSetlist (copy)->songs.size() == 2);
+}
+
+TEST_CASE ("Library: tones can be created, copied, edited and deleted")
+{
+    TempFolder temp;
+    Library library (temp.folder);
+    library.scan();
+
+    const auto id = library.createTone ("Lead", "boogie-mark");
+    REQUIRE (library.findTone (id) != nullptr);
+    CHECK (library.findTone (id)->amp == "boogie-mark");
+
+    auto tone = *library.findTone (id);
+    tone.values[(size_t) Param::gain] = 0.9f;
+    CHECK (library.saveTone (tone, false));          // in memory only
+    Library before (temp.folder);
+    before.scan();
+    CHECK (before.findTone (id)->values[(size_t) Param::gain] != 0.9f);
+
+    CHECK (library.saveTone (tone));                 // and now on disk
+    Library after (temp.folder);
+    after.scan();
+    CHECK_NEAR (after.findTone (id)->values[(size_t) Param::gain], 0.9, 1e-6);
+
+    const auto copy = library.duplicateTone (id);
+    CHECK (library.findTone (copy)->name == "Lead copy");
+    CHECK (library.deleteTone (id));
+    CHECK (library.findTone (id) == nullptr);
+    CHECK (library.tones().size() == 1);
+}
+
+TEST_CASE ("Library: a song's user data is saved beside it, and deleting a song cleans up")
+{
+    TempFolder temp;
+    addSong (temp.folder, "a", "A");
+    addSong (temp.folder, "b", "B", 32.0, false);
+    Library library (temp.folder);
+    library.scan();
+
+    divague::SongUserData data;
+    data.programChange = 7;
+    data.switches = { { 8.0, 1 } };
+    CHECK (library.saveUserData ("a", data));
+    CHECK (! library.saveUserData ("no-such-song", data));
+    CHECK (library.loadUserData ("a").programChange == 7);
+    CHECK (library.loadUserData ("b").programChange == 0);
+
+    // Saving the same thing again must not touch the file: sync would take it for an edit.
+    const auto file = temp.folder.getChildFile ("songs/a/user.json");
+    const auto stamp = file.getLastModificationTime();
+    juce::Thread::sleep (1100);
+    CHECK (library.saveUserData ("a", data));
+    CHECK (file.getLastModificationTime() == stamp);
+
+    const auto setlist = library.createSetlist ("Set");
+    auto edited = *library.findSetlist (setlist);
+    edited.songs = { "a", "b", "a" };
+    library.saveSetlist (edited);
+
+    CHECK (library.deleteSong ("a"));
+    CHECK (! library.deleteSong ("a"));
+    CHECK (! library.deleteSong (""));
+    CHECK (library.findSong ("a") == nullptr);
+    CHECK (! temp.folder.getChildFile ("songs/a").exists());
+    REQUIRE (library.findSetlist (setlist) != nullptr);
+    CHECK (library.findSetlist (setlist)->songs == std::vector<std::string> ({ "b" }));
+}
+
+TEST_CASE ("Library: stems are decoded and a guitar take survives being saved and loaded")
+{
+    TempFolder temp;
+    addSong (temp.folder, "a", "A");
+    temp.folder.getChildFile ("songs/a/bass.wav").replaceWithText ("this is not audio");
+    Library library (temp.folder);
+    library.scan();
+
+    const auto stems = library.loadStems (*library.findSong ("a"));
+    REQUIRE (stems != nullptr);
+    REQUIRE (stems->clips.size() == 2);
+    REQUIRE (stems->clips[0] != nullptr);
+    CHECK (stems->clips[1] == nullptr);              // the broken one is skipped, not fatal
+    CHECK (stems->clips[0]->numFrames() == 44100);
+    CHECK_NEAR (stems->clips[0]->sampleRate, 22050.0, 1e-9);
+    CHECK (! stems->clips[0]->isFloat());
+    CHECK_NEAR (stems->bpm, 120.0, 1e-9);
+
+    CHECK (! library.hasTake ("a"));
+    CHECK (library.loadTake ("a") == nullptr);
+
+    divague::AudioClip take;
+    take.sampleRate = 48000.0;
+    take.pcmFloat.resize (4800);
+    for (size_t i = 0; i < take.pcmFloat.size(); ++i)
+        take.pcmFloat[i] = 0.001f * (float) std::sin (0.05 * (double) i);     // quiet, as a clean guitar is
+    CHECK (library.saveTake ("a", take));
+    CHECK (library.hasTake ("a"));
+    CHECK (temp.folder.getChildFile ("songs/a/takes/guitar.flac").existsAsFile());
+
+    const auto loaded = library.loadTake ("a");
+    REQUIRE (loaded != nullptr);
+    CHECK (loaded->isFloat());
+    CHECK (loaded->channels == 1);
+    CHECK_NEAR (loaded->sampleRate, 48000.0, 1e-9);
+    REQUIRE (loaded->pcmFloat.size() == take.pcmFloat.size());
+    double worst = 0.0;
+    for (size_t i = 0; i < take.pcmFloat.size(); ++i)
+        worst = std::max (worst, (double) std::fabs (loaded->pcmFloat[i] - take.pcmFloat[i]));
+    CHECK (worst < 1.0e-6);                           // 24 bits keeps a quiet take intact
+
+    CHECK (library.deleteTake ("a"));
+    CHECK (! library.hasTake ("a"));
+    CHECK (! library.saveTake ("", take));
+}
+
+// --- Sync storage and service ------------------------------------------------------------
+
+TEST_CASE ("DiskSyncStorage: lists, reads, writes and removes library files only")
+{
+    TempFolder temp;
+    addSong (temp.folder, "a", "A", 32.0, false);
+    temp.folder.getChildFile (".divague/secret.json").create();
+    temp.folder.getChildFile ("bitwig/export.json").create();
+    temp.folder.getChildFile ("songs/a/.DS_Store").create();
+
+    DiskSyncStorage storage (temp.folder, "Test device");
+    divague::SyncIndex index;
+    REQUIRE (storage.index (index));
+    CHECK (index.device == "Test device");
+    REQUIRE (index.files.size() == 1);
+    CHECK (index.files[0].path == "songs/a/song.json");
+    CHECK (index.files[0].hash == divague::hashOf (temp.folder.getChildFile ("songs/a/song.json").loadFileAsString().toStdString()));
+
+    // The cached hash is reused, and noticed to be stale when the file changes.
+    divague::SyncIndex cached;
+    REQUIRE (storage.index (cached));
+    CHECK (cached.files[0].hash == index.files[0].hash);
+    juce::Thread::sleep (1100);
+    temp.folder.getChildFile ("songs/a/song.json").appendText (" ");
+    REQUIRE (storage.index (cached));
+    CHECK (cached.files[0].hash != index.files[0].hash);
+
+    std::string data;
+    std::int64_t modified = 0;
+    CHECK (storage.read ("songs/a/song.json", data, modified));
+    CHECK (modified > 0);
+    CHECK (! storage.read ("../outside.txt", data, modified));
+    CHECK (! storage.read (".divague/secret.json", data, modified));
+    CHECK (! storage.read ("songs/a/missing.json", data, modified));
+
+    CHECK (storage.write ("tones/new.json", "{tone}", 1700000000000));
+    CHECK (temp.folder.getChildFile ("tones/new.json").loadFileAsString() == "{tone}");
+    CHECK (temp.folder.getChildFile ("tones/new.json").getLastModificationTime().toMilliseconds() == 1700000000000);
+    CHECK (! storage.write ("../escape.json", "x", 0));
+    CHECK (! temp.folder.getParentDirectory().getChildFile ("escape.json").exists());
+
+    // Removing keeps the file in the trash and tidies the emptied song folder away.
+    CHECK (storage.remove ("songs/a/song.json"));
+    CHECK (! temp.folder.getChildFile ("songs/a").exists());
+    CHECK (temp.folder.getChildFile ("songs").isDirectory());
+    CHECK (temp.folder.getChildFile (".divague/trash").findChildFiles (juce::File::findFiles, true).size() == 1);
+    CHECK (! storage.remove ("songs/a/song.json"));
+    CHECK (! storage.remove (".divague/secret.json"));
+    CHECK (temp.folder.getChildFile (".divague/secret.json").existsAsFile());
+
+    storage.keepConflict ("tones/new.json", "{older}");
+    CHECK (temp.folder.getChildFile (".divague/conflicts").findChildFiles (juce::File::findFiles, true).size() == 1);
+}
+
+namespace
+{
+    constexpr int testPort = 17355;
+
+    /// Runs a sync from one service to a host and waits for it to finish.
+    SyncService::Outcome syncAndWait (SyncService& from, const juce::String& host, const juce::String& code)
+    {
+        SyncService::Outcome outcome;
+        bool finished = false;
+        from.syncWith (host, code, {}, [&] (SyncService::Outcome result)
+        {
+            outcome = result;
+            finished = true;
+        });
+        if (! pumpUntil ([&] { return finished; }, 30000))
+            outcome.message = "timed out";
+        return outcome;
+    }
+
+    juce::StringArray filesOf (const juce::File& root)
+    {
+        juce::StringArray paths;
+        for (const char* top : { "songs", "setlists", "tones" })
+            for (const auto& file : root.getChildFile (top).findChildFiles (juce::File::findFiles, true))
+                if (! file.getFileName().startsWithChar ('.'))
+                    paths.add (file.getRelativePathFrom (root) + " " + juce::String (divague::hashOf (
+                        [&file] { juce::MemoryBlock block; file.loadFileAsData (block); return std::string ((const char*) block.getData(), block.getSize()); }())));
+        paths.sort (false);
+        return paths;
+    }
+}
+
+TEST_CASE ("SyncService: a phone and a computer end up with the same library over the network")
+{
+    TempFolder mac, phone;
+    addSong (mac.folder, "come-out-and-play", "Come Out And Play");
+    addSong (mac.folder, "self-esteem", "Self Esteem");
+    mac.folder.getChildFile ("setlists/niceto.json").create();
+    mac.folder.getChildFile ("setlists/niceto.json").replaceWithText (R"({ "id": "niceto", "name": "Niceto", "songs": ["come-out-and-play"] })");
+    phone.folder.getChildFile ("tones/lead.json").create();
+    phone.folder.getChildFile ("tones/lead.json").replaceWithText (R"({ "id": "lead", "name": "Lead", "amp": "boogie-mark" })");
+
+    int macChanged = 0, phoneChanged = 0;
+    SyncService host (mac.folder, nullptr, [&] { ++macChanged; });
+    SyncService client (phone.folder, nullptr, [&] { ++phoneChanged; });
+    host.setHosting (true, testPort);
+    REQUIRE (host.isHosting());
+    CHECK (host.pairingCode().length() == 6);
+    CHECK (! host.addresses().isEmpty());
+
+    const juce::String address = "127.0.0.1:" + juce::String (testPort);
+    auto outcome = syncAndWait (client, address, host.pairingCode());
+    std::printf ("    %s\n", outcome.message.toRawUTF8());
+    CHECK (outcome.succeeded);
+    CHECK (! client.isSyncing());
+    CHECK (filesOf (mac.folder) == filesOf (phone.folder));
+    CHECK (filesOf (phone.folder).size() == 8);     // two songs of three files, a setlist, a tone
+    CHECK (phone.folder.getChildFile ("songs/self-esteem/drums.wav").getSize()
+           == mac.folder.getChildFile ("songs/self-esteem/drums.wav").getSize());
+
+    // Each side is told that its library changed, so its screens can refresh.
+    pump (100);
+    CHECK (phoneChanged == 1);
+    CHECK (macChanged >= 1);
+
+    // Now edit on both sides, delete on one, and sync again.
+    juce::Thread::sleep (1100);
+    phone.folder.getChildFile ("setlists/niceto.json").replaceWithText (R"({ "id": "niceto", "name": "Niceto", "songs": ["self-esteem", "come-out-and-play"] })");
+    mac.folder.getChildFile ("tones/lead.json").replaceWithText (R"({ "id": "lead", "name": "Lead, louder", "amp": "boogie-mark" })");
+    phone.folder.getChildFile ("songs/self-esteem/bass.wav").deleteFile();
+    mac.folder.getChildFile ("songs/come-out-and-play/user.json").create();
+    mac.folder.getChildFile ("songs/come-out-and-play/user.json").replaceWithText (R"({ "format": 1, "programChange": 3 })");
+
+    outcome = syncAndWait (client, address, host.pairingCode());
+    std::printf ("    %s\n", outcome.message.toRawUTF8());
+    CHECK (outcome.succeeded);
+    CHECK (filesOf (mac.folder) == filesOf (phone.folder));
+    CHECK (mac.folder.getChildFile ("setlists/niceto.json").loadFileAsString().contains ("self-esteem\", \"come-out"));
+    CHECK (phone.folder.getChildFile ("tones/lead.json").loadFileAsString().contains ("louder"));
+    CHECK (! mac.folder.getChildFile ("songs/self-esteem/bass.wav").exists());
+    CHECK (phone.folder.getChildFile ("songs/come-out-and-play/user.json").existsAsFile());
+
+    // And a third sync finds nothing to do.
+    outcome = syncAndWait (client, address, host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (outcome.message.startsWith ("Already up to date"));
+}
+
+TEST_CASE ("SyncService: a wrong code or an absent host is reported and nothing changes")
+{
+    TempFolder mac, phone;
+    addSong (mac.folder, "a", "A", 32.0, false);
+    phone.folder.getChildFile ("tones/mine.json").create();
+    phone.folder.getChildFile ("tones/mine.json").replaceWithText (R"({ "id": "mine", "name": "Mine" })");
+
+    SyncService host (mac.folder, nullptr, {});
+    SyncService client (phone.folder, nullptr, {});
+    host.setHosting (true, testPort + 1);
+    REQUIRE (host.isHosting());
+
+    const juce::String wrong = host.pairingCode() == "000000" ? "111111" : "000000";
+    auto outcome = syncAndWait (client, "127.0.0.1:" + juce::String (testPort + 1), wrong);
+    CHECK (! outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("pairing code"));
+    CHECK (filesOf (phone.folder).size() == 1);
+    CHECK (filesOf (mac.folder).size() == 1);
+
+    host.setHosting (false);
+    CHECK (! host.isHosting());
+    outcome = syncAndWait (client, "127.0.0.1:" + juce::String (testPort + 1), host.pairingCode());
+    CHECK (! outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("could not reach"));
+    CHECK (filesOf (phone.folder).size() == 1);
+}
+
+// --- Controller ------------------------------------------------------------------------------
+
+TEST_CASE ("Controller: starts on the first song with the player's usual tones")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    CHECK (controller.songList().size() == 3);
+    CHECK (controller.songIndex() == 0);
+    CHECK (controller.hasSong());
+    CHECK (controller.song().id == "song-1");
+    CHECK (controller.currentSetlistName() == "All songs");
+
+    // A song nobody has set up yet gets the first tones of the library.
+    REQUIRE (controller.slotTone (0) != nullptr);
+    CHECK (controller.slotTone (3) != nullptr);
+    CHECK (controller.liveSlot() == 0);
+    CHECK (controller.session().rack().isSlotUsed (0));
+    CHECK (! controller.isPlaying());
+
+    controller.selectSong (2);
+    CHECK (controller.song().id == "song-3");
+    controller.selectSongById ("song-2");
+    CHECK (controller.songIndex() == 1);
+
+    // Out of range means no song: the app is then just an amp.
+    controller.selectSong (99);
+    CHECK (! controller.hasSong());
+    CHECK (controller.songIndex() == -1);
+    CHECK (controller.slotTone (0) != nullptr);
+    controller.togglePlay();
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.isPlaying());
+}
+
+TEST_CASE ("Controller: tapping a pad plays from it, and again jumps at the bar line")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    controller.padTapped (8.0);
+    runAudio (*rig.host, 0.25);
+    CHECK (controller.isPlaying());
+    CHECK_NEAR (controller.position(), 8.5, 0.1);
+
+    controller.padTapped (16.0);
+    runAudio (*rig.host, 0.25);
+    CHECK (controller.position() < 12.0);            // still in the bar it was in
+    CHECK (controller.session().transport().hasPendingSeek());
+    runAudio (*rig.host, 1.75);                      // past the bar line at beat 12
+    CHECK (controller.position() > 16.0);
+    CHECK (controller.position() < 18.0);
+
+    controller.togglePlay();
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.isPlaying());
+    controller.togglePlay();
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.isPlaying());
+
+    controller.setLoop ({ 0.0, 4.0 });
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.isLoopEnabled());
+    controller.setLoop ({});
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.isLoopEnabled());
+}
+
+TEST_CASE ("Controller: when a song plays through, the next one is lined up")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.play (31.0);                          // the song is 32 beats long
+    runAudio (*rig.host, 0.8);
+    CHECK (! controller.isPlaying());
+    CHECK (controller.songIndex() == 1);
+    CHECK (controller.song().id == "song-2");
+    CHECK_NEAR (controller.position(), 0.0, 1e-9);
+}
+
+TEST_CASE ("Controller: a setlist sets the order and can be edited while it is current")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    auto& library = *rig.library;
+
+    const auto id = library.createSetlist ("Gig");
+    auto setlist = *library.findSetlist (id);
+    setlist.songs = { "song-3", "song-1" };
+    library.saveSetlist (setlist);
+
+    controller.selectSetlist (id);
+    CHECK (controller.currentSetlistName() == "Gig");
+    REQUIRE (controller.songList().size() == 2);
+    CHECK (controller.song().id == "song-3");
+    CHECK (controller.programFor (0) == 1);
+    CHECK (controller.programFor (1) == 2);
+
+    // Move the current song down; it stays current at its new place.
+    controller.selectSong (0);
+    std::swap (setlist.songs[0], setlist.songs[1]);
+    library.saveSetlist (setlist);
+    controller.libraryEdited();
+    CHECK (controller.song().id == "song-3");
+    CHECK (controller.songIndex() == 1);
+
+    // Take it out of the setlist altogether: the first remaining song takes over.
+    setlist.songs = { "song-1" };
+    library.saveSetlist (setlist);
+    controller.libraryEdited();
+    CHECK (controller.song().id == "song-1");
+    CHECK (controller.songIndex() == 0);
+
+    // Deleting the setlist falls back to every song.
+    library.deleteSetlist (id);
+    controller.selectSetlist ({});
+    CHECK (controller.songList().size() == 3);
+}
+
+TEST_CASE ("Controller: a song's own program change is shown, and positions it displaces are not")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    controller.selectSong (2);
+    controller.editSongData ([] (divague::SongUserData& data) { data.programChange = 1; });
+    rig.stop();
+    rig.start();
+
+    auto& again = *rig.controller;
+    CHECK (again.programFor (2) == 1);               // its own
+    CHECK (again.programFor (0) == 0);               // position 1 now belongs to song 3
+    CHECK (again.programFor (1) == 2);
+    CHECK (again.programFor (9) == 0);
+}
+
+TEST_CASE ("Controller: tone changes played during a recording pass are saved with the song")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setRecordGrid (1.0);
+
+    controller.setRecording (true);
+    CHECK (controller.isRecording());
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.songData().switches.empty());  // armed, waiting for playback
+
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 1.1);                       // a little past beat 2
+    controller.selectSlot (2);
+    runAudio (*rig.host, 1.0);                       // a little past beat 4
+    controller.selectSlot (1);
+    runAudio (*rig.host, 0.6);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    CHECK (! controller.isRecording());
+    const auto& switches = controller.songData().switches;
+    REQUIRE (switches.size() == 3);
+    CHECK_NEAR (switches[0].beat, 2.0, 1e-9);
+    CHECK (switches[0].slot == 2);
+    CHECK_NEAR (switches[1].beat, 4.0, 1e-9);
+    CHECK (switches[1].slot == 1);
+    CHECK (switches[2].slot == 0);                   // after the pass the song carries on as before
+
+    // Played back, the song switches tones by itself.
+    controller.play (0.0);
+    runAudio (*rig.host, 0.5);
+    CHECK (controller.liveSlot() == 0);
+    runAudio (*rig.host, 1.0);
+    CHECK (controller.liveSlot() == 2);
+    controller.stop();
+
+    // And it is on disk once the app closes.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK (reopened.loadUserData ("song-1").switches.size() == 3);
+}
+
+TEST_CASE ("Controller: a control moved during a pass becomes automation; otherwise it edits the tone")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const std::string toneId = controller.slotTone (0)->id;
+    const float original = controller.slotTone (0)->values[(size_t) Param::gain];
+
+    // Not recording: the tone itself changes, in the rack and in the library.
+    controller.moveControl (0, Param::gain, 0.9f);
+    CHECK_NEAR (controller.controlValue (0, Param::gain), 0.9, 1e-6);
+    CHECK_NEAR (rig.library->findTone (toneId)->values[(size_t) Param::gain], 0.9, 1e-6);
+    CHECK (controller.songData().lanes.empty());
+
+    // Recording: the tone is left alone and the move is written into the song.
+    controller.setRecording (true);
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 0.6);
+    controller.moveControl (0, Param::volume, 0.8f);
+    runAudio (*rig.host, 0.6);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    CHECK_NEAR (rig.library->findTone (toneId)->values[(size_t) Param::volume], 0.5, 1e-6);
+    const auto* lane = controller.songData().findLane (0, "volume");
+    REQUIRE (lane != nullptr);
+    CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.5f, false), 0.8, 1e-6);
+
+    // The edited tone is written to disk when the app closes.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK_NEAR (reopened.findTone (toneId)->values[(size_t) Param::gain], 0.9, 1e-6);
+    CHECK (original != 0.9f);
+}
+
+TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto lead = rig.library->createTone ("Lead", "boogie-mark");
+    controller.libraryEdited();
+
+    controller.assignTone (1, lead);
+    REQUIRE (controller.slotTone (1) != nullptr);
+    CHECK (controller.slotTone (1)->id == lead);
+
+    controller.assignTone (3, {});
+    CHECK (controller.slotTone (3) == nullptr);
+    CHECK (! controller.session().rack().isSlotUsed (3));
+    controller.selectSlot (3);                       // an empty slot cannot be made live
+    CHECK (controller.liveSlot() == 0);
+
+    controller.setSlotFader (1, 0.5f);
+    CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
+
+    controller.setSlotAmp (1, "clean-twin");
+    CHECK (rig.library->findTone (lead)->amp == "clean-twin");
+
+    // Deleting a tone empties the slots that used it.
+    controller.deleteTone (lead);
+    CHECK (controller.slotTone (1) == nullptr);
+    CHECK (! controller.session().rack().isSlotUsed (1));
+}
+
+TEST_CASE ("Controller: auditioning a tone borrows the live slot and gives it back")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto lead = rig.library->createTone ("Lead", "boogie-mark");
+    auto tone = *rig.library->findTone (lead);
+    tone.values[(size_t) Param::gain] = 0.11f;
+    rig.library->saveTone (tone);
+    const float songsOwn = controller.slotTone (0)->values[(size_t) Param::gain];
+
+    controller.auditionTone (lead);
+    CHECK (controller.auditionedTone() == lead);
+    CHECK_NEAR (controller.controlValue (0, Param::gain), 0.11, 1e-6);
+
+    // Editing the auditioned tone is heard at once.
+    controller.editTone (lead, [] (divague::Tone& t) { t.values[(size_t) Param::gain] = 0.22f; });
+    CHECK_NEAR (controller.controlValue (0, Param::gain), 0.22, 1e-6);
+
+    controller.endAudition();
+    CHECK (controller.auditionedTone().empty());
+    CHECK_NEAR (controller.controlValue (0, Param::gain), songsOwn, 1e-6);
+    CHECK (controller.slotTone (0)->id != lead);     // the song was never changed
+}
+
+TEST_CASE ("Controller: a program change launches its song from the MIDI thread")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setLaunchDelayMs (500.0);
+
+    std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
+    midi.join();
+
+    // The engine is already on the new song before the interface hears of it.
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.isPlaying());
+    CHECK (controller.position() < 0.0);             // counting in to the band's first beat
+    CHECK (controller.songIndex() == 1);
+    CHECK (controller.song().id == "song-2");
+    CHECK (controller.lastProgramChange().contains ("program 2"));
+
+    runAudio (*rig.host, 0.6);
+    CHECK (controller.position() > 0.0);
+    CHECK_NEAR (controller.position(), 0.4, 0.15);   // 0.7 s played, 0.5 s of it count-in, at 2 beats a second
+
+    // Program 0 stops; a program nobody answers to does nothing.
+    std::thread stopper ([&controller] { controller.handleProgramChange (1, 0); });
+    stopper.join();
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.isPlaying());
+
+    std::thread stray ([&controller] { controller.handleProgramChange (1, 99); });
+    stray.join();
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.isPlaying());
+    CHECK (controller.song().id == "song-2");
+}
+
+TEST_CASE ("Controller: program changes on channels it is not listening to are ignored")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setProgramChannels (1u << 4);         // channel 5 only
+
+    controller.handleProgramChange (1, 3);
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.isPlaying());
+    CHECK (controller.songIndex() == 0);
+
+    controller.handleProgramChange (5, 3);
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.isPlaying());
+    CHECK (controller.songIndex() == 2);
+}
+
+TEST_CASE ("Controller: the reference take is recorded with the song, saved, and can be listened to")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK (! controller.hasTake());
+
+    controller.setTakeRecording (true);
+    CHECK (controller.isTakeRecording());
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 1.0, 0.05f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    // Stopping finishes the take.
+    CHECK (! controller.isTakeRecording());
+    CHECK (controller.hasTake());
+    const auto file = rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac");
+    CHECK (pumpUntil ([&] { return file.existsAsFile(); }, 5000));
+
+    controller.setPlayingTake (true);
+    CHECK (controller.isPlayingTake());
+    controller.setPlayingTake (false);
+    CHECK (! controller.isPlayingTake());
+
+    // It belongs to its song: another song has none, and coming back finds it again.
+    controller.selectSong (1);
+    CHECK (! controller.hasTake());
+    controller.selectSong (0);
+    CHECK (controller.hasTake());
+    CHECK (pumpUntil ([&] { return controller.session().take() != nullptr; }, 5000));
+    CHECK (controller.session().take()->numFrames() > 40000);
+
+    controller.deleteTake();
+    CHECK (! controller.hasTake());
+    CHECK (! file.existsAsFile());
+}
+
+TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK (controller.mode() == Controller::Mode::practice);
+    CHECK (pumpUntil ([&] { return ! controller.areStemsLoading(); }, 10000));
+    REQUIRE (controller.session().stems().stems() != nullptr);
+    CHECK (controller.session().stems().stems()->clips.size() == 2);
+    CHECK_NEAR (controller.session().stems().getLevel(), 1.0, 1e-6);
+
+    auto mix = controller.stemMix (1);
+    CHECK_NEAR (mix.gain, 1.0, 1e-6);
+    mix.gain = 0.5f;
+    controller.setStemMix (1, mix);
+    CHECK_NEAR (controller.session().stems().stemGain (1), 0.5, 1e-6);
+    mix.mute = true;
+    controller.setStemMix (1, mix);
+    CHECK_NEAR (controller.session().stems().stemGain (1), 0.0, 1e-6);
+    CHECK (controller.stemMix (1).mute);
+
+    controller.setMode (Controller::Mode::live);
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
+
+    // In live mode a newly chosen song does not load its backing at all.
+    controller.selectSong (1);
+    pump (300);
+    CHECK (controller.session().stems().stems() == nullptr);
+
+    controller.setMode (Controller::Mode::practice);
+    CHECK (pumpUntil ([&] { return controller.session().stems().stems() != nullptr; }, 10000));
+}
+
+TEST_CASE ("Controller: changes made by a sync or an import are picked up")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.selectSong (1);
+
+    addSong (rig.temp.folder, "song-0", "A new song", 32.0, false);
+    controller.reloadLibrary();
+    CHECK (controller.songList().size() == 4);
+    CHECK (controller.song().id == "song-2");        // still on the same song
+    CHECK (controller.songIndex() == 2);             // which has moved down the list
+
+    // The current song disappears: the first one takes over.
+    rig.temp.folder.getChildFile ("songs/song-2").deleteRecursively();
+    controller.reloadLibrary();
+    CHECK (controller.songList().size() == 3);
+    CHECK (controller.song().id == "song-0");
+}

@@ -23,6 +23,8 @@ AudioHost::AudioHost()
 
 AudioHost::~AudioHost()
 {
+    stopTimer();
+    deviceManager.removeMidiInputDeviceCallback ({}, this);
     deviceManager.removeAudioCallback (this);
     deviceManager.closeAudioDevice();
 }
@@ -32,39 +34,38 @@ juce::String AudioHost::loadAssets()
     if (assetsLoaded)
         return {};
 
-    // Order must match divague::modelIndexFor: two voicings for each of modern, mesa, clean.
-    struct Blob { const char* data; int size; const char* name; };
-    const Blob models[] = {
-        { Assets::modern_a_nam, Assets::modern_a_namSize, "modern A" },
-        { Assets::modern_b_nam, Assets::modern_b_namSize, "modern B" },
-        { Assets::mesa_a_nam,   Assets::mesa_a_namSize,   "mesa A" },
-        { Assets::mesa_b_nam,   Assets::mesa_b_namSize,   "mesa B" },
-        { Assets::clean_a_nam,  Assets::clean_a_namSize,  "clean A" },
-        { Assets::clean_b_nam,  Assets::clean_b_namSize,  "clean B" },
-    };
-
-    for (const auto& m : models)
+    // Captures and cabinets go into the rack in catalogue order, which is what
+    // a tone's amp and cabinet ids are resolved against.
+    for (const auto& amp : divague::ampCatalogue())
     {
+        int size = 0;
+        const char* data = Assets::getNamedResource ((juce::String (amp.asset) + "_nam").toRawUTF8(), size);
         std::string error;
-        if (ampEngine.addModel (m.data, (size_t) m.size, &error) < 0)
-            return "Could not load the " + juce::String (m.name) + " capture: " + juce::String (error);
+        if (data == nullptr || audioSession.rack().addModel (data, (size_t) size, &error) < 0)
+            return "Could not load the " + juce::String (amp.name) + " capture: " + juce::String (error);
     }
 
-    const Blob cabs[] = {
-        { Assets::mesa_os_57_m160_f32, Assets::mesa_os_57_m160_f32Size, "" },
-        { Assets::ml_best_f32,         Assets::ml_best_f32Size,         "" },
-        { Assets::bogren_gates_f32,    Assets::bogren_gates_f32Size,    "" },
-        { Assets::bogren_clean_f32,    Assets::bogren_clean_f32Size,    "" },
-    };
-
-    for (const auto& c : cabs)
+    for (const auto& cab : divague::cabCatalogue())
     {
-        std::vector<float> ir ((size_t) c.size / sizeof (float));
-        std::memcpy (ir.data(), c.data, ir.size() * sizeof (float));
-        ampEngine.addCab (ir.data(), (int) ir.size(), 48000.0);
+        int size = 0;
+        const char* data = Assets::getNamedResource ((juce::String (cab.asset) + "_f32").toRawUTF8(), size);
+        if (data == nullptr)
+            return "Could not load the " + juce::String (cab.name) + " cabinet";
+        std::vector<float> ir ((size_t) size / sizeof (float));
+        std::memcpy (ir.data(), data, ir.size() * sizeof (float));
+        audioSession.rack().addCab (ir.data(), (int) ir.size(), 48000.0);
     }
 
     assetsLoaded = true;
+    return {};
+}
+
+juce::String AudioHost::prepareOffline (double sampleRate, int blockSize)
+{
+    if (auto error = loadAssets(); error.isNotEmpty())
+        return error;
+    audioSession.prepare (sampleRate, blockSize);
+    latencyMeter.prepare (sampleRate);
     return {};
 }
 
@@ -113,7 +114,47 @@ juce::String AudioHost::start (const juce::String& preferredInput)
         muted.store (true);
 
     deviceManager.addAudioCallback (this);
+
+    // Listen to every MIDI input, including ones plugged in later.
+    deviceManager.removeMidiInputDeviceCallback ({}, this);
+    deviceManager.addMidiInputDeviceCallback ({}, this);
+    openMidiInputs();
+    startTimer (2000);
     return {};
+}
+
+void AudioHost::openMidiInputs()
+{
+    for (const auto& device : juce::MidiInput::getAvailableDevices())
+        if (! deviceManager.isMidiInputDeviceEnabled (device.identifier))
+            deviceManager.setMidiInputDeviceEnabled (device.identifier, true);
+}
+
+void AudioHost::timerCallback()
+{
+    openMidiInputs();
+}
+
+juce::StringArray AudioHost::getMidiInputNames() const
+{
+    juce::StringArray names;
+    for (const auto& device : juce::MidiInput::getAvailableDevices())
+        if (deviceManager.isMidiInputDeviceEnabled (device.identifier))
+            names.add (device.name);
+    return names;
+}
+
+void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
+{
+    if (message.isProgramChange() && onProgramChange)
+        onProgramChange (message.getChannel(), message.getProgramChangeNumber());
+}
+
+double AudioHost::getSampleRate() const
+{
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+        return device->getCurrentSampleRate();
+    return 48000.0;
 }
 
 void AudioHost::setBufferSize (int samples)
@@ -211,7 +252,11 @@ AudioHost::Status AudioHost::getStatus() const
 
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
-    ampEngine.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+    audioSession.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+    latencyMeter.prepare (device->getCurrentSampleRate());
+
+    // What is played in time with the backing reaches the app this much late.
+    audioSession.setRecordLatencySamples (device->getInputLatencyInSamples() + device->getOutputLatencyInSamples());
     muteGain = 0.0f;
 }
 
@@ -223,14 +268,18 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
     activeInputs.store (numInputChannels, std::memory_order_relaxed);
 
     const int channel = juce::jlimit (0, juce::jmax (0, numInputChannels - 1), inputChannel.load (std::memory_order_relaxed));
+    const int click = clickChannel.load (std::memory_order_relaxed);
     const float targetGain = muted.load (std::memory_order_relaxed) ? 0.0f : 1.0f;
+
+    if (click >= 0 && click < numInputChannels && inputChannelData[click] != nullptr)
+        latencyMeter.process (inputChannelData[click], numSamples);
 
     for (int pos = 0; pos < numSamples; pos += scratchSize)
     {
         const int n = juce::jmin (scratchSize, numSamples - pos);
         const float* in = (numInputChannels > 0 && inputChannelData[channel] != nullptr) ? inputChannelData[channel] + pos
                                                                                         : silence.data();
-        ampEngine.process (in, scratchLeft.data(), scratchRight.data(), n);
+        audioSession.process (in, scratchLeft.data(), scratchRight.data(), n);
 
         for (int i = 0; i < n; ++i)
         {

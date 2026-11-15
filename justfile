@@ -40,6 +40,11 @@ test filter="": _configured
     cmake --build {{desktop_dir}} --target divague_tests
     {{desktop_dir}}/tests/divague_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
 
+# Build and run the app-level tests: library files, sync over the network, the controller
+test-app filter="": _configured
+    cmake --build {{desktop_dir}} --target divague_app_tests
+    {{desktop_dir}}/app/divague_app_tests_artefacts/{{config}}/divague_app_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
+
 # Build and launch the macOS app
 run: _configured
     cmake --build {{desktop_dir}} --target Divague

@@ -1,0 +1,93 @@
+#pragma once
+
+#include "../Controller.h"
+#include "ToneEditor.h"
+#include "Widgets.h"
+#include "divague/SongGrid.h"
+
+/// The song laid out as pads, one per bar or group of bars, coloured by
+/// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it.
+class PadGrid final : public juce::Component
+{
+public:
+    explicit PadGrid (Controller& controllerToUse);
+
+    /// Lays the current song out again (after a song change or a zoom).
+    void rebuild();
+
+    /// Follows the playhead; call regularly.
+    void tick();
+
+    /// While on, two taps mark the ends of the loop instead of seeking.
+    void setSelectingLoop (bool shouldSelect);
+    bool isSelectingLoop() const noexcept { return selectingLoop; }
+    std::function<void()> onLoopChosen;
+
+    void zoom (int direction);
+    int barsPerPad() const noexcept { return barsEach; }
+    bool canZoom (int direction) const noexcept;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> padBounds (int index) const;
+    int padAtPoint (juce::Point<int> point) const;
+
+    Controller& controller;
+    std::vector<divague::Pad> pads;
+    std::vector<int> switchSlots;      // per pad: the slot a recorded switch inside it goes to, or -1
+    int barsEach = 1;
+    bool zoomedByHand = false;
+    std::string laidOutSong;
+
+    int columns = 16, rows = 1;
+    float padWidth = 0.0f, padHeight = 0.0f;
+
+    bool selectingLoop = false;
+    int loopAnchor = -1;
+
+    // What was last painted, to repaint only when something moved.
+    int shownPlayingPad = -2, shownPendingPad = -2;
+    divague::BeatRange shownLoop;
+    bool shownLoopEnabled = false;
+    int blink = 0;
+};
+
+/// The screen to play from: the song as pads, transport, and the song's tones.
+class PerformScreen final : public juce::Component, private juce::ChangeListener
+{
+public:
+    PerformScreen (Controller& controllerToUse, std::function<void()> openMix);
+    ~PerformScreen() override;
+
+    /// Follows the playhead and the meters; called by the owner about 30 times a second.
+    void tick();
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void refresh();
+    void setEditing (bool shouldEdit);
+    juce::String statusLine() const;
+
+    Controller& controller;
+    std::function<void()> showMix;
+
+    PadGrid grid;
+    ToneEditor editor;
+    Segmented modeSwitch { { "Practice", "Live" } };
+    LevelMeter inputMeter, outputMeter;
+    juce::TextButton previousButton { "<" }, nextButton { ">" };
+    juce::TextButton playButton { "Play" }, loopButton { "Loop" }, recordButton { "Rec" };
+    juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
+    juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
+    std::array<juce::TextButton, (size_t) divague::ToneRack::numSlots> slotButtons;
+
+    bool editing = false;
+    juce::String shownStatus;
+    juce::Rectangle<int> headerArea;
+};
