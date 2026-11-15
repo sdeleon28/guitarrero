@@ -120,17 +120,34 @@ void AmpEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     activeCab = std::clamp (requestedCab.load(), 0, std::max (0, numCabs() - 1));
 
     std::fill (lastParams.begin(), lastParams.end(), -1.0f);
-    updateControls();
-    trimSmooth.reset (dbToGain (-18.0f + 36.0f * getParam (Param::inputTrim)));
-    gainSmooth.reset (dbToGain (-24.0f + 36.0f * getParam (Param::gain)));
-    const float m = getParam (Param::master);
-    masterSmooth.reset (m * m * 2.78f);
+    snapToTargets();
     delayMixSmooth.reset (0.0f);
     reverbMixSmooth.reset (0.0f);
-    boostBlend.reset (getParam (Param::boostOn) > 0.5f ? 1.0f : 0.0f);
-    cabBlend.reset (getParam (Param::cabOn) > 0.5f ? 1.0f : 0.0f);
-    volumeSmooth.reset (volumeGain (std::clamp (getParam (Param::volume), 0.0f, 1.0f)));
     prepared = true;
+}
+
+void AmpEngine::snapToTargets() noexcept
+{
+    updateControls();
+    const auto value = [this] (Param p) { return std::clamp (lastParams[(size_t) p], 0.0f, 1.0f); };
+
+    const int wantedCab = std::clamp (requestedCab.load (std::memory_order_relaxed), 0, std::max (0, numCabs() - 1));
+    if (wantedCab != activeCab && ! cabs.empty())
+        cabs[(size_t) wantedCab]->reset();
+    activeCab = wantedCab;
+    activeModel = std::clamp (requestedModel.load (std::memory_order_relaxed), 0, std::max (0, numModels() - 1));
+    switchFade = 1.0f;
+    fadingOut = false;
+
+    trimSmooth.reset (dbToGain (-18.0f + 36.0f * value (Param::inputTrim)));
+    gainSmooth.reset (dbToGain (-24.0f + 36.0f * value (Param::gain)));
+    const float m = value (Param::master);
+    masterSmooth.reset (m * m * 2.78f);
+    delayMixSmooth.reset (value (Param::delayOn) > 0.5f ? 0.8f * value (Param::delayMix) : 0.0f);
+    reverbMixSmooth.reset (value (Param::reverbOn) > 0.5f ? 1.2f * value (Param::reverbMix) : 0.0f);
+    boostBlend.reset (value (Param::boostOn) > 0.5f ? 1.0f : 0.0f);
+    cabBlend.reset (value (Param::cabOn) > 0.5f ? 1.0f : 0.0f);
+    volumeSmooth.reset (volumeGain (value (Param::volume)));
 }
 
 void AmpEngine::updateControls() noexcept

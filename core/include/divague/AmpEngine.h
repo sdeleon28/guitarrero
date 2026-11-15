@@ -80,6 +80,12 @@ public:
     void setModel (int index) noexcept { requestedModel.store (index, std::memory_order_relaxed); }
     void setCab (int index) noexcept { requestedCab.store (index, std::memory_order_relaxed); }
 
+    /// Jumps every smoothed control, the capture and the cabinet straight to
+    /// their requested values instead of gliding there. Only for use between
+    /// process() calls on the audio thread while the engine is silent, so a
+    /// sound that was set up while idle is ready from its first sample.
+    void snapToTargets() noexcept;
+
     /// Mono in, stereo out. Any block size is accepted.
     void process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept;
 

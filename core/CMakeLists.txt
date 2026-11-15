@@ -31,6 +31,7 @@ add_library(divague_core STATIC
     src/Song.cpp
     src/SongGrid.cpp
     src/Tone.cpp
+    src/ToneRack.cpp
     src/Transport.cpp)
 target_include_directories(divague_core PUBLIC include)
 target_link_libraries(divague_core PRIVATE nam_core)
