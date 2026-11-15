@@ -1,0 +1,279 @@
+"""End to end: synthesised stems + markers JSON through the `bitwig` command."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+np = pytest.importorskip("numpy")
+sf = pytest.importorskip("soundfile")
+
+from conftest import RATE, TOOLS, dominant_frequency, read_json, tone, write_audio  # noqa: E402
+from divague_prep.cli import main  # noqa: E402
+
+BPM = 120.0  # 2 beats per second
+
+
+def write_markers(path, markers, project="Setlist Niceto"):
+    path.write_text(json.dumps({"format": 1, "project": project, "bpm": BPM,
+                                "timeSignature": [4, 4], "markers": markers}), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def stems_dir(tmp_path):
+    """A 10 s project bounce: songs at 1–5 s and 5–9 s when cut by the markers below."""
+    folder = tmp_path / "bounce"
+    silence = np.zeros(RATE, dtype="float32")
+    # Drums: 220 Hz during the first song, 440 Hz during the second.
+    write_audio(folder / "Drums.wav", np.concatenate([silence, tone(4, 220), tone(4, 440), silence]))
+    # Bass plays only in the first song, and its bounce stops early; stereo, 24 bit.
+    bass = np.concatenate([silence, tone(4, 110)])
+    write_audio(folder / "Bass DI.wav", np.stack([bass, bass], axis=1), subtype="PCM_24")
+    # Lead guitar enters half way through the second song and the file ends at 8 s.
+    write_audio(folder / "lead_gtr.wav", np.concatenate([np.zeros(7 * RATE, dtype="float32"), tone(1, 880)]))
+    write_audio(folder / "Silent Keys.wav", np.zeros(10 * RATE, dtype="float32"))
+    (folder / "notes.txt").write_text("not audio")
+    return folder
+
+
+TWO_SONGS = [
+    {"beat": 0.0, "name": "count-in", "color": "#111111"},
+    {"beat": 2.0, "name": "{ Canción Nº 1", "color": "#d92e24"},
+    {"beat": 6.0, "name": "Estrib 1", "color": "#5761c6"},
+    {"beat": 10.0, "name": "}", "color": "#808080"},
+    {"beat": 10.0, "name": "{ Self Esteem", "color": "#3aa655"},
+    {"beat": 14.0, "name": "Solo"},
+    {"beat": 18.0, "name": "}", "color": "#808080"},
+]
+
+
+def run_two_songs(tmp_path, library, stems_dir, *extra):
+    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+    assert main(["bitwig", str(markers), "--stems", str(stems_dir), "--library", str(library), *extra]) == 0
+
+
+def test_two_songs(tmp_path, library, stems_dir, capsys):
+    run_two_songs(tmp_path, library, stems_dir)
+
+    assert sorted(p.name for p in (library / "songs").iterdir()) == ["cancion-n-1", "self-esteem"]
+    assert read_json(library / "setlists" / "setlist-niceto.json") == {
+        "format": 1, "id": "setlist-niceto", "name": "Setlist Niceto",
+        "songs": ["cancion-n-1", "self-esteem"]}
+
+    first = read_json(library / "songs" / "cancion-n-1" / "song.json")
+    assert first == {
+        "format": 1, "id": "cancion-n-1", "title": "Canción Nº 1", "bpm": 120.0,
+        "timeSignature": [4, 4], "lengthBeats": 8.0, "audioOffsetSeconds": 0.0,
+        "sections": [{"name": "Canción Nº 1", "beat": 0.0, "color": "#d92e24"},
+                     {"name": "Estrib 1", "beat": 4.0, "color": "#5761c6"}],
+        "stems": [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac"},
+                  {"name": "Drums", "role": "drums", "file": "drums.flac"}],
+    }
+    second = read_json(library / "songs" / "self-esteem" / "song.json")
+    assert second["lengthBeats"] == 8.0
+    assert [(s["name"], s["beat"]) for s in second["sections"]] == [("Self Esteem", 0.0), ("Solo", 4.0)]
+    assert second["sections"][0]["color"] == "#3aa655"
+    # Bass and keys are silent in the second song; the guitar only exists there.
+    assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac"},
+                               {"name": "Lead Gtr", "role": "guitar", "file": "lead-gtr.flac"}]
+
+    for song in (first, second):
+        folder = library / "songs" / song["id"]
+        assert sorted(p.name for p in folder.iterdir()) == sorted(
+            ["song.json"] + [s["file"] for s in song["stems"]])
+        for stem in song["stems"]:
+            info = sf.info(str(folder / stem["file"]))
+            assert (info.format, info.samplerate, info.frames) == ("FLAC", RATE, 4 * RATE)
+
+    # Slices come from the right place on the timeline.
+    drums_1, _ = sf.read(str(library / "songs" / "cancion-n-1" / "drums.flac"))
+    drums_2, _ = sf.read(str(library / "songs" / "self-esteem" / "drums.flac"))
+    assert dominant_frequency(drums_1, RATE) == pytest.approx(220, abs=1)
+    assert dominant_frequency(drums_2, RATE) == pytest.approx(440, abs=1)
+    assert abs(drums_1[0]) < 1e-3 and abs(drums_2[0]) < 0.07  # both tones start at phase 0
+    # The guitar bounce ended a second early: padded with silence to the song length.
+    guitar, _ = sf.read(str(library / "songs" / "self-esteem" / "lead-gtr.flac"))
+    assert np.abs(guitar[: 2 * RATE]).max() == 0 and np.abs(guitar[3 * RATE:]).max() == 0
+    assert np.abs(guitar[2 * RATE: 3 * RATE]).max() > 0.4
+    # Channel count and bit depth follow the source.
+    assert sf.info(str(library / "songs" / "cancion-n-1" / "bass-di.flac")).channels == 2
+    assert sf.info(str(library / "songs" / "cancion-n-1" / "bass-di.flac")).subtype == "PCM_24"
+    assert sf.info(str(library / "songs" / "cancion-n-1" / "drums.flac")).subtype == "PCM_16"
+
+    assert "Silent Keys.wav" in capsys.readouterr().out
+
+
+def test_no_braces_is_one_song_to_the_end_of_the_audio(tmp_path, library, stems_dir):
+    markers = write_markers(tmp_path / "export.json", [
+        {"beat": 0.0, "name": "Intro", "color": "#d92e24"},
+        {"beat": 8.0, "name": "Verse"},
+        {"beat": 64.0, "name": "past the end of the audio"},
+    ], project="Mi Canción")
+    assert main(["bitwig", str(markers), "--stems", str(stems_dir), "--library", str(library),
+                 "--setlist", "ignored"]) == 0
+
+    assert [p.name for p in (library / "songs").iterdir()] == ["mi-cancion"]
+    assert not (library / "setlists").exists()
+    song = read_json(library / "songs" / "mi-cancion" / "song.json")
+    assert song["title"] == "Mi Canción"
+    assert song["lengthBeats"] == 20.0  # the longest stem is 10 s
+    assert [(s["name"], s["beat"]) for s in song["sections"]] == [("Intro", 0.0), ("Verse", 8.0)]
+    assert [s["file"] for s in song["stems"]] == ["bass-di.flac", "drums.flac", "lead-gtr.flac"]
+    for stem in song["stems"]:
+        info = sf.info(str(library / "songs" / "mi-cancion" / stem["file"]))
+        assert (info.samplerate, info.frames) == (RATE, 10 * RATE)
+
+
+def test_markers_only(tmp_path, library):
+    markers = write_markers(tmp_path / "a.json", TWO_SONGS)
+    assert main(["bitwig", str(markers), "--library", str(library), "--setlist", "Niceto 2026/11"]) == 0
+    song = read_json(library / "songs" / "self-esteem" / "song.json")
+    assert song["stems"] == [] and song["lengthBeats"] == 8.0
+    assert read_json(library / "setlists" / "niceto-2026-11.json")["name"] == "Niceto 2026/11"
+
+    plain = write_markers(tmp_path / "b.json", [{"beat": 4.0, "name": "Verse"},
+                                                {"beat": 12.0, "name": "Outro"}], project="Jam")
+    assert main(["bitwig", str(plain), "--library", str(library)]) == 0
+    jam = read_json(library / "songs" / "jam" / "song.json")
+    assert jam["lengthBeats"] == 12.0  # no audio: runs to the last marker
+    assert [(s["name"], s["beat"]) for s in jam["sections"]] == [("Jam", 0.0), ("Verse", 4.0)]
+
+
+def test_markers_only_reimport_keeps_existing_audio(tmp_path, library, stems_dir):
+    run_two_songs(tmp_path, library, stems_dir)
+    before = read_json(library / "songs" / "cancion-n-1" / "song.json")
+    renamed = [dict(m, name="Puente") if m["name"] == "Estrib 1" else m for m in TWO_SONGS]
+    markers = write_markers(tmp_path / "Setlist Niceto.json", renamed)
+    assert main(["bitwig", str(markers), "--library", str(library)]) == 0
+    after = read_json(library / "songs" / "cancion-n-1" / "song.json")
+    assert after["sections"][1]["name"] == "Puente"
+    assert after["stems"] == before["stems"]
+    assert (library / "songs" / "cancion-n-1" / "drums.flac").is_file()
+
+
+def test_colliding_titles_get_distinct_ids(tmp_path, library):
+    markers = write_markers(tmp_path / "a.json", [
+        {"beat": 0, "name": "{ Jam"}, {"beat": 8, "name": "}"},
+        {"beat": 8, "name": "{ JAM!"}, {"beat": 16, "name": "}"},
+    ])
+    assert main(["bitwig", str(markers), "--library", str(library)]) == 0
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["jam", "jam-2"]
+    assert read_json(library / "songs" / "jam-2" / "song.json")["title"] == "JAM!"
+
+
+def snapshot(root):
+    return {str(p.relative_to(root)): (p.stat().st_mtime_ns, p.read_bytes())
+            for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def test_reimport_replaces_song_but_not_other_files(tmp_path, library, stems_dir):
+    run_two_songs(tmp_path, library, stems_dir)
+    folder = library / "songs" / "cancion-n-1"
+    (folder / "user.json").write_text('{"tone": "mine"}')
+    (folder / "notes.txt").write_text("keep me")
+    (folder / "old-stem.flac").write_bytes(b"stale")
+    user_before = (folder / "user.json").stat().st_mtime_ns
+
+    (stems_dir / "Bass DI.wav").unlink()
+    run_two_songs(tmp_path, library, stems_dir)
+
+    assert sorted(p.name for p in folder.iterdir()) == ["drums.flac", "notes.txt", "song.json", "user.json"]
+    assert (folder / "user.json").read_text() == '{"tone": "mine"}'
+    assert (folder / "user.json").stat().st_mtime_ns == user_before
+    assert [s["file"] for s in read_json(folder / "song.json")["stems"]] == ["drums.flac"]
+    assert not list(library.rglob("*.tmp"))
+
+
+def test_identical_reimport_touches_nothing(tmp_path, library, stems_dir, capsys):
+    run_two_songs(tmp_path, library, stems_dir)
+    before = snapshot(library)
+    for path in library.rglob("*"):  # make any rewrite show up as a newer mtime
+        if path.is_file():
+            os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    capsys.readouterr()
+    run_two_songs(tmp_path, library, stems_dir)
+    after = snapshot(library)
+    assert after.keys() == before.keys()
+    for name, (mtime, content) in after.items():
+        assert mtime == 1_000_000_000, f"{name} was rewritten"
+        assert content == before[name][1]
+    assert "(unchanged)" in capsys.readouterr().out
+
+
+def test_existing_setlist_is_kept_unless_replace_is_asked(tmp_path, library, stems_dir, capsys):
+    run_two_songs(tmp_path, library, stems_dir)
+    setlist = library / "setlists" / "setlist-niceto.json"
+    edited = {"format": 1, "id": "setlist-niceto", "name": "Edited in the app", "songs": ["self-esteem"]}
+    setlist.write_text(json.dumps(edited))
+    capsys.readouterr()
+
+    run_two_songs(tmp_path, library, stems_dir)
+    assert read_json(setlist) == edited
+    out = capsys.readouterr().out
+    assert "already exists" in out and "--replace-setlist" in out
+
+    run_two_songs(tmp_path, library, stems_dir, "--replace-setlist")
+    assert read_json(setlist)["songs"] == ["cancion-n-1", "self-esteem"]
+    assert read_json(setlist)["name"] == "Setlist Niceto"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_stems_with_another_sample_rate_are_resampled(tmp_path, library, stems_dir, capsys):
+    write_audio(stems_dir / "Vox.wav", tone(10, 330, rate=22050), rate=22050)
+    run_two_songs(tmp_path, library, stems_dir)
+    out = capsys.readouterr().out
+    assert "resampling Vox.wav from 22050 Hz to 44100 Hz" in out
+    info = sf.info(str(library / "songs" / "self-esteem" / "vox.flac"))
+    assert (info.samplerate, info.frames) == (RATE, 4 * RATE)
+    data, _ = sf.read(str(library / "songs" / "self-esteem" / "vox.flac"))
+    assert dominant_frequency(data, RATE) == pytest.approx(330, abs=1)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_formats_soundfile_cannot_read_go_through_ffmpeg(tmp_path, library):
+    stems = tmp_path / "stems"
+    source = write_audio(stems / "Guitar.wav", tone(4, 330))
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), "-c:a", "aac", str(stems / "Guitar.m4a")],
+                   check=True)
+    source.unlink()
+    markers = write_markers(tmp_path / "a.json", [{"beat": 0, "name": "{ One"}, {"beat": 4, "name": "}"}])
+    assert main(["bitwig", str(markers), "--stems", str(stems), "--library", str(library)]) == 0
+    song = read_json(library / "songs" / "one" / "song.json")
+    assert song["stems"] == [{"name": "Guitar", "role": "guitar", "file": "guitar.flac"}]
+    assert sf.info(str(library / "songs" / "one" / "guitar.flac")).frames == 2 * RATE
+
+
+def test_errors_are_reported_without_traceback(tmp_path, library, capsys):
+    assert main(["bitwig", str(tmp_path / "missing.json"), "--library", str(library)]) == 1
+    assert "cannot read" in capsys.readouterr().err
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"markers": []}')
+    assert main(["bitwig", str(bad), "--library", str(library)]) == 1
+    assert "bpm" in capsys.readouterr().err
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    good = write_markers(tmp_path / "good.json", TWO_SONGS)
+    assert main(["bitwig", str(good), "--stems", str(empty), "--library", str(library)]) == 1
+    assert "no audio files" in capsys.readouterr().err
+    assert not library.exists()
+
+
+def test_list_and_module_entry_point(tmp_path, library, stems_dir):
+    run_two_songs(tmp_path, library, stems_dir)
+    result = subprocess.run([sys.executable, "-m", "divague_prep", "list", "--library", str(library)],
+                            cwd=TOOLS, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "Songs (2):" in result.stdout and "Setlists (1):" in result.stdout
+    assert "cancion-n-1  Canción Nº 1  [120 bpm, 0:04, 2 sections, 2 stems]" in result.stdout
+    assert "setlist-niceto  Setlist Niceto: cancion-n-1, self-esteem" in result.stdout
+
+    result = subprocess.run([sys.executable, "-m", "divague_prep", "--help"],
+                            cwd=TOOLS, capture_output=True, text=True)
+    assert result.returncode == 0
+    for command in ("bitwig", "stems", "split", "list"):
+        assert command in result.stdout
+    assert "serve" not in result.stdout

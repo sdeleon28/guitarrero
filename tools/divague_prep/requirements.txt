@@ -1,0 +1,13 @@
+# Required by every command that touches audio (bitwig --stems, stems, split).
+# ffmpeg on PATH is used for formats libsndfile cannot read and for resampling.
+numpy>=1.24
+soundfile>=0.12
+
+# Optional, imported only by the command that needs them:
+#   tempo / structure autodetection (stems or split without --bpm / --sections)
+# librosa>=0.10
+#   source separation (split)
+# demucs>=4.0
+
+# Tests
+# pytest>=7

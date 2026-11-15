@@ -1,0 +1,89 @@
+"""Command line of divague-prep. Each command imports its implementation lazily."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import core
+from .library import DEFAULT_LIBRARY
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--library", metavar="DIR", default=DEFAULT_LIBRARY, type=Path,
+                        help=f"library folder (default: {DEFAULT_LIBRARY})")
+
+    song = argparse.ArgumentParser(add_help=False)
+    song.add_argument("--title", metavar="T", required=True, help="song title (its id is derived from it)")
+    song.add_argument("--bpm", metavar="N", type=float,
+                      help="tempo; detected with librosa when omitted")
+    song.add_argument("--offset", metavar="SECONDS", type=float,
+                      help="where beat 0 falls in the audio (default: 0 with --bpm, "
+                           "the first detected beat without)")
+    song.add_argument("--sections", metavar="FILE", type=Path,
+                      help='JSON list of sections like song.json: [{"name", "beat", "color"}]; '
+                           "detected with librosa when omitted")
+    song.add_argument("--time-signature", metavar="N/D", default="4/4", help="default: 4/4")
+
+    parser = argparse.ArgumentParser(
+        prog="divague-prep",
+        description="Prepare songs on the Mac for the Divague guitar app.")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+
+    bitwig = commands.add_parser(
+        "bitwig", parents=[common], help="songs and a setlist from a Bitwig markers export",
+        description="Read a Bitwig markers export written by GroupCtl. Markers named '{ Title' and "
+                    "'}' delimit songs and the markers between them are sections; a project with no "
+                    "{ } pair is a single song titled after the project.")
+    bitwig.add_argument("markers", metavar="MARKERS_JSON", type=Path)
+    bitwig.add_argument("--stems", metavar="DIR", type=Path,
+                        help="folder of stems bounced from the start of the project timeline; "
+                             "each is cut to every song and written as FLAC")
+    bitwig.add_argument("--setlist", metavar="NAME", help="setlist name (default: the project name)")
+    bitwig.add_argument("--replace-setlist", action="store_true",
+                        help="overwrite the setlist if it already exists (by default an existing "
+                             "setlist is left untouched, since it can be edited in the app)")
+
+    commands.add_parser("stems", parents=[common, song], help="one song from a folder of stems",
+                        description="Make one song from a folder of stems that all start together."
+                        ).add_argument("dir", metavar="DIR", type=Path)
+
+    commands.add_parser("split", parents=[common, song],
+                        help="one song from a full mix, separated into stems with demucs",
+                        description="Separate a full mix into drums, bass, vocals and other with "
+                                    "demucs (htdemucs), then continue like 'stems'."
+                        ).add_argument("audio", metavar="AUDIO_FILE", type=Path)
+
+    commands.add_parser("list", parents=[common], help="print the songs and setlists in the library",
+                        description="Print the songs and setlists in the library.")
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    library_dir = args.library.expanduser()
+    try:
+        if args.command == "bitwig":
+            from . import bitwig
+            bitwig.run(args.markers, library_dir, args.stems, args.setlist, args.replace_setlist)
+        elif args.command in ("stems", "split"):
+            from . import songprep
+            options = dict(bpm=args.bpm, offset=args.offset, sections_file=args.sections,
+                           time_signature=core.parse_time_signature(args.time_signature))
+            if args.command == "stems":
+                songprep.run_stems(args.dir, library_dir, args.title, **options)
+            else:
+                songprep.run_split(args.audio, library_dir, args.title, **options)
+        elif args.command == "list":
+            from . import library
+            print(library.describe(library_dir))
+    except core.PrepError as error:
+        print(f"divague-prep: {error}", file=sys.stderr)
+        return 1
+    except ImportError as error:  # numpy / soundfile themselves
+        print(f"divague-prep: missing Python package '{error.name}'. Install the requirements with: "
+              f"pip install -r {Path(__file__).with_name('requirements.txt')}", file=sys.stderr)
+        return 1
+    return 0

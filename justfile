@@ -84,6 +84,14 @@ ios-console:
 ios-xcode: _ios_configured
     open {{ios_dir}}/Divague.xcodeproj
 
+# Prepare songs for the library, e.g. `just prep bitwig ~/Music/Divague/bitwig/Set.json --stems ~/bounces` (run `just prep --help`)
+prep *args:
+    cd tools && python3 -m divague_prep {{args}}
+
+# Run the song preparation tool's tests (needs numpy, soundfile and pytest)
+prep-test:
+    cd tools && python3 -m pytest tests -q
+
 # Regenerate the processed cabinet impulse responses (needs numpy + scipy)
 cabs:
     python3 tools/prepare_cabs.py
