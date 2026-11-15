@@ -65,6 +65,10 @@ public:
 
     // --- audio thread ------------------------------------------------------
 
+    /// Where the song is at the start of the next process() call and how fast it
+    /// moves, so tempo-matched effects stay in time. Audio thread only.
+    void setBeat (double beat, double beatsPerSample) noexcept;
+
     /// Mono in, stereo out. Any block size is accepted.
     void process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept;
 

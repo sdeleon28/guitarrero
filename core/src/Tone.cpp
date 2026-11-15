@@ -53,7 +53,7 @@ int findCab (std::string_view id) noexcept
 
 const char* moduleName (Module module) noexcept
 {
-    static const char* const names[] = { "Input", "Gate", "Boost", "Amp", "Cab", "Delay", "Reverb", "Volume" };
+    static const char* const names[] = { "Input", "Gate", "Comp", "Boost", "Amp", "Cab", "EQ", "Stutter", "Delay", "Reverb", "Volume" };
     static_assert (sizeof (names) / sizeof (names[0]) == (size_t) Module::count, "one name per module");
     const int index = (int) module;
     return index >= 0 && index < (int) Module::count ? names[index] : "";
@@ -84,6 +84,17 @@ const ParamInfo& paramInfo (Param p) noexcept
         { "reverbDecay",   "Decay",    Module::reverb, false, true },
         { "reverbMix",     "Mix",      Module::reverb, false, true },
         { "volume",        "Volume",   Module::volume, false, true },
+        { "compOn",        "Comp",     Module::comp,   true,  true },
+        { "compAmount",    "Squeeze",  Module::comp,   false, true },
+        { "compLevel",     "Level",    Module::comp,   false, true },
+        { "eqOn",          "EQ",       Module::eq,     true,  true },
+        { "eqLowCut",      "Low cut",  Module::eq,     false, true },
+        { "eqMid",         "Mid",      Module::eq,     false, true },
+        { "eqMidFreq",     "Mid at",   Module::eq,     false, true },
+        { "eqHighCut",     "High cut", Module::eq,     false, true },
+        { "stutterOn",     "Stutter",  Module::stutter, true, true },
+        { "stutterRate",   "Rate",     Module::stutter, false, true },
+        { "stutterDepth",  "Depth",    Module::stutter, false, true },
     };
     static_assert (sizeof (infos) / sizeof (infos[0]) == (size_t) numParams, "one entry per parameter");
 

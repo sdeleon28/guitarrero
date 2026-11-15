@@ -56,4 +56,5 @@ namespace buttonStyle
     const juce::Identifier danger ("danger");   // on state uses the record colour
     const juce::Identifier quiet ("quiet");     // no fill when off, for secondary actions
     const juce::Identifier twoLines ("twoLines"); // long text may wrap, for tone names on small screens
+    const juce::Identifier dimmed ("dimmed");     // text drawn faintly, for something that is switched off
 }

@@ -46,7 +46,7 @@ int findCab (std::string_view id) noexcept;
 
 /// The part of the signal chain a parameter belongs to. The interface shows
 /// one module at a time.
-enum class Module : int { input = 0, gate, boost, amp, cab, delay, reverb, volume, count };
+enum class Module : int { input = 0, gate, comp, boost, amp, cab, eq, stutter, delay, reverb, volume, count };
 
 const char* moduleName (Module module) noexcept;
 

@@ -85,7 +85,10 @@ void DivagueLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& bu
     const bool danger = (bool) button.getProperties().getWithDefault (buttonStyle::danger, false);
     const auto fill = on ? (danger ? theme::record : theme::active) : theme::raised;
 
+    const bool dimmed = (bool) button.getProperties().getWithDefault (buttonStyle::dimmed, false);
     juce::Colour colour = on ? theme::textOn (fill) : (danger ? theme::record.brighter (0.2f) : theme::text);
+    if (dimmed)
+        colour = on ? colour.withAlpha (0.45f) : theme::faint;
     if (! button.isEnabled())
         colour = theme::faint;
 

@@ -85,6 +85,7 @@ public:
     /// Where the playhead is right now, for the audio thread between spans.
     double audioPosition() const noexcept { return pos; }
     bool audioIsPlaying() const noexcept { return playing; }
+    double audioBeatsPerSample() const noexcept { return tempo / (60.0 * sampleRate); }
 
 private:
     struct Command

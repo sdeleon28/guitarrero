@@ -711,3 +711,45 @@ TEST_CASE ("Session: a take recorded at another sample rate still plays in time"
     CHECK (db (peak (std::vector<float> (out.l.begin(), out.l.begin() + 47900))) < -80.0);
     CHECK (db (rms (out.l.data() + 48000 + 480, 9600)) > -50.0);
 }
+
+// --- Tempo-matched effects ----------------------------------------------------------------
+
+TEST_CASE ("Session: the stutter follows the song's beat, wherever playback starts")
+{
+    Tone chopped = defaultTone ("clean-glass");
+    chopped.values[(size_t) Param::gate] = 0.0f;
+    chopped.values[(size_t) Param::stutterOn] = 1.0f;
+    chopped.values[(size_t) Param::stutterRate] = 0.0f;     // quarter notes: open on the beat, shut on the off-beat
+    const auto find = [&chopped] (const std::string&) -> const Tone* { return &chopped; };
+
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "chopped" }), find));
+
+    // Start half way through beat 8, in the shut half: silence until beat 9 comes round.
+    session->transport().play (8.5);
+    const auto out = run (*session, sine (220.0, sr, beat, 0.1f));
+    const double shut = db (rms (out.l.data() + 1000, 9000));
+    const double open = db (rms (out.l.data() + beat / 2 + 1000, 9000));
+    CHECK (open > -50.0);
+    CHECK (shut < open - 40.0);
+}
+
+TEST_CASE ("Session: with the song stopped the stutter still ticks at its tempo")
+{
+    Tone chopped = defaultTone ("clean-glass");
+    chopped.values[(size_t) Param::gate] = 0.0f;
+    chopped.values[(size_t) Param::stutterOn] = 1.0f;
+    chopped.values[(size_t) Param::stutterRate] = 0.0f;
+    const auto find = [&chopped] (const std::string&) -> const Tone* { return &chopped; };
+
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "chopped" }), find));
+
+    // Two beats at 120 bpm: about half of it should be chopped away.
+    const auto out = run (*session, sine (220.0, sr, 2 * beat, 0.1f));
+    int loudBlocks = 0, quietBlocks = 0;
+    for (int pos = 0; pos + 1000 <= 2 * beat; pos += 1000)
+        (db (rms (out.l.data() + pos, 1000)) > -45.0 ? loudBlocks : quietBlocks)++;
+    CHECK (loudBlocks >= 20);
+    CHECK (quietBlocks >= 20);
+}

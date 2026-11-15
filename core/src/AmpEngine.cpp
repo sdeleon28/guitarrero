@@ -48,6 +48,17 @@ float AmpEngine::defaultValue (Param p) noexcept
         case Param::reverbDecay:   return 0.35f;
         case Param::reverbMix:     return 0.25f;
         case Param::volume:        return 0.5f;
+        case Param::compOn:        return 0.0f;
+        case Param::compAmount:    return 0.5f;
+        case Param::compLevel:     return 0.5f;
+        case Param::eqOn:          return 0.0f;
+        case Param::eqLowCut:      return 0.25f;
+        case Param::eqMid:         return 0.5f;
+        case Param::eqMidFreq:     return 0.5f;
+        case Param::eqHighCut:     return 1.0f;
+        case Param::stutterOn:     return 0.0f;
+        case Param::stutterRate:   return 0.6f;
+        case Param::stutterDepth:  return 1.0f;
         case Param::count:         break;
     }
     return 0.0f;
@@ -81,6 +92,13 @@ int AmpEngine::addCab (const float* ir, int numSamples, double irSampleRate)
     return (int) cabs.size() - 1;
 }
 
+double AmpEngine::stutterStepBeats (float rate) noexcept
+{
+    static const double steps[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    const int index = std::clamp ((int) std::lround (std::clamp (rate, 0.0f, 1.0f) * 5.0f), 0, 5);
+    return steps[index];
+}
+
 void AmpEngine::adoptCalibration (const AmpEngine& other) noexcept
 {
     const size_t shared = std::min (models.size(), other.models.size());
@@ -99,16 +117,21 @@ void AmpEngine::prepare (double sampleRate, int /*maxBlockSize*/)
         c->prepare (sr, internalBlockSize);
 
     gate.prepare (sr);
+    compressor.prepare (sr);
     boost.prepare (sr);
     delay.prepare (sr);
     reverb.prepare (sr);
     rumbleHp.setHighPass (sr, 55.0);
     rumbleHp.reset();
-    for (auto* eq : { &bassEq, &midEq, &trebleEq, &presenceEq })
+    for (auto* eq : { &bassEq, &midEq, &trebleEq, &presenceEq, &eqLowCut, &eqMidBand, &eqHighCut })
         eq->reset();
+    if (beatStep <= 0.0)
+        beatStep = 120.0 / (60.0 * sr);
 
-    for (auto* s : { &trimSmooth, &gainSmooth, &masterSmooth, &delayMixSmooth, &reverbMixSmooth, &boostBlend, &cabBlend, &volumeSmooth })
+    for (auto* s : { &trimSmooth, &gainSmooth, &masterSmooth, &delayMixSmooth, &reverbMixSmooth, &boostBlend, &cabBlend, &volumeSmooth,
+                     &compBlend, &compLevelSmooth, &eqBlend, &stutterBlend })
         s->setTimeConstant (sr, 0.02);
+    stutterGate.setTimeConstant (sr, 0.0015);   // rounds the edges of each chop so they do not click
 
     for (auto& v : { &work, &work2, &wetL, &wetR, &fxL, &fxR })
         v->assign ((size_t) internalBlockSize, 0.0f);
@@ -148,6 +171,11 @@ void AmpEngine::snapToTargets() noexcept
     boostBlend.reset (value (Param::boostOn) > 0.5f ? 1.0f : 0.0f);
     cabBlend.reset (value (Param::cabOn) > 0.5f ? 1.0f : 0.0f);
     volumeSmooth.reset (volumeGain (value (Param::volume)));
+    compBlend.reset (value (Param::compOn) > 0.5f ? 1.0f : 0.0f);
+    compLevelSmooth.reset (dbToGain (-12.0f + 24.0f * value (Param::compLevel)));
+    eqBlend.reset (value (Param::eqOn) > 0.5f ? 1.0f : 0.0f);
+    stutterBlend.reset (value (Param::stutterOn) > 0.5f ? value (Param::stutterDepth) : 0.0f);
+    stutterGate.reset (1.0f);
 }
 
 void AmpEngine::updateControls() noexcept
@@ -175,6 +203,16 @@ void AmpEngine::updateControls() noexcept
 
     if (changed (Param::reverbDecay))
         reverb.setDecay (0.4f * std::pow (20.0f, value (Param::reverbDecay)));
+
+    if (changed (Param::compAmount))
+        compressor.setAmount (value (Param::compAmount));
+
+    if (changed (Param::eqLowCut))
+        eqLowCut.setHighPass (sr, 20.0 * std::pow (20.0, (double) value (Param::eqLowCut)));
+    if (changed (Param::eqMid) || changed (Param::eqMidFreq))
+        eqMidBand.setPeak (sr, 200.0 * std::pow (20.0, (double) value (Param::eqMidFreq)), 1.0, -12.0 + 24.0 * value (Param::eqMid));
+    if (changed (Param::eqHighCut))
+        eqHighCut.setLowPass (sr, std::min (0.45 * sr, 2000.0 * std::pow (10.0, (double) value (Param::eqHighCut))));
 
     lastParams = now;
 }
@@ -218,6 +256,20 @@ void AmpEngine::processChunk (const float* input, float* outLeft, float* outRigh
     gate.process (x, n);
     gateOpen.store (gate.isOpen(), std::memory_order_relaxed);
 
+    // Compressor, in front of the boost as a pedal would be
+    const float compTarget = value (Param::compOn) > 0.5f ? 1.0f : 0.0f;
+    if (compTarget > 0.0f || compBlend.value() > 1.0e-4f)
+    {
+        const float levelTarget = dbToGain (-12.0f + 24.0f * value (Param::compLevel));
+        std::copy (x, x + n, y);
+        compressor.process (y, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float b = compBlend.process (compTarget);
+            x[i] += b * (y[i] * compLevelSmooth.process (levelTarget) - x[i]);
+        }
+    }
+
     // Boost pedal, crossfaded so the switch does not click
     const float boostTarget = value (Param::boostOn) > 0.5f ? 1.0f : 0.0f;
     if (boostTarget > 0.0f || boostBlend.value() > 1.0e-4f)
@@ -259,6 +311,21 @@ void AmpEngine::processChunk (const float* input, float* outLeft, float* outRigh
         }
     }
 
+    // EQ after the cabinet, for fitting the tone into a mix
+    const float eqTarget = value (Param::eqOn) > 0.5f ? 1.0f : 0.0f;
+    if (eqTarget > 0.0f || eqBlend.value() > 1.0e-4f)
+    {
+        std::copy (y, y + n, x);
+        eqLowCut.processBlock (x, n);
+        eqMidBand.processBlock (x, n);
+        eqHighCut.processBlock (x, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float b = eqBlend.process (eqTarget);
+            y[i] += b * (x[i] - y[i]);
+        }
+    }
+
     // Master volume, plus a short fade around capture / cabinet changes
     const float m = value (Param::master);
     const float masterTarget = m * m * 2.78f;
@@ -286,6 +353,22 @@ void AmpEngine::processChunk (const float* input, float* outLeft, float* outRigh
         activeModel = wantedModel;
         fadingOut = false;
     }
+
+    // Stutter: chops the signal in time with the song, ahead of the delay and
+    // reverb so that they smear the chops rather than being chopped themselves.
+    const float stutterTarget = value (Param::stutterOn) > 0.5f ? value (Param::stutterDepth) : 0.0f;
+    if (stutterTarget > 0.0f || stutterBlend.value() > 1.0e-4f)
+    {
+        const double stepBeats = stutterStepBeats (value (Param::stutterRate));
+        for (int i = 0; i < n; ++i)
+        {
+            const double steps = (beatNow + (double) i * beatStep) / stepBeats;
+            const bool open = steps - std::floor (steps) < 0.5;
+            const float chop = stutterGate.process (open ? 1.0f : 0.0f);
+            y[i] *= 1.0f - stutterBlend.process (stutterTarget) * (1.0f - chop);
+        }
+    }
+    beatNow += (double) n * beatStep;
 
     // Time based effects run in parallel with the dry signal
     const bool delayOn = value (Param::delayOn) > 0.5f;

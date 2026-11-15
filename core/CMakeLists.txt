@@ -25,6 +25,7 @@ add_library(divague_core STATIC
     src/AudioClip.cpp
     src/Boost.cpp
     src/CabConvolver.cpp
+    src/Compressor.cpp
     src/Delay.cpp
     src/NoiseGate.cpp
     src/Presets.cpp

@@ -157,6 +157,12 @@ void ToneRack::selectSlot (int slot) noexcept
     requestedSlot.store (validSlot (slot) ? slot : noSlot, std::memory_order_relaxed);
 }
 
+void ToneRack::setBeat (double beat, double beatsPerSample) noexcept
+{
+    for (auto& slot : slots)
+        slot->engine.setBeat (beat, beatsPerSample);
+}
+
 void ToneRack::process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept
 {
     if (! prepared)

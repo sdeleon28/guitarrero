@@ -157,6 +157,7 @@ private:
     double sampleRate = 48000.0;
     int automatedSlot = -2;             // the slot automation last selected; -2 forces the next one through
     bool wasPlaying = false;
+    double idleBeat = 0.0;              // keeps tempo-matched effects running at the song's tempo while stopped
     std::int64_t takeCursor = 0;        // song position in device samples, counted while playback is continuous
     int takeFadeIn = 0;
     std::vector<float> guitar;

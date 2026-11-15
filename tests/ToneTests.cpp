@@ -75,6 +75,8 @@ TEST_CASE ("Params: ids are unique, stable and found by name")
         "bass", "mid", "treble", "presence", "master", "cabOn",
         "delayOn", "delayTime", "delayFeedback", "delayMix", "reverbOn", "reverbDecay", "reverbMix",
         "volume",
+        "compOn", "compAmount", "compLevel", "eqOn", "eqLowCut", "eqMid", "eqMidFreq", "eqHighCut",
+        "stutterOn", "stutterRate", "stutterDepth",
     };
     for (const char* id : frozen)
     {
@@ -341,4 +343,197 @@ TEST_CASE ("AmpEngine: changing capture on silence makes no sound")
         }
     }
     CHECK (20.0 * std::log10 (worst + 1.0e-12) < -90.0);
+}
+
+// --- Extras: compressor, EQ, stutter ---------------------------------------------------
+
+#include "divague/Compressor.h"
+
+namespace
+{
+    /// A clean tone with nothing else in the chain, so one extra can be measured at a time.
+    Tone bareClean()
+    {
+        Tone tone = defaultTone ("clean-glass");
+        tone.values[(size_t) Param::gate] = 0.0f;
+        tone.values[(size_t) Param::cabOn] = 0.0f;
+        return tone;
+    }
+
+    /// Steady-state output level in dB for a sine of a given frequency.
+    double toneLevelDb (AmpEngine& engine, double frequency, float amplitude = 0.01f)
+    {
+        const auto in = sine (frequency, sr, 48000, amplitude);
+        std::vector<float> l (in.size()), r (in.size());
+        for (int pos = 0; pos < (int) in.size(); pos += 128)
+            engine.process (in.data() + pos, l.data() + pos, r.data() + pos, 128);
+        return 20.0 * std::log10 (rms (l.data() + 24000, 24000) + 1.0e-12);
+    }
+}
+
+TEST_CASE ("Compressor: loud signals are turned down more than quiet ones")
+{
+    Compressor compressor;
+    compressor.prepare (sr);
+    compressor.setAmount (1.0f);
+
+    const auto levelAfter = [&] (float amplitude)
+    {
+        auto signal = sine (220.0, sr, 48000, amplitude);
+        compressor.process (signal.data(), (int) signal.size());
+        return 20.0 * std::log10 (rms (signal.data() + 24000, 24000) + 1.0e-12);
+    };
+
+    const double loud = levelAfter (0.5f);
+    CHECK (compressor.reductionDb() < -6.0f);
+    const double quiet = levelAfter (0.005f);
+
+    // 40 dB apart going in, far less coming out.
+    CHECK (loud - quiet < 25.0);
+    CHECK (loud > quiet);
+
+    // The gentlest setting barely touches a moderate signal.
+    compressor.prepare (sr);
+    compressor.setAmount (0.0f);
+    auto moderate = sine (220.0, sr, 48000, 0.05f);
+    const double before = 20.0 * std::log10 (rms (moderate.data() + 24000, 24000));
+    compressor.process (moderate.data(), (int) moderate.size());
+    CHECK_NEAR (20.0 * std::log10 (rms (moderate.data() + 24000, 24000)), before, 4.0);
+    CHECK (allFinite (moderate));
+}
+
+TEST_CASE ("AmpEngine: the compressor evens out playing dynamics and has its own level")
+{
+    auto engine = makeEngine();
+    Tone tone = bareClean();
+    applyTone (*engine, resolve (tone));
+    engine->prepare (sr, 128);
+
+    const double spreadWithout = toneLevelDb (*engine, 220.0, 0.1f) - toneLevelDb (*engine, 220.0, 0.005f);
+
+    engine->setParam (Param::compOn, 1.0f);
+    engine->setParam (Param::compAmount, 1.0f);
+    toneLevelDb (*engine, 220.0, 0.005f);
+    const double quiet = toneLevelDb (*engine, 220.0, 0.005f);
+    const double spreadWith = toneLevelDb (*engine, 220.0, 0.1f) - quiet;
+    CHECK (spreadWith < spreadWithout - 6.0);
+
+    engine->setParam (Param::compLevel, 1.0f);
+    toneLevelDb (*engine, 220.0, 0.005f);
+    CHECK (toneLevelDb (*engine, 220.0, 0.005f) > quiet + 8.0);
+}
+
+TEST_CASE ("AmpEngine: the EQ cuts lows and highs and moves the mids, and is flat by default")
+{
+    auto engine = makeEngine();
+    applyTone (*engine, resolve (bareClean()));
+    engine->prepare (sr, 128);
+
+    const double low = toneLevelDb (*engine, 60.0), mid = toneLevelDb (*engine, 894.0), high = toneLevelDb (*engine, 8000.0);
+
+    // Switched on with its factory settings it changes next to nothing.
+    engine->setParam (Param::eqOn, 1.0f);
+    toneLevelDb (*engine, 894.0);
+    CHECK_NEAR (toneLevelDb (*engine, 894.0), mid, 0.5);
+    CHECK_NEAR (toneLevelDb (*engine, 8000.0), high, 1.5);
+
+    engine->setParam (Param::eqLowCut, 1.0f);       // 400 Hz
+    toneLevelDb (*engine, 60.0);
+    CHECK (toneLevelDb (*engine, 60.0) < low - 20.0);
+    CHECK_NEAR (toneLevelDb (*engine, 894.0), mid, 1.5);
+
+    engine->setParam (Param::eqHighCut, 0.0f);      // 2 kHz
+    toneLevelDb (*engine, 8000.0);
+    CHECK (toneLevelDb (*engine, 8000.0) < high - 18.0);
+
+    engine->setParam (Param::eqLowCut, 0.25f);
+    engine->setParam (Param::eqHighCut, 1.0f);
+    engine->setParam (Param::eqMid, 1.0f);          // +12 dB at 894 Hz
+    toneLevelDb (*engine, 894.0);
+    CHECK (toneLevelDb (*engine, 894.0) > mid + 8.0);
+    engine->setParam (Param::eqMid, 0.0f);          // -12 dB
+    toneLevelDb (*engine, 894.0);
+    CHECK (toneLevelDb (*engine, 894.0) < mid - 8.0);
+
+    // Off again: back to where it started.
+    engine->setParam (Param::eqOn, 0.0f);
+    toneLevelDb (*engine, 894.0);
+    CHECK_NEAR (toneLevelDb (*engine, 894.0), mid, 0.5);
+}
+
+TEST_CASE ("AmpEngine: stutter rates are note lengths")
+{
+    CHECK_NEAR (AmpEngine::stutterStepBeats (0.0f), 1.0, 1e-9);          // quarter notes
+    CHECK_NEAR (AmpEngine::stutterStepBeats (0.2f), 0.5, 1e-9);          // eighths
+    CHECK_NEAR (AmpEngine::stutterStepBeats (0.4f), 1.0 / 3.0, 1e-9);    // eighth triplets
+    CHECK_NEAR (AmpEngine::stutterStepBeats (0.6f), 0.25, 1e-9);         // sixteenths
+    CHECK_NEAR (AmpEngine::stutterStepBeats (0.8f), 1.0 / 6.0, 1e-9);    // sixteenth triplets
+    CHECK_NEAR (AmpEngine::stutterStepBeats (1.0f), 0.125, 1e-9);        // thirty-seconds
+    CHECK_NEAR (AmpEngine::stutterStepBeats (0.55f), 0.25, 1e-9);        // in between snaps to the nearest
+    CHECK_NEAR (AmpEngine::stutterStepBeats (7.0f), 0.125, 1e-9);
+    CHECK_NEAR (AmpEngine::stutterStepBeats (-1.0f), 1.0, 1e-9);
+}
+
+TEST_CASE ("AmpEngine: the stutter chops in time with the beat it is given")
+{
+    auto engine = makeEngine();
+    Tone tone = bareClean();
+    tone.values[(size_t) Param::stutterOn] = 1.0f;
+    tone.values[(size_t) Param::stutterRate] = 0.2f;     // eighths: open for a sixteenth, shut for a sixteenth
+    tone.values[(size_t) Param::stutterDepth] = 1.0f;
+    applyTone (*engine, resolve (tone));
+    engine->prepare (sr, 128);
+
+    // 120 bpm: a beat is 24000 samples, so the gate opens and shuts every 6000.
+    const auto in = sine (220.0, sr, 24000, 0.05f);
+    std::vector<float> l (in.size()), r (in.size());
+    engine->setBeat (0.0, 1.0 / 24000.0);
+    for (int pos = 0; pos < (int) in.size(); pos += 128)
+        engine->process (in.data() + pos, l.data() + pos, r.data() + pos, std::min (128, (int) in.size() - pos));
+
+    const auto db = [&] (int from, int length) { return 20.0 * std::log10 (rms (l.data() + from, length) + 1.0e-12); };
+    const double open1 = db (1000, 4000), shut1 = db (7000, 4000), open2 = db (13000, 4000), shut2 = db (19000, 4000);
+    CHECK (open1 > -60.0);
+    CHECK (shut1 < open1 - 50.0);
+    CHECK_NEAR (open2, open1, 0.5);
+    CHECK (shut2 < open1 - 50.0);
+
+    // The chop edges are rounded, not clicks: no step much bigger than the sine's own.
+    float steady = 0.0f, worst = 0.0f;
+    for (int i = 2001; i < 4000; ++i)
+        steady = std::max (steady, std::fabs (l[(size_t) i] - l[(size_t) i - 1]));
+    for (int i = 5000; i < 14000; ++i)
+        worst = std::max (worst, std::fabs (l[(size_t) i] - l[(size_t) i - 1]));
+    CHECK (worst < 1.5f * steady);
+}
+
+TEST_CASE ("AmpEngine: stutter depth sets how far it cuts, and off leaves the signal alone")
+{
+    auto engine = makeEngine();
+    Tone tone = bareClean();
+    tone.values[(size_t) Param::stutterRate] = 0.0f;     // quarter notes: open half a beat, shut half a beat
+    applyTone (*engine, resolve (tone));
+    engine->prepare (sr, 128);
+
+    const auto shutVersusOpen = [&]
+    {
+        const auto in = sine (220.0, sr, 48000, 0.02f);
+        std::vector<float> l (in.size()), r (in.size());
+        engine->setBeat (0.0, 1.0 / 24000.0);
+        for (int pos = 0; pos < (int) in.size(); pos += 128)
+            engine->process (in.data() + pos, l.data() + pos, r.data() + pos, 128);
+        // The second beat, well after any switch-on glide.
+        return 20.0 * std::log10 (rms (l.data() + 38000, 8000) / (rms (l.data() + 26000, 8000) + 1.0e-12) + 1.0e-12);
+    };
+
+    CHECK_NEAR (shutVersusOpen(), 0.0, 0.2);             // off
+
+    engine->setParam (Param::stutterOn, 1.0f);
+    engine->setParam (Param::stutterDepth, 0.5f);
+    shutVersusOpen();
+    CHECK_NEAR (shutVersusOpen(), -6.02, 0.5);
+
+    engine->setParam (Param::stutterDepth, 0.0f);
+    shutVersusOpen();
+    CHECK_NEAR (shutVersusOpen(), 0.0, 0.2);
 }

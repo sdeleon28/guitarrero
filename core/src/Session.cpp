@@ -276,6 +276,19 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
     }
 
     // --- tones, then the backing on top --------------------------------------
+    // Tempo-matched effects follow the song while it plays, and keep ticking
+    // at its tempo while it is stopped so they can be tried out.
+    if (span.playing)
+    {
+        toneRack.setBeat (span.startBeat, span.beatsPerSample);
+        idleBeat = span.startBeat + n * span.beatsPerSample;
+    }
+    else
+    {
+        const double step = playhead.audioBeatsPerSample();
+        toneRack.setBeat (idleBeat, step);
+        idleBeat += n * step;
+    }
     toneRack.process (guitar.data(), outLeft, outRight, n);
     backing.render (span, outLeft, outRight, n);
     wasPlaying = span.playing;

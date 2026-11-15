@@ -20,10 +20,25 @@ juce::String paramText (Param param, float value)
         case Param::delayMix:
         case Param::reverbMix:
         case Param::delayFeedback:  return juce::String (juce::roundToInt (value * 100.0f)) + "%";
+        case Param::compLevel:      return db (-12.0f + 24.0f * value);
+        case Param::eqMid:          return db (-12.0f + 24.0f * value);
+        case Param::eqLowCut:       return juce::String (juce::roundToInt (20.0f * std::pow (20.0f, value))) + " Hz";
+        case Param::eqMidFreq:      return juce::String (juce::roundToInt (200.0f * std::pow (20.0f, value))) + " Hz";
+        case Param::eqHighCut:      return juce::String (2.0f * std::pow (10.0f, value), 1) + " kHz";
+        case Param::stutterRate:
+        {
+            static const char* const names[] = { "1/4", "1/8", "1/8 triplet", "1/16", "1/16 triplet", "1/32" };
+            return names[juce::jlimit (0, 5, juce::roundToInt (value * 5.0f))];
+        }
+        case Param::compAmount:
+        case Param::stutterDepth:   return juce::String (juce::roundToInt (value * 100.0f)) + "%";
         case Param::boostOn:
         case Param::cabOn:
         case Param::delayOn:
-        case Param::reverbOn:       return value > 0.5f ? "On" : "Off";
+        case Param::reverbOn:
+        case Param::compOn:
+        case Param::eqOn:
+        case Param::stutterOn:      return value > 0.5f ? "On" : "Off";
         case Param::boostDrive:
         case Param::boostTone:
         case Param::boostLevel:
@@ -103,8 +118,11 @@ Param ToneEditor::switchOf (Module mod)
 {
     switch (mod)
     {
+        case Module::comp:    return Param::compOn;
         case Module::boost:   return Param::boostOn;
         case Module::cab:     return Param::cabOn;
+        case Module::eq:      return Param::eqOn;
+        case Module::stutter: return Param::stutterOn;
         case Module::delay:   return Param::delayOn;
         case Module::reverb:  return Param::reverbOn;
         case Module::input:
@@ -182,9 +200,13 @@ void ToneEditor::refresh()
     {
         const Module mod = chipModules[(size_t) i];
         chips[i]->setToggleState (mod == module, juce::dontSendNotification);
-        // A module that is switched off says so on its chip.
+        // A module that is switched off has a dimmed chip.
         const bool on = t != nullptr && moduleIsOn (mod);
-        chips[i]->setButtonText (juce::String (divague::moduleName (mod)) + (on || mod == Module::amp || mod == Module::volume ? "" : " off"));
+        if ((bool) chips[i]->getProperties().getWithDefault (buttonStyle::dimmed, false) == on)
+        {
+            chips[i]->getProperties().set (buttonStyle::dimmed, ! on);
+            chips[i]->repaint();
+        }
     }
 
     if (t != nullptr)
@@ -296,11 +318,12 @@ void ToneEditor::resized()
 
     // Chips across the top.
     auto chipRow = area.removeFromTop (36);
-    const int chipWidth = (chipRow.getWidth() - theme::gap * (chips.size() - 1)) / juce::jmax (1, chips.size());
+    const int chipGap = chipRow.getWidth() < 640 ? 4 : theme::gap;
+    const int chipWidth = (chipRow.getWidth() - chipGap * (chips.size() - 1)) / juce::jmax (1, chips.size());
     for (auto* chip : chips)
     {
         chip->setBounds (chipRow.removeFromLeft (chipWidth));
-        chipRow.removeFromLeft (theme::gap);
+        chipRow.removeFromLeft (chipGap);
     }
     area.removeFromTop (theme::gap + 4);
 

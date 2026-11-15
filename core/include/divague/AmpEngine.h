@@ -10,6 +10,7 @@
 #include "Biquad.h"
 #include "Boost.h"
 #include "CabConvolver.h"
+#include "Compressor.h"
 #include "Delay.h"
 #include "NoiseGate.h"
 #include "Reverb.h"
@@ -41,13 +42,25 @@ enum class Param : int
     reverbDecay,     // 0.4..8 s
     reverbMix,
     volume,          // output level after the effects: 0 is silent, 0.5 is unity, 1 is +12 dB
+    compOn,
+    compAmount,      // how hard the compressor squeezes
+    compLevel,       // -12..+12 dB after the compressor, 0.5 is unity
+    eqOn,
+    eqLowCut,        // 20..400 Hz
+    eqMid,           // -12..+12 dB, 0.5 is flat
+    eqMidFreq,       // 200 Hz..4 kHz
+    eqHighCut,       // 2..20 kHz
+    stutterOn,
+    stutterRate,     // 1/4, 1/8, 1/8 triplet, 1/16, 1/16 triplet, 1/32 of a bar in 4/4
+    stutterDepth,    // 0 leaves the signal alone, 1 cuts it to silence between chops
     count
 };
 
 constexpr int numParams = (int) Param::count;
 
 /// The complete signal chain:
-/// trim -> gate -> boost -> neural amp -> tone -> cab -> master -> delay -> reverb -> limiter.
+/// trim -> gate -> compressor -> boost -> neural amp -> tone -> cab -> EQ -> master -> stutter
+/// -> delay -> reverb -> volume -> limiter.
 /// Setters may be called from any thread; process() is real-time safe.
 class AmpEngine
 {
@@ -86,6 +99,17 @@ public:
     /// sound that was set up while idle is ready from its first sample.
     void snapToTargets() noexcept;
 
+    /// Where the song is at the start of the next process() call and how fast it
+    /// moves, in beats, so the stutter chops in time with it. Audio thread only.
+    void setBeat (double beat, double beatsPerSample) noexcept
+    {
+        beatNow = beat;
+        beatStep = beatsPerSample;
+    }
+
+    /// The length of one stutter step in beats for a stutterRate value.
+    static double stutterStepBeats (float rate) noexcept;
+
     /// Mono in, stereo out. Any block size is accepted.
     void process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept;
 
@@ -115,11 +139,15 @@ private:
     NoiseGate gate;
     Boost boost;
     Biquad bassEq, midEq, trebleEq, presenceEq, rumbleHp;
+    Compressor compressor;
+    Biquad eqLowCut, eqMidBand, eqHighCut;
+    double beatNow = 0.0, beatStep = 120.0 / (60.0 * 48000.0);
     Delay delay;
     Reverb reverb;
 
     // Smoothed gains
     OnePole trimSmooth, gainSmooth, masterSmooth, delayMixSmooth, reverbMixSmooth, boostBlend, cabBlend, volumeSmooth;
+    OnePole compBlend, compLevelSmooth, eqBlend, stutterBlend, stutterGate;
     float switchFade = 1.0f, switchFadeStep = 0.0f;
     bool fadingOut = false;
 
