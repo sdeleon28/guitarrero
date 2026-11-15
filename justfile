@@ -50,11 +50,16 @@ run: _configured
     cmake --build {{desktop_dir}} --target Divague
     open {{mac_app}}
 
-# Render the interface to a PNG without opening a window
-snapshot file="build/ui.png": _configured
+# Render one screen (play, mix, setlists, tones, tuner, settings) to a PNG without opening a window
+snapshot file="build/ui.png" screen="play": _configured
     cmake --build {{desktop_dir}} --target Divague
-    {{mac_app}}/Contents/MacOS/Divague --snapshot {{file}}
+    {{mac_app}}/Contents/MacOS/Divague --snapshot {{file}} --screen {{screen}}
     @echo "wrote {{file}}"
+
+# Start the real app on the real audio device for a few seconds, muted, and report how it ran
+smoke: _configured
+    cmake --build {{desktop_dir}} --target Divague
+    {{mac_app}}/Contents/MacOS/Divague --smoke-test
 
 # Generate the Xcode project for iOS
 ios-configure:

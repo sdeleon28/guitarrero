@@ -25,6 +25,11 @@ public:
         };
         const bool snapshot = has ("--snapshot") && valueOf ("--snapshot").isNotEmpty();
 
+        // Development aid: "--smoke-test" starts the real app with the real audio
+        // device, muted and without touching saved settings or the network,
+        // plays for a few seconds, reports how it went and quits.
+        const bool smokeTest = has ("--smoke-test");
+
         juce::PropertiesFile::Options options;
         options.applicationName = "Divague";
         options.filenameSuffix = ".settings";
@@ -40,7 +45,7 @@ public:
                               : Library::defaultRoot();
 
         // A snapshot must not disturb the saved settings.
-        auto* settings = snapshot ? nullptr : properties.getUserSettings();
+        auto* settings = snapshot || smokeTest ? nullptr : properties.getUserSettings();
 
         host = std::make_unique<AudioHost>();
         library = std::make_unique<Library> (root);
@@ -82,10 +87,31 @@ public:
         // The window appears straight away; audio starts once microphone access is granted.
         window = std::make_unique<MainWindow> (*controller, *sync, juce::String());
 
-        juce::RuntimePermissions::request (juce::RuntimePermissions::recordAudio, [this] (bool granted)
+        juce::RuntimePermissions::request (juce::RuntimePermissions::recordAudio, [this, smokeTest] (bool granted)
         {
             if (host == nullptr)
                 return;
+
+            if (smokeTest)
+            {
+                const auto error = granted ? host->start ({}) : juce::String ("no audio input permission");
+                host->setMuted (true);
+                controller->audioStarted();
+                controller->padTapped (0.0);
+                std::printf ("smoke test: audio %s\n", error.isEmpty() ? "started" : error.toRawUTF8());
+
+                juce::Timer::callAfterDelay (4000, [this]
+                {
+                    const auto status = host->getStatus();
+                    std::printf ("smoke test: %s, %.0f Hz, buffer %d, %d inputs, cpu %.0f%%, %d dropouts, song \"%s\" %s at beat %.1f\n",
+                                 status.deviceName.toRawUTF8(), status.sampleRate, status.bufferSize, status.numInputs,
+                                 status.cpu * 100.0, status.xruns, controller->song().title.c_str(),
+                                 controller->isPlaying() ? "playing" : "stopped", controller->position());
+                    std::fflush (stdout);
+                    quit();
+                });
+                return;
+            }
 
             const auto preferred = properties.getUserSettings()->getValue ("inputDevice");
             const auto error = granted ? host->start (preferred)
