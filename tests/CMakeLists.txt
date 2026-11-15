@@ -5,6 +5,7 @@ add_executable(divague_tests
     SongDataTests.cpp
     SongGridTests.cpp
     SongTests.cpp
+    StemPlayerTests.cpp
     ToneRackTests.cpp
     ToneTests.cpp
     TransportTests.cpp)

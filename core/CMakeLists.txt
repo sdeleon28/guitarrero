@@ -22,6 +22,7 @@ target_compile_options(nam_core PRIVATE -O3 -w)
 add_library(divague_core STATIC
     src/AmpEngine.cpp
     src/AmpModel.cpp
+    src/AudioClip.cpp
     src/Boost.cpp
     src/CabConvolver.cpp
     src/Delay.cpp
@@ -31,6 +32,7 @@ add_library(divague_core STATIC
     src/Song.cpp
     src/SongData.cpp
     src/SongGrid.cpp
+    src/StemPlayer.cpp
     src/Tone.cpp
     src/ToneRack.cpp
     src/Transport.cpp)
