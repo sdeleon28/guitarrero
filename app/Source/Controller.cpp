@@ -389,6 +389,7 @@ void Controller::selectSlot (int slot)
 {
     if (slot != ToneRack::noSlot && slotTone (slot) == nullptr)
         return;
+    tuning = false;     // choosing a tone ends tuning
     host.session().selectSlot (slot);
     if (recorder.isRecording() && slot != ToneRack::noSlot)
         recorder.switchedTo (slot, position());
@@ -548,6 +549,26 @@ void Controller::endAudition()
     else
         rack.clearSlot (auditionSlot);
     pushSongToSession (false);
+    sendChangeMessage();
+}
+
+void Controller::setTuning (bool shouldTune)
+{
+    if (shouldTune == tuning)
+        return;
+    tuning = shouldTune;
+
+    auto& rack = host.session().rack();
+    if (tuning)
+    {
+        slotBeforeTuning = rack.liveSlot();
+        rack.selectSlot (ToneRack::noSlot);
+    }
+    else if (rack.liveSlot() == ToneRack::noSlot)
+    {
+        // Unless a recorded switch or a program change picked a tone meanwhile.
+        rack.selectSlot (slotBeforeTuning);
+    }
     sendChangeMessage();
 }
 

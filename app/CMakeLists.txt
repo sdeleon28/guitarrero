@@ -31,6 +31,7 @@ target_sources(Divague PRIVATE
     Source/ui/Theme.cpp
     Source/ui/ToneEditor.cpp
     Source/ui/TonesScreen.cpp
+    Source/ui/TunerScreen.cpp
     Source/ui/Widgets.cpp)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")

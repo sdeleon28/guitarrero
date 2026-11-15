@@ -10,14 +10,14 @@ class PerformScreen;
 class MainComponent final : public juce::Component, private juce::Timer
 {
 public:
-    enum Screen { play = 0, mix, setlists, tones, settings, numScreens };
+    enum Screen { play = 0, mix, setlists, tones, tuner, settings, numScreens };
 
     MainComponent (Controller& controllerToUse, SyncService& syncToUse, const juce::String& startupError);
     ~MainComponent() override;
 
     void showScreen (Screen screen);
 
-    /// The screen with a name ("play", "mix", "setlists", "tones", "settings"), for snapshots.
+    /// The screen with a name ("play", "mix", "setlists", "tones", "tuner", "settings"), for snapshots.
     static Screen screenNamed (const juce::String& name);
 
     void paint (juce::Graphics&) override;

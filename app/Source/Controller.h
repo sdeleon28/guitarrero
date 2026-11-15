@@ -107,6 +107,11 @@ public:
     void editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit);
     void deleteTone (const std::string& toneId);
 
+    /// While tuning the guitar is silent, as a tuner pedal would make it; the
+    /// live tone returns when tuning ends.
+    void setTuning (bool shouldTune);
+    bool isTuning() const noexcept { return tuning; }
+
     // --- recording tone switches and control moves ------------------------------
     bool isRecording() const noexcept { return recorder.isRecording() || recordArmed; }
     void setRecording (bool shouldRecord);
@@ -197,6 +202,8 @@ private:
     float trim = 0.5f;
     std::string auditionId;
     int auditionSlot = 0;
+    bool tuning = false;
+    int slotBeforeTuning = 0;
 
     divague::AutomationRecorder recorder;
     bool recordArmed = false;          // record was pressed while stopped: starts with playback

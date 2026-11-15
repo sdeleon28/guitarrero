@@ -4,6 +4,7 @@
 
 #include "divague/ProgramChange.h"
 #include "divague/Session.h"
+#include "divague/Tuner.h"
 
 /// Owns the audio and MIDI devices and runs the session on them.
 class AudioHost final : private juce::AudioIODeviceCallback,
@@ -42,6 +43,7 @@ public:
 
     divague::Session& session() noexcept { return audioSession; }
     divague::ClickLatencyMeter& clickMeter() noexcept { return latencyMeter; }
+    divague::Tuner& tuner() noexcept { return pitchTuner; }
 
     /// The interface input the guitar is plugged into (0 is the first). One
     /// input feeds every tone.
@@ -99,6 +101,7 @@ private:
 
     divague::Session audioSession;
     divague::ClickLatencyMeter latencyMeter;
+    divague::Tuner pitchTuner;
     juce::AudioDeviceManager deviceManager;
     std::atomic<int> inputChannel { 0 }, clickChannel { -1 };
     std::atomic<bool> muted { false };

@@ -764,3 +764,45 @@ TEST_CASE ("Controller: changes made by a sync or an import are picked up")
     CHECK (controller.songList().size() == 3);
     CHECK (controller.song().id == "song-0");
 }
+
+TEST_CASE ("Controller: tuning silences the guitar and gives the tone back afterwards")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.selectSlot (2);
+
+    controller.setTuning (true);
+    CHECK (controller.isTuning());
+    CHECK (controller.liveSlot() == divague::ToneRack::noSlot);
+
+    // The tuner hears the guitar even though the audience does not.
+    constexpr int block = 512;
+    std::vector<float> in ((size_t) block), left ((size_t) block), right ((size_t) block);
+    float loudest = 0.0f;
+    for (int i = 0; i < 60; ++i)
+    {
+        for (int s = 0; s < block; ++s)
+            in[(size_t) s] = 0.1f * (float) std::sin (2.0 * 3.14159265358979323846 * 110.0 * (double) (i * block + s) / 48000.0);
+        rig.host->tuner().push (in.data(), block);
+        rig.host->session().process (in.data(), left.data(), right.data(), block);
+        if (i > 30)
+            for (float sample : left)
+                loudest = std::max (loudest, std::fabs (sample));
+    }
+    CHECK (loudest < 1.0e-4f);
+    const auto reading = rig.host->tuner().read();
+    REQUIRE (reading.valid);
+    CHECK (std::string (reading.name) == "A");
+
+    controller.setTuning (false);
+    CHECK (! controller.isTuning());
+    CHECK (controller.liveSlot() == 2);
+
+    // Picking a tone while tuning ends tuning on that tone.
+    controller.setTuning (true);
+    controller.selectSlot (1);
+    CHECK (! controller.isTuning());
+    CHECK (controller.liveSlot() == 1);
+    controller.setTuning (false);
+    CHECK (controller.liveSlot() == 1);
+}

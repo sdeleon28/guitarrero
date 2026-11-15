@@ -5,11 +5,12 @@
 #include "ui/SetlistsScreen.h"
 #include "ui/SettingsScreen.h"
 #include "ui/TonesScreen.h"
+#include "ui/TunerScreen.h"
 #include "ui/Widgets.h"
 
 namespace
 {
-    const char* const screenNames[] = { "Play", "Mix", "Setlists", "Tones", "Settings" };
+    const char* const screenNames[] = { "Play", "Mix", "Setlists", "Tones", "Tuner", "Settings" };
     constexpr int railWidth = 76;
 }
 
@@ -25,6 +26,7 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
     screens[mix] = std::make_unique<MixScreen> (controller);
     screens[setlists] = std::make_unique<SetlistsScreen> (controller, [this] { showScreen (play); });
     screens[tones] = std::make_unique<TonesScreen> (controller);
+    screens[tuner] = std::make_unique<TunerScreen> (controller);
     screens[settings] = std::make_unique<SettingsScreen> (controller, sync);
 
     for (int i = 0; i < numScreens; ++i)
@@ -79,6 +81,9 @@ void MainComponent::showScreen (Screen screen)
     // Leaving the tone library gives the borrowed slot back to the song.
     if (current == tones && screen != tones)
         controller.endAudition();
+
+    // The tuner silences the guitar only while it is on screen.
+    controller.setTuning (screen == tuner);
 
     current = screen;
     for (int i = 0; i < numScreens; ++i)

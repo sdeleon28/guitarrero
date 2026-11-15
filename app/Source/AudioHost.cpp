@@ -66,6 +66,7 @@ juce::String AudioHost::prepareOffline (double sampleRate, int blockSize)
         return error;
     audioSession.prepare (sampleRate, blockSize);
     latencyMeter.prepare (sampleRate);
+    pitchTuner.prepare (sampleRate);
     return {};
 }
 
@@ -254,6 +255,7 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
     audioSession.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
     latencyMeter.prepare (device->getCurrentSampleRate());
+    pitchTuner.prepare (device->getCurrentSampleRate());
 
     // What is played in time with the backing reaches the app this much late.
     audioSession.setRecordLatencySamples (device->getInputLatencyInSamples() + device->getOutputLatencyInSamples());
@@ -279,6 +281,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         const int n = juce::jmin (scratchSize, numSamples - pos);
         const float* in = (numInputChannels > 0 && inputChannelData[channel] != nullptr) ? inputChannelData[channel] + pos
                                                                                         : silence.data();
+        pitchTuner.push (in, n);
         audioSession.process (in, scratchLeft.data(), scratchRight.data(), n);
 
         for (int i = 0; i < n; ++i)
