@@ -1,0 +1,431 @@
+#include "divague/SongData.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "JsonUtil.h"
+
+namespace divague
+{
+
+using jsonutil::Json;
+
+AutomationLane* SongUserData::findLane (int slot, const std::string& param) noexcept
+{
+    for (auto& lane : lanes)
+        if (lane.slot == slot && lane.param == param)
+            return &lane;
+    return nullptr;
+}
+
+const AutomationLane* SongUserData::findLane (int slot, const std::string& param) const noexcept
+{
+    for (const auto& lane : lanes)
+        if (lane.slot == slot && lane.param == param)
+            return &lane;
+    return nullptr;
+}
+
+StemMix SongUserData::stemMix (const std::string& file) const
+{
+    const auto it = stems.find (file);
+    return it != stems.end() ? it->second : StemMix();
+}
+
+bool parseSongUserData (const std::string& text, SongUserData& data, std::string* errorMessage)
+{
+    Json doc;
+    if (! jsonutil::parseObject (text, doc, errorMessage))
+        return false;
+
+    SongUserData d;
+
+    const int pc = (int) jsonutil::numberOr (doc, "programChange", 0.0);
+    d.programChange = pc >= 1 && pc <= 127 ? pc : 0;
+
+    if (const auto slots = doc.find ("slots"); slots != doc.end() && slots->is_array())
+    {
+        for (const auto& item : *slots)
+        {
+            if ((int) d.slots.size() >= maxSongSlots)
+                break;
+            SlotAssignment slot;
+            if (item.is_object())
+            {
+                slot.tone = jsonutil::stringOr (item, "tone");
+                slot.fader = std::clamp ((float) jsonutil::numberOr (item, "fader", 1.0), 0.0f, 4.0f);
+            }
+            d.slots.push_back (std::move (slot));
+        }
+    }
+
+    if (const auto switches = doc.find ("switches"); switches != doc.end() && switches->is_array())
+        for (const auto& item : *switches)
+            if (item.is_object() && item.contains ("beat") && item["beat"].is_number())
+                d.switches.push_back ({ item["beat"].get<double>(), (int) jsonutil::numberOr (item, "slot", 0.0) });
+    tidy (d.switches);
+
+    if (const auto lanes = doc.find ("automation"); lanes != doc.end() && lanes->is_array())
+    {
+        for (const auto& item : *lanes)
+        {
+            if (! item.is_object())
+                continue;
+            AutomationLane lane;
+            lane.slot = (int) jsonutil::numberOr (item, "slot", -1.0);
+            lane.param = jsonutil::stringOr (item, "param");
+            if (lane.slot < 0 || lane.slot >= maxSongSlots || lane.param.empty())
+                continue;
+
+            if (const auto points = item.find ("points"); points != item.end() && points->is_array())
+                for (const auto& point : *points)
+                    if (point.is_array() && point.size() == 2 && point[0].is_number() && point[1].is_number())
+                        lane.points.push_back ({ point[0].get<double>(), point[1].get<float>() });
+            tidy (lane.points);
+
+            if (! lane.points.empty() && d.findLane (lane.slot, lane.param) == nullptr)
+                d.lanes.push_back (std::move (lane));
+        }
+    }
+
+    if (const auto stems = doc.find ("stems"); stems != doc.end() && stems->is_object())
+    {
+        for (const auto& [file, item] : stems->items())
+        {
+            if (! item.is_object())
+                continue;
+            StemMix mix;
+            mix.gain = std::clamp ((float) jsonutil::numberOr (item, "gain", 1.0), 0.0f, 4.0f);
+            mix.mute = jsonutil::boolOr (item, "mute", false);
+            d.stems[file] = mix;
+        }
+    }
+
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "switches", "automation", "stems" });
+    data = std::move (d);
+    return true;
+}
+
+std::string toJson (const SongUserData& data)
+{
+    Json doc = jsonutil::startDocument (data.extra);
+
+    if (data.programChange >= 1 && data.programChange <= 127)
+        doc["programChange"] = data.programChange;
+
+    Json slots = Json::array();
+    for (const auto& slot : data.slots)
+        slots.push_back ({ { "tone", slot.tone }, { "fader", slot.fader } });
+    doc["slots"] = std::move (slots);
+
+    Json switches = Json::array();
+    for (const auto& s : data.switches)
+        switches.push_back ({ { "beat", s.beat }, { "slot", s.slot } });
+    doc["switches"] = std::move (switches);
+
+    Json lanes = Json::array();
+    for (const auto& lane : data.lanes)
+    {
+        if (lane.points.empty())
+            continue;
+        Json points = Json::array();
+        for (const auto& point : lane.points)
+            points.push_back (Json::array ({ point.beat, point.value }));
+        lanes.push_back ({ { "slot", lane.slot }, { "param", lane.param }, { "points", std::move (points) } });
+    }
+    doc["automation"] = std::move (lanes);
+
+    Json stems = Json::object();
+    for (const auto& [file, mix] : data.stems)
+        stems[file] = { { "gain", mix.gain }, { "mute", mix.mute } };
+    doc["stems"] = std::move (stems);
+
+    return jsonutil::write (doc);
+}
+
+int slotAt (const std::vector<ToneSwitch>& switches, double beat) noexcept
+{
+    int slot = 0;
+    for (const auto& s : switches)
+    {
+        if (s.beat > beat)
+            break;
+        slot = s.slot;
+    }
+    return slot;
+}
+
+double nextSwitchAfter (const std::vector<ToneSwitch>& switches, double beat) noexcept
+{
+    for (const auto& s : switches)
+        if (s.beat > beat)
+            return s.beat;
+    return -1.0;
+}
+
+float valueAt (const std::vector<AutomationPoint>& points, double beat, float base, bool isSwitch) noexcept
+{
+    if (points.empty() || beat < points.front().beat)
+        return base;
+
+    // The last point at or before the beat.
+    const auto after = std::upper_bound (points.begin(), points.end(), beat,
+                                         [] (double b, const AutomationPoint& p) { return b < p.beat; });
+    const auto& here = *(after - 1);
+    if (after == points.end() || isSwitch)
+        return here.value;
+
+    const double span = after->beat - here.beat;
+    if (span <= 0.0)
+        return after->value;
+    const double t = (beat - here.beat) / span;
+    return here.value + (float) t * (after->value - here.value);
+}
+
+double quantizeBeat (double beat, double grid) noexcept
+{
+    return grid > 0.0 ? std::round (beat / grid) * grid : beat;
+}
+
+void tidy (std::vector<ToneSwitch>& switches)
+{
+    for (auto& s : switches)
+        s.beat = std::max (0.0, s.beat);
+
+    switches.erase (std::remove_if (switches.begin(), switches.end(),
+                                    [] (const ToneSwitch& s) { return s.slot < 0 || s.slot >= maxSongSlots; }),
+                    switches.end());
+
+    std::stable_sort (switches.begin(), switches.end(),
+                      [] (const ToneSwitch& a, const ToneSwitch& b) { return a.beat < b.beat; });
+
+    std::vector<ToneSwitch> kept;
+    for (size_t i = 0; i < switches.size(); ++i)
+    {
+        // Of several on one beat only the last has any effect.
+        if (i + 1 < switches.size() && switches[i + 1].beat == switches[i].beat)
+            continue;
+        const int before = kept.empty() ? 0 : kept.back().slot;
+        if (switches[i].slot != before)
+            kept.push_back (switches[i]);
+    }
+    switches = std::move (kept);
+}
+
+void tidy (std::vector<AutomationPoint>& points)
+{
+    for (auto& p : points)
+    {
+        p.beat = std::max (0.0, p.beat);
+        p.value = std::clamp (p.value, 0.0f, 1.0f);
+    }
+
+    std::stable_sort (points.begin(), points.end(),
+                      [] (const AutomationPoint& a, const AutomationPoint& b) { return a.beat < b.beat; });
+
+    std::vector<AutomationPoint> kept;
+    for (size_t i = 0; i < points.size();)
+    {
+        size_t last = i;
+        while (last + 1 < points.size() && points[last + 1].beat == points[i].beat)
+            ++last;
+        kept.push_back (points[i]);
+        if (last != i && points[last].value != points[i].value)
+            kept.push_back (points[last]);
+        i = last + 1;
+    }
+    points = std::move (kept);
+}
+
+std::vector<ToneSwitch> commitSwitchPass (const std::vector<ToneSwitch>& existing, BeatRange range,
+                                          int slotAtStart, const std::vector<ToneSwitch>& performed)
+{
+    const double start = std::max (0.0, range.start);
+    double end = std::max (start, range.end);
+
+    // A switch tapped just before stopping can snap to a beat past the stop:
+    // the pass reaches as far as its last switch.
+    for (const auto& s : performed)
+        end = std::max (end, s.beat);
+
+    std::vector<ToneSwitch> out;
+    for (const auto& s : existing)
+        if (s.beat < start || s.beat >= end)
+            out.push_back (s);
+
+    // Order matters for entries on the same beat: tidy() keeps the last one.
+    std::vector<ToneSwitch> pass;
+    pass.push_back ({ end, slotAt (existing, end) });   // carry on as before after the pass
+    pass.push_back ({ start, slotAtStart });
+    for (const auto& s : performed)
+        pass.push_back ({ std::max (start, s.beat), s.slot });
+
+    // The pass goes after what was there, so on a shared beat the pass wins.
+    out.insert (out.end(), pass.begin(), pass.end());
+    tidy (out);
+    return out;
+}
+
+std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>& existing, BeatRange range,
+                                             const std::vector<AutomationPoint>& performed, float base, bool isSwitch)
+{
+    if (performed.empty())
+        return existing;
+
+    const double start = std::max (0.0, range.start);
+    double end = std::max (start, range.end);
+    for (const auto& p : performed)
+        end = std::max (end, p.beat);
+
+    const float valueBeforePass = valueAt (existing, start, base, isSwitch);
+    const float valueAfterPass = valueAt (existing, end, base, isSwitch);
+
+    std::vector<AutomationPoint> out;
+    bool hadEarlierPoints = false;
+    for (const auto& p : existing)
+    {
+        if (p.beat < start)
+        {
+            out.push_back (p);
+            hadEarlierPoints = true;
+        }
+    }
+
+    // Hold the earlier automation up to the pass, so it does not start gliding
+    // towards the first recorded value from wherever its last point was.
+    if (hadEarlierPoints)
+        out.push_back ({ start, valueBeforePass });
+
+    float lastValue = valueBeforePass;
+    for (const auto& p : performed)
+    {
+        out.push_back ({ std::max (start, p.beat), p.value });
+        lastValue = p.value;
+    }
+
+    // Hold the last recorded value to the end of the pass, then return to what
+    // the lane did there before.
+    out.push_back ({ end, lastValue });
+    out.push_back ({ end, valueAfterPass });
+
+    for (const auto& p : existing)
+        if (p.beat > end)
+            out.push_back (p);
+
+    tidy (out);
+    return out;
+}
+
+void AutomationRecorder::start (double beat, int liveSlot)
+{
+    recording = true;
+    startBeat = lastBeat = std::max (0.0, beat);
+    slotAtStart = liveSlot;
+    performedSwitches.clear();
+    touched.clear();
+}
+
+bool AutomationRecorder::tick (double beat, bool playing) noexcept
+{
+    if (! recording)
+        return false;
+
+    // Stopped, gone backwards, or leapt further than playback could have got
+    // between two ticks: the continuous stretch is over.
+    constexpr double furthestStep = 2.0;
+    const double here = std::max (0.0, beat);
+    if (! playing || here < lastBeat - 1.0e-6 || here > lastBeat + furthestStep)
+        return false;
+
+    lastBeat = here;
+    return true;
+}
+
+void AutomationRecorder::switchedTo (int slot, double beat)
+{
+    if (! recording || slot < 0 || slot >= maxSongSlots)
+        return;
+    performedSwitches.push_back ({ std::max (startBeat, quantizeBeat (beat, grid)), slot });
+}
+
+void AutomationRecorder::paramMoved (int slot, Param param, float value, double beat)
+{
+    if (! recording || slot < 0 || slot >= maxSongSlots || param == Param::count || ! paramInfo (param).perTone)
+        return;
+
+    const double here = std::max (startBeat, beat);
+    Touched* entry = nullptr;
+    for (auto& t : touched)
+        if (t.slot == slot && t.param == param)
+            entry = &t;
+
+    if (entry == nullptr)
+    {
+        touched.push_back ({ slot, param, here, {} });
+        entry = &touched.back();
+    }
+
+    // Moves closer together than this are one move; keep the latest value.
+    constexpr double closest = 1.0 / 32.0;
+    value = std::clamp (value, 0.0f, 1.0f);
+    if (! entry->points.empty() && here - entry->points.back().beat < closest)
+        entry->points.back().value = value;
+    else
+        entry->points.push_back ({ here, value });
+}
+
+bool AutomationRecorder::isTouched (int slot, Param param) const noexcept
+{
+    for (const auto& t : touched)
+        if (t.slot == slot && t.param == param)
+            return true;
+    return false;
+}
+
+void AutomationRecorder::cancel() noexcept
+{
+    recording = false;
+    performedSwitches.clear();
+    touched.clear();
+}
+
+bool AutomationRecorder::finish (SongUserData& data, const std::function<float (int, Param)>& baseValue)
+{
+    if (! recording)
+        return false;
+    recording = false;
+
+    bool changed = false;
+    const BeatRange range { startBeat, lastBeat };
+
+    if (! range.isEmpty() || ! performedSwitches.empty())
+    {
+        auto switches = commitSwitchPass (data.switches, range, slotAtStart, performedSwitches);
+        const auto same = [] (const ToneSwitch& a, const ToneSwitch& b) { return a.beat == b.beat && a.slot == b.slot; };
+        if (! std::equal (switches.begin(), switches.end(), data.switches.begin(), data.switches.end(), same))
+        {
+            data.switches = std::move (switches);
+            changed = true;
+        }
+    }
+
+    for (const auto& t : touched)
+    {
+        const std::string id = paramId (t.param);
+        AutomationLane* lane = data.findLane (t.slot, id);
+        if (lane == nullptr)
+        {
+            data.lanes.push_back ({ t.slot, id, {} });
+            lane = &data.lanes.back();
+        }
+        const float base = baseValue ? baseValue (t.slot, t.param) : AmpEngine::defaultValue (t.param);
+        lane->points = commitLanePass (lane->points, { t.firstBeat, lastBeat }, t.points, base, paramInfo (t.param).isSwitch);
+        changed = true;
+    }
+
+    performedSwitches.clear();
+    touched.clear();
+    return changed;
+}
+
+} // namespace divague

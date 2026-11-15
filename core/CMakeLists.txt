@@ -29,6 +29,7 @@ add_library(divague_core STATIC
     src/Presets.cpp
     src/Reverb.cpp
     src/Song.cpp
+    src/SongData.cpp
     src/SongGrid.cpp
     src/Tone.cpp
     src/ToneRack.cpp

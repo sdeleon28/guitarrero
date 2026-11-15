@@ -1,0 +1,169 @@
+#pragma once
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "SongGrid.h"
+#include "Tone.h"
+
+namespace divague
+{
+
+/// Everything the app adds to an imported song (songs/<id>/user.json): which
+/// tones it uses, when they switch, parameter automation, the practice mix and
+/// the program change that launches it. See docs/library-format.md.
+
+constexpr int maxSongSlots = 4;
+
+struct SlotAssignment
+{
+    std::string tone;      // id of a tone in the library; empty for an unused slot
+    float fader = 1.0f;    // linear mix level, not automatable
+};
+
+/// From this beat on, this slot is live.
+struct ToneSwitch
+{
+    double beat = 0.0;
+    int slot = 0;
+};
+
+struct AutomationPoint
+{
+    double beat = 0.0;
+    float value = 0.0f;    // normalised 0..1
+};
+
+/// The automation of one parameter of one slot.
+struct AutomationLane
+{
+    int slot = 0;
+    std::string param;     // stable parameter id
+    std::vector<AutomationPoint> points;
+};
+
+struct StemMix
+{
+    float gain = 1.0f;
+    bool mute = false;
+};
+
+struct SongUserData
+{
+    int programChange = 0;                       // 1..127, or 0 for none
+    std::vector<SlotAssignment> slots;           // at most maxSongSlots
+    std::vector<ToneSwitch> switches;            // sorted by beat
+    std::vector<AutomationLane> lanes;
+    std::map<std::string, StemMix> stems;        // keyed by stem file
+    std::string extra;                           // unknown keys, kept for writing back
+
+    /// The lane of a slot's parameter, or nullptr when it is not automated.
+    AutomationLane* findLane (int slot, const std::string& param) noexcept;
+    const AutomationLane* findLane (int slot, const std::string& param) const noexcept;
+
+    /// The mix of a stem; the default when nothing was saved for it.
+    StemMix stemMix (const std::string& file) const;
+};
+
+bool parseSongUserData (const std::string& json, SongUserData& data, std::string* errorMessage = nullptr);
+std::string toJson (const SongUserData& data);
+
+// --- Reading automation -------------------------------------------------------
+
+/// The slot that is live at a beat: that of the last switch at or before it,
+/// or slot 0 before the first switch.
+int slotAt (const std::vector<ToneSwitch>& switches, double beat) noexcept;
+
+/// The beat of the first switch after a beat, or a negative number when there is none.
+double nextSwitchAfter (const std::vector<ToneSwitch>& switches, double beat) noexcept;
+
+/// The value of a lane at a beat. Before the first point the tone's own value
+/// (base) applies; between points the value glides, or steps for a switch-type
+/// parameter; after the last point it holds.
+float valueAt (const std::vector<AutomationPoint>& points, double beat, float base, bool isSwitch) noexcept;
+
+// --- Editing automation ---------------------------------------------------------
+
+/// The nearest multiple of grid, or the beat unchanged when grid is not positive.
+double quantizeBeat (double beat, double grid) noexcept;
+
+/// Sorts switches, keeps the last of those on the same beat and drops the ones
+/// that would not change the live slot.
+void tidy (std::vector<ToneSwitch>& switches);
+
+/// Sorts points and keeps at most two on the same beat (the value arriving and
+/// the value leaving, which is how a lane jumps).
+void tidy (std::vector<AutomationPoint>& points);
+
+/// Replaces what happens inside range with a performance. slotAtStart is the
+/// slot that was live when the pass began. After range.end the song carries on
+/// exactly as it did before the pass.
+std::vector<ToneSwitch> commitSwitchPass (const std::vector<ToneSwitch>& existing, BeatRange range,
+                                          int slotAtStart, const std::vector<ToneSwitch>& performed);
+
+/// Replaces the stretch of a lane inside range with performed points. After
+/// range.end the lane returns to the value it had there before the pass.
+std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>& existing, BeatRange range,
+                                             const std::vector<AutomationPoint>& performed, float base, bool isSwitch);
+
+// --- Recording --------------------------------------------------------------------
+
+/// Captures tone switches and control moves while a song plays and merges them
+/// into the song when the pass ends. Used from the interface thread only.
+///
+/// A pass ends when playback stops or jumps (a seek or a loop coming round), so
+/// a pass always covers one continuous stretch of the song. Tone switches are
+/// written over the whole stretch; a control is only written from the moment
+/// it is first touched, so controls left alone keep their automation.
+class AutomationRecorder
+{
+public:
+    /// Grid that recorded tone switches snap to, in beats. 0 records them where they fall.
+    void setGrid (double beats) noexcept { grid = beats; }
+    double getGrid() const noexcept { return grid; }
+
+    /// Begins a pass at a beat, with the given slot live.
+    void start (double beat, int liveSlot);
+    bool isRecording() const noexcept { return recording; }
+
+    /// Feed with the playhead regularly. Returns false once the pass has ended
+    /// (playback stopped or jumped); call finish() then.
+    bool tick (double beat, bool playing) noexcept;
+
+    /// The player switched tone.
+    void switchedTo (int slot, double beat);
+
+    /// The player moved a control of a slot.
+    void paramMoved (int slot, Param param, float value, double beat);
+
+    /// Whether a control has been touched in this pass (the engine then follows
+    /// the player's hand rather than the lane).
+    bool isTouched (int slot, Param param) const noexcept;
+
+    /// Ends the pass and merges it into the song. baseValue gives a tone's own
+    /// value for a control. Returns true when the song changed.
+    bool finish (SongUserData& data, const std::function<float (int slot, Param param)>& baseValue);
+
+    /// Ends the pass and throws it away.
+    void cancel() noexcept;
+
+private:
+    struct Touched
+    {
+        int slot = 0;
+        Param param = Param::count;
+        double firstBeat = 0.0;
+        std::vector<AutomationPoint> points;
+    };
+
+    double grid = 1.0;
+    bool recording = false;
+    double startBeat = 0.0, lastBeat = 0.0;
+    int slotAtStart = 0;
+    std::vector<ToneSwitch> performedSwitches;
+    std::vector<Touched> touched;
+};
+
+} // namespace divague

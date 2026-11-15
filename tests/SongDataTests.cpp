@@ -1,0 +1,564 @@
+#include "TestFramework.h"
+
+#include "divague/SongData.h"
+
+using namespace divague;
+
+namespace
+{
+    bool sameSwitches (const std::vector<ToneSwitch>& a, std::initializer_list<ToneSwitch> expected)
+    {
+        if (a.size() != expected.size())
+            return false;
+        size_t i = 0;
+        for (const auto& e : expected)
+        {
+            if (std::fabs (a[i].beat - e.beat) > 1e-9 || a[i].slot != e.slot)
+                return false;
+            ++i;
+        }
+        return true;
+    }
+
+    std::string describe (const std::vector<ToneSwitch>& switches)
+    {
+        std::string text;
+        for (const auto& s : switches)
+            text += "(" + std::to_string (s.beat) + " -> " + std::to_string (s.slot) + ") ";
+        return text;
+    }
+
+    std::string describe (const std::vector<AutomationPoint>& points)
+    {
+        std::string text;
+        for (const auto& p : points)
+            text += "(" + std::to_string (p.beat) + ", " + std::to_string (p.value) + ") ";
+        return text;
+    }
+
+    float baseHalf (int, Param) { return 0.5f; }
+
+    /// Feeds the recorder the playhead of uninterrupted playback between two beats.
+    void play (AutomationRecorder& recorder, double from, double to)
+    {
+        for (double beat = from; beat <= to + 1.0e-9; beat += 0.5)
+            REQUIRE (recorder.tick (beat, true));
+    }
+}
+
+#define CHECK_SWITCHES(actual, ...) \
+    do { const auto& switchesToCheck = (actual); \
+         test::report (sameSwitches (switchesToCheck, __VA_ARGS__), #actual, __FILE__, __LINE__, "got " + describe (switchesToCheck)); } while (false)
+
+// --- Document -----------------------------------------------------------------
+
+TEST_CASE ("SongData: a user.json is read in full")
+{
+    SongUserData data;
+    REQUIRE (parseSongUserData (R"({
+        "format": 1,
+        "programChange": 3,
+        "slots": [ { "tone": "rhythm-5150", "fader": 0.8 }, { "tone": "lead", "fader": 1.0 } ],
+        "switches": [ { "beat": 64.0, "slot": 1 }, { "beat": 0.0, "slot": 0 }, { "beat": 96.0, "slot": 0 } ],
+        "automation": [ { "slot": 1, "param": "delayMix", "points": [ [72.0, 0.4], [64.0, 0.0] ] } ],
+        "stems": { "drums.flac": { "gain": 0.8, "mute": false }, "guitar.flac": { "mute": true } }
+    })", data));
+
+    CHECK (data.programChange == 3);
+    REQUIRE (data.slots.size() == 2);
+    CHECK (data.slots[0].tone == "rhythm-5150");
+    CHECK_NEAR (data.slots[0].fader, 0.8, 1e-6);
+    CHECK (data.slots[1].tone == "lead");
+
+    // Sorted, and the opening "slot 0" switch says nothing so it is gone.
+    CHECK_SWITCHES (data.switches, { { 64.0, 1 }, { 96.0, 0 } });
+
+    REQUIRE (data.lanes.size() == 1);
+    CHECK (data.lanes[0].slot == 1);
+    CHECK (data.lanes[0].param == "delayMix");
+    REQUIRE (data.lanes[0].points.size() == 2);
+    CHECK_NEAR (data.lanes[0].points[0].beat, 64.0, 1e-9);
+    CHECK_NEAR (data.lanes[0].points[1].value, 0.4, 1e-6);
+    CHECK (data.findLane (1, "delayMix") == &data.lanes[0]);
+    CHECK (data.findLane (0, "delayMix") == nullptr);
+    CHECK (data.findLane (1, "gain") == nullptr);
+
+    CHECK_NEAR (data.stemMix ("drums.flac").gain, 0.8, 1e-6);
+    CHECK (! data.stemMix ("drums.flac").mute);
+    CHECK (data.stemMix ("guitar.flac").mute);
+    CHECK_NEAR (data.stemMix ("guitar.flac").gain, 1.0, 1e-6);
+    CHECK_NEAR (data.stemMix ("never-saved.flac").gain, 1.0, 1e-6);
+    CHECK (! data.stemMix ("never-saved.flac").mute);
+}
+
+TEST_CASE ("SongData: an empty document is an empty song")
+{
+    SongUserData data;
+    REQUIRE (parseSongUserData ("{}", data));
+    CHECK (data.programChange == 0);
+    CHECK (data.slots.empty());
+    CHECK (data.switches.empty());
+    CHECK (data.lanes.empty());
+    CHECK (data.stems.empty());
+}
+
+TEST_CASE ("SongData: writing and reading back gives the same data")
+{
+    SongUserData data;
+    data.programChange = 12;
+    data.slots = { { "a", 0.5f }, { "", 1.0f }, { "c", 2.0f } };
+    data.switches = { { 16.0, 2 }, { 32.5, 0 } };
+    data.lanes = { { 0, "volume", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverbOn", { { 16.0, 1.0f } } } };
+    data.stems["drums.flac"] = { 0.25f, true };
+
+    SongUserData again;
+    REQUIRE (parseSongUserData (toJson (data), again));
+    CHECK (again.programChange == 12);
+    REQUIRE (again.slots.size() == 3);
+    CHECK (again.slots[1].tone.empty());
+    CHECK_NEAR (again.slots[2].fader, 2.0, 1e-6);
+    CHECK_SWITCHES (again.switches, { { 16.0, 2 }, { 32.5, 0 } });
+    REQUIRE (again.lanes.size() == 2);
+    CHECK (again.lanes[1].param == "reverbOn");
+    CHECK_NEAR (again.lanes[0].points[1].value, 0.75, 1e-6);
+    CHECK (again.stemMix ("drums.flac").mute);
+    CHECK_NEAR (again.stemMix ("drums.flac").gain, 0.25, 1e-6);
+}
+
+TEST_CASE ("SongData: bad values are dropped or brought into range")
+{
+    SongUserData data;
+    REQUIRE (parseSongUserData (R"({
+        "programChange": 900,
+        "slots": [ {"tone":"a","fader":-2}, "junk", {"tone":"c"}, {"tone":"d"}, {"tone":"e"}, {"tone":"f"} ],
+        "switches": [ { "beat": 8, "slot": 9 }, { "beat": -4, "slot": 1 }, { "slot": 2 }, "junk", { "beat": 4, "slot": 2 } ],
+        "automation": [
+            { "slot": 7, "param": "gain", "points": [[0, 0.5]] },
+            { "slot": 0, "param": "", "points": [[0, 0.5]] },
+            { "slot": 0, "param": "gain", "points": [] },
+            { "slot": 0, "param": "gain", "points": [[4, 7.0], [2, -1.0], ["x", 1], [1]] },
+            { "slot": 0, "param": "gain", "points": [[0, 0.1]] }
+        ],
+        "stems": { "a.flac": { "gain": 99 }, "b.flac": "junk" }
+    })", data));
+
+    CHECK (data.programChange == 0);
+    REQUIRE (data.slots.size() == 4);
+    CHECK_NEAR (data.slots[0].fader, 0.0, 1e-6);
+    CHECK (data.slots[1].tone.empty());
+    CHECK_SWITCHES (data.switches, { { 0.0, 1 }, { 4.0, 2 } });
+
+    REQUIRE (data.lanes.size() == 1); // the first usable gain lane; the duplicate is ignored
+    REQUIRE (data.lanes[0].points.size() == 2);
+    CHECK_NEAR (data.lanes[0].points[0].beat, 2.0, 1e-9);
+    CHECK_NEAR (data.lanes[0].points[0].value, 0.0, 1e-6);
+    CHECK_NEAR (data.lanes[0].points[1].value, 1.0, 1e-6);
+
+    CHECK_NEAR (data.stemMix ("a.flac").gain, 4.0, 1e-6);
+    CHECK (data.stems.count ("b.flac") == 0);
+}
+
+TEST_CASE ("SongData: keys and parameters from a newer version survive a load and save")
+{
+    SongUserData data;
+    REQUIRE (parseSongUserData (R"({ "format": 1, "slots": [], "lyrics": "la la la",
+        "automation": [ { "slot": 0, "param": "tubeSag", "points": [[0, 0.3]] } ] })", data));
+    REQUIRE (data.lanes.size() == 1);
+
+    const std::string written = toJson (data);
+    CHECK (written.find ("la la la") != std::string::npos);
+    CHECK (written.find ("tubeSag") != std::string::npos);
+}
+
+TEST_CASE ("SongData: unusable documents are rejected")
+{
+    SongUserData data;
+    data.programChange = 5;
+    std::string error;
+    CHECK (! parseSongUserData ("nope", data, &error));
+    CHECK (! error.empty());
+    CHECK (! parseSongUserData ("[]", data));
+    CHECK (data.programChange == 5);
+}
+
+// --- Reading ------------------------------------------------------------------
+
+TEST_CASE ("Automation: the live slot follows the switches")
+{
+    const std::vector<ToneSwitch> switches = { { 16.0, 1 }, { 32.0, 3 }, { 48.0, 0 } };
+    CHECK (slotAt (switches, -1.0) == 0);
+    CHECK (slotAt (switches, 0.0) == 0);
+    CHECK (slotAt (switches, 15.99) == 0);
+    CHECK (slotAt (switches, 16.0) == 1);
+    CHECK (slotAt (switches, 40.0) == 3);
+    CHECK (slotAt (switches, 1000.0) == 0);
+    CHECK (slotAt ({}, 10.0) == 0);
+
+    CHECK_NEAR (nextSwitchAfter (switches, -5.0), 16.0, 1e-9);
+    CHECK_NEAR (nextSwitchAfter (switches, 16.0), 32.0, 1e-9);
+    CHECK_NEAR (nextSwitchAfter (switches, 31.9), 32.0, 1e-9);
+    CHECK (nextSwitchAfter (switches, 48.0) < 0.0);
+    CHECK (nextSwitchAfter ({}, 0.0) < 0.0);
+}
+
+TEST_CASE ("Automation: a lane glides between points and holds outside them")
+{
+    const std::vector<AutomationPoint> points = { { 8.0, 0.2f }, { 16.0, 0.6f }, { 24.0, 0.6f }, { 28.0, 0.0f } };
+
+    CHECK_NEAR (valueAt (points, 0.0, 0.9f, false), 0.9, 1e-6);   // the tone's own value before the lane starts
+    CHECK_NEAR (valueAt (points, 7.99, 0.9f, false), 0.9, 1e-6);
+    CHECK_NEAR (valueAt (points, 8.0, 0.9f, false), 0.2, 1e-6);
+    CHECK_NEAR (valueAt (points, 12.0, 0.9f, false), 0.4, 1e-6);
+    CHECK_NEAR (valueAt (points, 16.0, 0.9f, false), 0.6, 1e-6);
+    CHECK_NEAR (valueAt (points, 20.0, 0.9f, false), 0.6, 1e-6);
+    CHECK_NEAR (valueAt (points, 26.0, 0.9f, false), 0.3, 1e-6);
+    CHECK_NEAR (valueAt (points, 28.0, 0.9f, false), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (points, 500.0, 0.9f, false), 0.0, 1e-6);
+    CHECK_NEAR (valueAt ({}, 10.0, 0.9f, false), 0.9, 1e-6);
+}
+
+TEST_CASE ("Automation: a switch-type lane steps")
+{
+    const std::vector<AutomationPoint> points = { { 8.0, 1.0f }, { 16.0, 0.0f } };
+    CHECK_NEAR (valueAt (points, 4.0, 0.0f, true), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (points, 8.0, 0.0f, true), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (points, 15.99, 0.0f, true), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (points, 16.0, 0.0f, true), 0.0, 1e-6);
+}
+
+TEST_CASE ("Automation: two points on one beat make a jump")
+{
+    const std::vector<AutomationPoint> points = { { 0.0, 0.2f }, { 8.0, 0.2f }, { 8.0, 0.8f }, { 16.0, 0.8f } };
+    CHECK_NEAR (valueAt (points, 7.999, 0.5f, false), 0.2, 1e-3);
+    CHECK_NEAR (valueAt (points, 8.0, 0.5f, false), 0.8, 1e-6);
+    CHECK_NEAR (valueAt (points, 8.001, 0.5f, false), 0.8, 1e-6);
+}
+
+// --- Editing -------------------------------------------------------------------
+
+TEST_CASE ("Automation: beats snap to the nearest grid line")
+{
+    CHECK_NEAR (quantizeBeat (3.4, 1.0), 3.0, 1e-9);
+    CHECK_NEAR (quantizeBeat (3.5, 1.0), 4.0, 1e-9);
+    CHECK_NEAR (quantizeBeat (3.6, 1.0), 4.0, 1e-9);
+    CHECK_NEAR (quantizeBeat (5.9, 4.0), 4.0, 1e-9);
+    CHECK_NEAR (quantizeBeat (6.1, 4.0), 8.0, 1e-9);
+    CHECK_NEAR (quantizeBeat (3.4, 0.25), 3.5, 1e-9);
+    CHECK_NEAR (quantizeBeat (3.37, 0.0), 3.37, 1e-9);
+    CHECK_NEAR (quantizeBeat (3.37, -1.0), 3.37, 1e-9);
+}
+
+TEST_CASE ("Automation: tidying switches sorts them and drops the ones that change nothing")
+{
+    std::vector<ToneSwitch> switches = { { 32.0, 1 }, { 8.0, 1 }, { 16.0, 1 }, { 0.0, 0 }, { 24.0, 2 }, { 24.0, 0 }, { 40.0, 1 } };
+    tidy (switches);
+    // 0->0 at the start says nothing; 16 repeats slot 1; of the two on beat 24 the later (slot 0) wins.
+    CHECK_SWITCHES (switches, { { 8.0, 1 }, { 24.0, 0 }, { 32.0, 1 } });
+}
+
+TEST_CASE ("Automation: tidying points sorts them and keeps a jump as two points")
+{
+    std::vector<AutomationPoint> points = { { 8.0, 0.1f }, { 4.0, 0.5f }, { 8.0, 0.2f }, { 8.0, 0.9f }, { 2.0, 3.0f }, { 12.0, 0.3f }, { 12.0, 0.3f } };
+    tidy (points);
+    REQUIRE (points.size() == 5);
+    CHECK_NEAR (points[0].beat, 2.0, 1e-9);
+    CHECK_NEAR (points[0].value, 1.0, 1e-6);
+    CHECK_NEAR (points[2].beat, 8.0, 1e-9);
+    CHECK_NEAR (points[2].value, 0.1, 1e-6);
+    CHECK_NEAR (points[3].beat, 8.0, 1e-9);
+    CHECK_NEAR (points[3].value, 0.9, 1e-6);
+    CHECK_NEAR (points[4].beat, 12.0, 1e-9); // two equal points on one beat are one
+}
+
+TEST_CASE ("Automation: a switch pass replaces its stretch and leaves the rest of the song alone")
+{
+    const std::vector<ToneSwitch> existing = { { 8.0, 1 }, { 20.0, 2 }, { 28.0, 3 }, { 40.0, 0 }, { 64.0, 1 } };
+
+    // Record from beat 16 to 48 starting on slot 1, switching to 0 at 24 and 1 at 32.
+    const auto result = commitSwitchPass (existing, { 16.0, 48.0 }, 1, { { 24.0, 0 }, { 32.0, 1 } });
+
+    // Before 16 untouched; 20 and 28 and 40 replaced by the pass; at 48 the song
+    // returns to what it was doing there (slot 0 since beat 40); 64 untouched.
+    CHECK_SWITCHES (result, { { 8.0, 1 }, { 24.0, 0 }, { 32.0, 1 }, { 48.0, 0 }, { 64.0, 1 } });
+
+    // The rest of the song is exactly as it was.
+    for (double beat : { 0.0, 8.0, 15.9, 48.0, 60.0, 64.0, 100.0 })
+        CHECK (slotAt (result, beat) == slotAt (existing, beat));
+}
+
+TEST_CASE ("Automation: a pass that plays through without switching wipes its stretch")
+{
+    const std::vector<ToneSwitch> existing = { { 8.0, 1 }, { 20.0, 2 }, { 40.0, 3 } };
+    const auto result = commitSwitchPass (existing, { 16.0, 32.0 }, 1, {});
+    CHECK_SWITCHES (result, { { 8.0, 1 }, { 32.0, 2 }, { 40.0, 3 } });
+}
+
+TEST_CASE ("Automation: the slot live at the start of a pass is written at its start")
+{
+    // The song says slot 0 at beat 16, but the player had switched to slot 2 by hand before recording.
+    const auto result = commitSwitchPass ({}, { 16.0, 32.0 }, 2, { { 24.0, 1 } });
+    CHECK_SWITCHES (result, { { 16.0, 2 }, { 24.0, 1 }, { 32.0, 0 } });
+}
+
+TEST_CASE ("Automation: a first pass on an empty song")
+{
+    const auto result = commitSwitchPass ({}, { 0.0, 64.0 }, 0, { { 16.0, 1 }, { 32.0, 0 }, { 48.0, 2 } });
+    CHECK_SWITCHES (result, { { 16.0, 1 }, { 32.0, 0 }, { 48.0, 2 }, { 64.0, 0 } });
+}
+
+TEST_CASE ("Automation: a switch that snaps past the end of the pass is kept")
+{
+    const std::vector<ToneSwitch> existing = { { 40.0, 3 } };
+    // Stopped at 31.8 having tapped slot 1 at 31.7, which snapped to 32.
+    const auto result = commitSwitchPass (existing, { 16.0, 31.8 }, 0, { { 32.0, 1 } });
+    CHECK_SWITCHES (result, { { 32.0, 1 }, { 40.0, 3 } });
+}
+
+TEST_CASE ("Automation: switches performed before the start of the pass land on its start")
+{
+    const auto result = commitSwitchPass ({}, { 16.0, 32.0 }, 0, { { 15.0, 2 } });
+    CHECK_SWITCHES (result, { { 16.0, 2 }, { 32.0, 0 } });
+}
+
+TEST_CASE ("Automation: a lane pass replaces its stretch and returns to the old value after it")
+{
+    const std::vector<AutomationPoint> existing = { { 0.0, 0.2f }, { 64.0, 0.2f }, { 64.0, 0.9f }, { 96.0, 0.9f } };
+
+    // Touch the control at beat 16, ride it up to 0.7 by beat 24, stop at 32.
+    const auto result = commitLanePass (existing, { 16.0, 32.0 }, { { 16.0, 0.5f }, { 24.0, 0.7f } }, 0.5f, false);
+
+    std::printf ("    %s\n", describe (result).c_str());
+    CHECK_NEAR (valueAt (result, 8.0, 0.5f, false), 0.2, 1e-6);     // untouched before
+    CHECK_NEAR (valueAt (result, 15.99, 0.5f, false), 0.2, 1e-3);   // no glide into the pass
+    CHECK_NEAR (valueAt (result, 16.0, 0.5f, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (result, 20.0, 0.5f, false), 0.6, 1e-6);
+    CHECK_NEAR (valueAt (result, 24.0, 0.5f, false), 0.7, 1e-6);
+    CHECK_NEAR (valueAt (result, 30.0, 0.5f, false), 0.7, 1e-6);    // held to the end of the pass
+    CHECK_NEAR (valueAt (result, 32.0, 0.5f, false), 0.2, 1e-6);    // then back to what it was
+    CHECK_NEAR (valueAt (result, 50.0, 0.5f, false), 0.2, 1e-6);
+    CHECK_NEAR (valueAt (result, 64.0, 0.5f, false), 0.9, 1e-6);    // later automation untouched
+    CHECK_NEAR (valueAt (result, 96.0, 0.5f, false), 0.9, 1e-6);
+}
+
+TEST_CASE ("Automation: the first pass on a control starts a lane and leaves the song before it on the tone's value")
+{
+    const auto result = commitLanePass ({}, { 16.0, 32.0 }, { { 16.0, 0.8f }, { 20.0, 0.9f } }, 0.5f, false);
+    REQUIRE (! result.empty());
+    CHECK_NEAR (result.front().beat, 16.0, 1e-9);
+
+    // A different base shows that nothing is written before the pass.
+    CHECK_NEAR (valueAt (result, 8.0, 0.33f, false), 0.33, 1e-6);
+    CHECK_NEAR (valueAt (result, 18.0, 0.33f, false), 0.85, 1e-6);
+    CHECK_NEAR (valueAt (result, 32.0, 0.33f, false), 0.5, 1e-6);   // back to the tone's value as it was when recorded
+}
+
+TEST_CASE ("Automation: a pass in which the control was not moved changes nothing")
+{
+    const std::vector<AutomationPoint> existing = { { 0.0, 0.2f }, { 64.0, 0.9f } };
+    const auto result = commitLanePass (existing, { 16.0, 32.0 }, {}, 0.5f, false);
+    REQUIRE (result.size() == existing.size());
+    CHECK_NEAR (result[1].value, 0.9, 1e-6);
+}
+
+TEST_CASE ("Automation: a switch-type lane pass steps on and back off")
+{
+    // Delay off in the tone; switch it on at beat 16, record until 32.
+    const auto result = commitLanePass ({}, { 16.0, 32.0 }, { { 16.0, 1.0f } }, 0.0f, true);
+    CHECK_NEAR (valueAt (result, 8.0, 0.0f, true), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (result, 16.0, 0.0f, true), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (result, 31.9, 0.0f, true), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (result, 32.0, 0.0f, true), 0.0, 1e-6);
+}
+
+// --- Recorder ------------------------------------------------------------------
+
+TEST_CASE ("Recorder: tone switches snap to the grid and are merged when the pass ends")
+{
+    SongUserData data;
+    AutomationRecorder recorder;
+    recorder.setGrid (1.0);
+    CHECK (! recorder.isRecording());
+
+    recorder.start (0.0, 0);
+    CHECK (recorder.isRecording());
+    play (recorder, 0.0, 15.5);
+    recorder.switchedTo (1, 15.8);    // a little early
+    play (recorder, 16.0, 32.0);
+    recorder.switchedTo (2, 32.3);    // a little late
+    play (recorder, 32.5, 33.0);
+    CHECK (! recorder.tick (33.0, false));  // stopped
+
+    CHECK (recorder.finish (data, baseHalf));
+    CHECK (! recorder.isRecording());
+    CHECK_SWITCHES (data.switches, { { 16.0, 1 }, { 32.0, 2 }, { 33.0, 0 } });
+}
+
+TEST_CASE ("Recorder: with the grid off switches stay where they were played")
+{
+    SongUserData data;
+    AutomationRecorder recorder;
+    recorder.setGrid (0.0);
+    recorder.start (0.0, 0);
+    play (recorder, 0.0, 15.5);
+    recorder.switchedTo (1, 15.8);
+    play (recorder, 16.0, 17.0);
+    recorder.tick (17.0, false);
+    recorder.finish (data, baseHalf);
+    REQUIRE (data.switches.size() == 2);
+    CHECK_NEAR (data.switches[0].beat, 15.8, 1e-9);
+    CHECK_NEAR (data.switches[1].beat, 17.0, 1e-9);
+}
+
+TEST_CASE ("Recorder: a bar grid puts switches on bar lines")
+{
+    SongUserData data;
+    AutomationRecorder recorder;
+    recorder.setGrid (4.0);
+    CHECK_NEAR (recorder.getGrid(), 4.0, 1e-9);
+    recorder.start (0.0, 0);
+    play (recorder, 0.0, 14.5);
+    recorder.switchedTo (3, 14.5);
+    play (recorder, 15.0, 19.0);
+    recorder.tick (19.0, false);
+    recorder.finish (data, baseHalf);
+    CHECK_SWITCHES (data.switches, { { 16.0, 3 }, { 19.0, 0 } });
+}
+
+TEST_CASE ("Recorder: the pass ends when playback jumps")
+{
+    AutomationRecorder recorder;
+    recorder.start (8.0, 0);
+    CHECK (recorder.tick (8.5, true));
+    CHECK (recorder.tick (9.0, true));
+    CHECK (! recorder.tick (4.0, true));    // a loop came round
+
+    recorder.start (8.0, 0);
+    CHECK (recorder.tick (8.5, true));
+    CHECK (! recorder.tick (40.0, true));   // a seek landed
+}
+
+TEST_CASE ("Recorder: a pass only overwrites the stretch it covered")
+{
+    SongUserData data;
+    data.switches = { { 8.0, 1 }, { 40.0, 2 }, { 80.0, 3 } };
+
+    AutomationRecorder recorder;
+    recorder.setGrid (1.0);
+    recorder.start (32.0, slotAt (data.switches, 32.0));
+    recorder.tick (33.0, true);
+    recorder.switchedTo (0, 36.0);
+    for (double beat = 34.0; beat <= 48.0; beat += 1.0)
+        recorder.tick (beat, true);
+    recorder.tick (48.0, false);
+    CHECK (recorder.finish (data, baseHalf));
+
+    CHECK_SWITCHES (data.switches, { { 8.0, 1 }, { 36.0, 0 }, { 48.0, 2 }, { 80.0, 3 } });
+}
+
+TEST_CASE ("Recorder: only controls that were touched are written")
+{
+    SongUserData data;
+    data.lanes.push_back ({ 0, "gain", { { 0.0, 0.3f }, { 64.0, 0.3f } } });
+
+    AutomationRecorder recorder;
+    recorder.start (0.0, 0);
+    recorder.tick (1.0, true);
+    CHECK (! recorder.isTouched (1, Param::volume));
+
+    recorder.paramMoved (1, Param::volume, 0.6f, 16.0);
+    CHECK (recorder.isTouched (1, Param::volume));
+    CHECK (! recorder.isTouched (0, Param::volume));
+    CHECK (! recorder.isTouched (1, Param::gain));
+    for (double beat = 2.0; beat <= 20.0; beat += 1.0)
+        recorder.tick (beat, true);
+    recorder.paramMoved (1, Param::volume, 0.8f, 20.0);
+    for (double beat = 21.0; beat <= 32.0; beat += 1.0)
+        recorder.tick (beat, true);
+    recorder.tick (32.0, false);
+    CHECK (recorder.finish (data, baseHalf));
+
+    REQUIRE (data.lanes.size() == 2);
+    const AutomationLane* gain = data.findLane (0, "gain");
+    REQUIRE (gain != nullptr);
+    CHECK (gain->points.size() == 2);   // left alone
+
+    const AutomationLane* volume = data.findLane (1, "volume");
+    REQUIRE (volume != nullptr);
+    CHECK_NEAR (valueAt (volume->points, 8.0, 0.5f, false), 0.5, 1e-6);    // before the touch: the tone's value
+    CHECK_NEAR (valueAt (volume->points, 16.0, 0.5f, false), 0.6, 1e-6);
+    CHECK_NEAR (valueAt (volume->points, 18.0, 0.5f, false), 0.7, 1e-6);
+    CHECK_NEAR (valueAt (volume->points, 25.0, 0.5f, false), 0.8, 1e-6);
+    CHECK_NEAR (valueAt (volume->points, 32.0, 0.5f, false), 0.5, 1e-6);   // back to the tone's value after the pass
+}
+
+TEST_CASE ("Recorder: a flurry of moves in one instant is one point")
+{
+    SongUserData data;
+    AutomationRecorder recorder;
+    recorder.start (0.0, 0);
+    play (recorder, 0.0, 4.0);
+    for (int i = 0; i < 50; ++i)
+        recorder.paramMoved (0, Param::gain, 0.2f + 0.01f * (float) i, 4.0 + 0.0001 * i);
+    play (recorder, 4.5, 6.0);
+    recorder.tick (6.0, false);
+    recorder.finish (data, baseHalf);
+
+    const AutomationLane* lane = data.findLane (0, "gain");
+    REQUIRE (lane != nullptr);
+    CHECK (lane->points.size() <= 3);
+    CHECK_NEAR (valueAt (lane->points, 4.5, 0.5f, false), 0.69, 1e-3);   // the last of the flurry
+}
+
+TEST_CASE ("Recorder: device settings and nonsense are not recorded")
+{
+    SongUserData data;
+    AutomationRecorder recorder;
+    recorder.start (0.0, 0);
+    recorder.tick (1.0, true);
+    recorder.paramMoved (0, Param::inputTrim, 0.9f, 2.0);
+    recorder.paramMoved (0, Param::count, 0.9f, 2.0);
+    recorder.paramMoved (7, Param::gain, 0.9f, 2.0);
+    recorder.switchedTo (9, 2.0);
+    recorder.switchedTo (-1, 2.0);
+    recorder.tick (4.0, true);
+    recorder.tick (4.0, false);
+    recorder.finish (data, baseHalf);
+
+    CHECK (data.lanes.empty());
+    CHECK (data.switches.empty());
+}
+
+TEST_CASE ("Recorder: nothing is recorded outside a pass, and a cancelled pass leaves no trace")
+{
+    SongUserData data;
+    data.switches = { { 8.0, 1 } };
+    AutomationRecorder recorder;
+
+    recorder.switchedTo (2, 4.0);
+    recorder.paramMoved (0, Param::gain, 0.9f, 4.0);
+    CHECK (! recorder.tick (5.0, true));
+    CHECK (! recorder.finish (data, baseHalf));
+    CHECK_SWITCHES (data.switches, { { 8.0, 1 } });
+
+    recorder.start (0.0, 0);
+    recorder.tick (1.0, true);
+    recorder.switchedTo (3, 4.0);
+    recorder.paramMoved (0, Param::gain, 0.9f, 4.0);
+    recorder.cancel();
+    CHECK (! recorder.isRecording());
+    CHECK (! recorder.finish (data, baseHalf));
+    CHECK_SWITCHES (data.switches, { { 8.0, 1 } });
+    CHECK (data.lanes.empty());
+}
+
+TEST_CASE ("Recorder: a pass over a stretch that already matches reports no change")
+{
+    SongUserData data;
+    AutomationRecorder recorder;
+    recorder.start (0.0, 0);
+    recorder.tick (1.0, true);
+    recorder.tick (2.0, true);
+    recorder.tick (2.0, false);
+    CHECK (! recorder.finish (data, baseHalf));
+    CHECK (data.switches.empty());
+}
