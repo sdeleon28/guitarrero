@@ -1,0 +1,214 @@
+#include "TestFramework.h"
+
+#include "divague/SongGrid.h"
+
+using namespace divague;
+
+namespace
+{
+    /// A 4/4 song whose sections start at the given bars.
+    Song makeSong (std::initializer_list<int> sectionStartBars, int totalBars, int numerator = 4, int denominator = 4)
+    {
+        Song song;
+        song.id = "test";
+        song.numerator = numerator;
+        song.denominator = denominator;
+        const double bar = song.beatsPerBar();
+        std::uint32_t colour = 0x100000;
+        for (int startBar : sectionStartBars)
+        {
+            song.sections.push_back ({ "S" + std::to_string (song.sections.size()), startBar * bar, colour });
+            colour += 0x100000;
+        }
+        song.lengthBeats = totalBars * bar;
+        return song;
+    }
+
+    /// Pads must tile the song exactly: no gaps, no overlaps, nothing empty.
+    void checkTiles (const std::vector<Pad>& pads, const Song& song)
+    {
+        REQUIRE (! pads.empty());
+        CHECK_NEAR (pads.front().startBeat, 0.0, 1e-9);
+        CHECK_NEAR (pads.back().endBeat, song.lengthBeats, 1e-9);
+        for (size_t i = 0; i < pads.size(); ++i)
+        {
+            CHECK (pads[i].endBeat > pads[i].startBeat);
+            if (i > 0)
+                CHECK_NEAR (pads[i].startBeat, pads[i - 1].endBeat, 1e-9);
+        }
+    }
+}
+
+TEST_CASE ("SongGrid: one pad per bar, coloured by section")
+{
+    const Song song = makeSong ({ 0, 4 }, 6);
+    const auto pads = buildPads (song, 1);
+
+    REQUIRE (pads.size() == 6);
+    checkTiles (pads, song);
+    for (int i = 0; i < 6; ++i)
+    {
+        CHECK_NEAR (pads[(size_t) i].startBeat, i * 4.0, 1e-9);
+        CHECK_NEAR (pads[(size_t) i].endBeat, (i + 1) * 4.0, 1e-9);
+        CHECK (pads[(size_t) i].section == (i < 4 ? 0 : 1));
+        CHECK (pads[(size_t) i].colour == (i < 4 ? 0x100000u : 0x200000u));
+    }
+}
+
+TEST_CASE ("SongGrid: coarser resolutions merge bars but never across sections")
+{
+    const Song song = makeSong ({ 0, 6, 8 }, 16);
+    const auto pads = buildPads (song, 4);
+
+    // Section 0 (6 bars): 4 + 2. Section 1 (2 bars): 2. Section 2 (8 bars): 4 + 4.
+    REQUIRE (pads.size() == 5);
+    checkTiles (pads, song);
+    CHECK_NEAR (pads[0].endBeat, 16.0, 1e-9);
+    CHECK_NEAR (pads[1].endBeat, 24.0, 1e-9);
+    CHECK (pads[1].section == 0);
+    CHECK_NEAR (pads[2].startBeat, 24.0, 1e-9);
+    CHECK_NEAR (pads[2].endBeat, 32.0, 1e-9);
+    CHECK (pads[2].section == 1);
+    CHECK (pads[3].section == 2);
+    CHECK_NEAR (pads[4].endBeat, 64.0, 1e-9);
+}
+
+TEST_CASE ("SongGrid: the first pad of every section starts exactly at the section")
+{
+    const Song song = makeSong ({ 0, 3, 7, 12 }, 20);
+    for (int bars : { 1, 2, 4, 8, 16, 32 })
+    {
+        const auto pads = buildPads (song, bars);
+        checkTiles (pads, song);
+        for (int s = 0; s < (int) song.sections.size(); ++s)
+        {
+            bool found = false;
+            for (const auto& pad : pads)
+                if (pad.section == s && std::fabs (pad.startBeat - song.sections[(size_t) s].beat) < 1e-9)
+                    found = true;
+            CHECK (found);
+        }
+    }
+}
+
+TEST_CASE ("SongGrid: a trailing partial bar gets a short pad")
+{
+    Song song = makeSong ({ 0 }, 4);
+    song.lengthBeats = 14.0; // three and a half bars
+    const auto pads = buildPads (song, 1);
+    REQUIRE (pads.size() == 4);
+    checkTiles (pads, song);
+    CHECK_NEAR (pads[3].startBeat, 12.0, 1e-9);
+    CHECK_NEAR (pads[3].endBeat, 14.0, 1e-9);
+}
+
+TEST_CASE ("SongGrid: a section starting inside a bar opens with a short pad")
+{
+    Song song = makeSong ({ 0 }, 8);
+    song.sections.push_back ({ "Pickup", 10.0, 0x00ff00 }); // half way through bar 3
+
+    const auto fine = buildPads (song, 1);
+    checkTiles (fine, song);
+    REQUIRE (fine.size() == 9);
+    CHECK_NEAR (fine[2].endBeat, 10.0, 1e-9);   // bar 3 of the first section is cut short
+    CHECK_NEAR (fine[3].startBeat, 10.0, 1e-9); // the pickup lasts until the bar line
+    CHECK_NEAR (fine[3].endBeat, 12.0, 1e-9);
+    CHECK (fine[3].section == 1);
+    CHECK_NEAR (fine[4].startBeat, 12.0, 1e-9);
+    CHECK_NEAR (fine[4].endBeat, 16.0, 1e-9);
+
+    const auto coarse = buildPads (song, 2);
+    checkTiles (coarse, song);
+    CHECK_NEAR (coarse[2].startBeat, 10.0, 1e-9);
+    CHECK_NEAR (coarse[2].endBeat, 12.0, 1e-9);
+    CHECK_NEAR (coarse[3].endBeat, 20.0, 1e-9);
+}
+
+TEST_CASE ("SongGrid: other time signatures use their own bar length")
+{
+    const Song song = makeSong ({ 0, 2 }, 4, 6, 8);
+    const auto pads = buildPads (song, 1);
+    REQUIRE (pads.size() == 4);
+    checkTiles (pads, song);
+    CHECK_NEAR (pads[0].endBeat, 3.0, 1e-9);
+    CHECK (pads[2].section == 1);
+}
+
+TEST_CASE ("SongGrid: an empty or broken song has no pads")
+{
+    Song song;
+    CHECK (buildPads (song, 1).empty());
+    song = makeSong ({ 0 }, 0);
+    CHECK (buildPads (song, 1).empty());
+}
+
+TEST_CASE ("SongGrid: out of range resolutions are clamped")
+{
+    const Song song = makeSong ({ 0 }, 64);
+    CHECK (buildPads (song, 0).size() == 64);
+    CHECK (buildPads (song, -5).size() == 64);
+    CHECK (buildPads (song, 1000).size() == 2);
+}
+
+TEST_CASE ("SongGrid: the fitted resolution is the finest that fits")
+{
+    CHECK (fitBarsPerPad (makeSong ({ 0 }, 48), 64) == 1);
+    CHECK (fitBarsPerPad (makeSong ({ 0 }, 64), 64) == 1);
+    CHECK (fitBarsPerPad (makeSong ({ 0 }, 65), 64) == 2);
+    CHECK (fitBarsPerPad (makeSong ({ 0 }, 128), 64) == 2);
+    CHECK (fitBarsPerPad (makeSong ({ 0 }, 200), 64) == 4);
+    CHECK (fitBarsPerPad (makeSong ({ 0 }, 100000), 64) == 32);
+
+    // Section boundaries cost pads, so the fit counts real pads rather than bars.
+    const Song choppy = makeSong ({ 0, 3, 6, 9, 12, 15, 18, 21 }, 24);
+    CHECK (fitBarsPerPad (choppy, 24) == 1);
+    CHECK ((int) buildPads (choppy, fitBarsPerPad (choppy, 12)).size() <= 12);
+    CHECK (fitBarsPerPad (choppy, 12) == 4);
+}
+
+TEST_CASE ("SongGrid: zooming steps through powers of two and stops at the ends")
+{
+    CHECK (coarserBarsPerPad (1) == 2);
+    CHECK (coarserBarsPerPad (16) == 32);
+    CHECK (coarserBarsPerPad (32) == 32);
+    CHECK (finerBarsPerPad (32) == 16);
+    CHECK (finerBarsPerPad (2) == 1);
+    CHECK (finerBarsPerPad (1) == 1);
+}
+
+TEST_CASE ("SongGrid: finding the pad under a beat")
+{
+    const Song song = makeSong ({ 0, 4 }, 8);
+    const auto pads = buildPads (song, 2);
+    REQUIRE (pads.size() == 4);
+    CHECK (padAt (pads, 0.0) == 0);
+    CHECK (padAt (pads, 7.99) == 0);
+    CHECK (padAt (pads, 8.0) == 1);
+    CHECK (padAt (pads, 31.99) == 3);
+    CHECK (padAt (pads, 32.0) == -1);
+    CHECK (padAt (pads, -0.01) == -1);
+    CHECK (padAt ({}, 0.0) == -1);
+}
+
+TEST_CASE ("SongGrid: two pads make a loop range in either order")
+{
+    const Song song = makeSong ({ 0, 4 }, 8);
+    const auto pads = buildPads (song, 1);
+
+    const auto forward = rangeOfPads (pads, 2, 5);
+    CHECK_NEAR (forward.start, 8.0, 1e-9);
+    CHECK_NEAR (forward.end, 24.0, 1e-9);
+
+    const auto backward = rangeOfPads (pads, 5, 2);
+    CHECK_NEAR (backward.start, 8.0, 1e-9);
+    CHECK_NEAR (backward.end, 24.0, 1e-9);
+
+    const auto single = rangeOfPads (pads, 3, 3);
+    CHECK_NEAR (single.start, 12.0, 1e-9);
+    CHECK_NEAR (single.end, 16.0, 1e-9);
+    CHECK (single.contains (12.0));
+    CHECK (! single.contains (16.0));
+
+    CHECK (rangeOfPads (pads, -1, 2).isEmpty());
+    CHECK (rangeOfPads (pads, 0, 99).isEmpty());
+}
