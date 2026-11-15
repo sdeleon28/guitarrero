@@ -165,9 +165,13 @@ its markers, titled after the project; its length runs to the end of the audio
 
 ## Sync
 
-Any Divague instance can host its library on the local network; in practice
-the Mac hosts and the phone syncs against it. Requests carry the pairing code
-shown by the host in an `X-Divague-Key` header.
+One machine runs `divague-server` on its library; in practice the Mac where
+songs are prepared. Every other copy of the app keeps its own library in step
+with the server's, so anything made on one device turns up on the others. On
+the server's own machine the app, the plugin and the prep tool simply use the
+server's folder, and pick up changes from the folder itself.
+
+Requests carry the pairing code the server prints in an `X-Divague-Key` header.
 
 - `GET /index.json`
 
@@ -175,29 +179,33 @@ shown by the host in an `X-Divague-Key` header.
   {
     "format": 1,
     "device": "Studio Mac",
+    "library": "/Users/me/Music/Divague",
     "files": [
       { "path": "songs/come-out-and-play/song.json", "size": 812, "modified": 1794700800000, "hash": "9f2c0a1b44d0e7c3" }
     ]
   }
   ```
 
-  Lists every file under `songs/`, `setlists/` and `tones/`. `modified` is
+  Lists every file under `songs/`, `setlists/` and `tones/`. `library` is the
+  folder being served, by which a device recognises its own library. `modified` is
   milliseconds since the Unix epoch; `hash` is the FNV-1a 64-bit hash of the
   content as 16 hex digits.
 - `GET /files/<path>` returns a file.
 - `PUT /files/<path>` stores one; the `X-Divague-Modified` header carries its
   modification time, which the host keeps.
-- `DELETE /files/<path>` removes one (the host moves it to `.divague/trash`).
+- `DELETE /files/<path>` removes one (the server moves it to `.divague/trash`).
 
-The device that starts a sync remembers the hash of every file as of the last
-successful sync with that host (the *base*) and compares three states per file:
+A device syncs by itself every twenty seconds or so and a few seconds after
+anything is saved on it, as long as no song is playing. It remembers the hash
+of every file as of its last successful sync with the server (the *base*) and
+compares three states per file:
 
-| here      | host      | action                                   |
+| here      | server    | action                                   |
 |-----------|-----------|------------------------------------------|
 | unchanged | unchanged | nothing                                  |
 | changed   | unchanged | upload                                   |
 | unchanged | changed   | download                                 |
-| deleted   | unchanged | delete on host                           |
+| deleted   | unchanged | delete on the server                     |
 | unchanged | deleted   | delete here                              |
 | deleted   | changed   | download (an edit outlives a delete)     |
 | changed   | deleted   | upload                                   |
@@ -205,3 +213,7 @@ successful sync with that host (the *base*) and compares three states per file:
 
 A file that is new on one side counts as changed there. After a sync both
 libraries hold the same files.
+
+The transport is plain HTTP with a six-digit code, which suits a home network.
+Serving a library over the internet needs HTTPS and a proper login in front of
+it; the protocol itself would not change.

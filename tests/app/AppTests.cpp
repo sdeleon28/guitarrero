@@ -895,3 +895,113 @@ TEST_CASE ("Controller: songs that share a tone share its chain, and a tone in t
     rig.stop();
     CHECK (rig.temp.folder.getChildFile ("tones/old-lead.json").loadFileAsString().contains ("\"chain\""));
 }
+
+// --- Changes made elsewhere, and automatic syncing ----------------------------------------
+
+TEST_CASE ("Library: notices files changed by another program, but not its own writes")
+{
+    TempFolder temp;
+    addSong (temp.folder, "a", "A", 32.0, false);
+    Library library (temp.folder);
+    library.scan();
+    library.addFactoryTonesIfEmpty();
+    CHECK (! library.changedOutside());
+
+    // Its own edits are not news to it.
+    const auto id = library.createTone ("Mine", "clean-twin");
+    library.createSetlist ("Set");
+    divague::SongUserData data;
+    data.programChange = 4;
+    library.saveUserData ("a", data);
+    CHECK (! library.changedOutside());
+
+    // Another program writes a tone (the server taking in the phone's edit, say).
+    temp.folder.getChildFile ("tones/from-the-phone.json").replaceWithText (R"({ "id": "from-the-phone", "name": "From the phone", "amp": "boogie-mark" })");
+    CHECK (library.changedOutside());
+    CHECK (library.findTone ("from-the-phone") == nullptr);
+    library.scan();
+    CHECK (! library.changedOutside());
+    CHECK (library.findTone ("from-the-phone") != nullptr);
+
+    // An edit to an existing file, and a deletion, count too.
+    juce::Thread::sleep (1100);
+    temp.folder.getChildFile ("tones/" + juce::String (id) + ".json").appendText (" ");
+    CHECK (library.changedOutside());
+    library.scan();
+    temp.folder.getChildFile ("tones/from-the-phone.json").deleteFile();
+    CHECK (library.changedOutside());
+}
+
+TEST_CASE ("Controller: a tone that appears in the library folder turns up by itself")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    int saves = 0;
+    controller.onSaved = [&saves] { ++saves; };
+
+    rig.temp.folder.getChildFile ("tones/rehearsal-lead.json").replaceWithText (
+        R"({ "format": 2, "id": "rehearsal-lead", "name": "Rehearsal lead", "chain": [ { "id": "amp", "type": "amp", "choice": "boogie-mark" } ] })");
+    CHECK (pumpUntil ([&] { return rig.library->findTone ("rehearsal-lead") != nullptr; }, 6000));
+    CHECK (controller.song().id == "song-1");       // and nothing else was disturbed
+
+    // Its own edits are announced so they can be synced, and do not make it reload itself.
+    controller.assignTone (3, "rehearsal-lead");
+    CHECK (pumpUntil ([&] { return saves > 0; }, 4000));
+    REQUIRE (controller.slotChain (3) != nullptr);
+    const auto chain = controller.slotChain (3);
+    pump (3000);
+    CHECK (controller.slotChain (3) == chain);
+}
+
+TEST_CASE ("SyncService: on the server's own machine there is nothing to sync")
+{
+    TempFolder shared;
+    addSong (shared.folder, "a", "A", 32.0, false);
+
+    SyncService server (shared.folder, nullptr, {});
+    SyncService app (shared.folder, nullptr, {});
+    server.setHosting (true, testPort + 2);
+    REQUIRE (server.isHosting());
+
+    const auto outcome = syncAndWait (app, "127.0.0.1:" + juce::String (testPort + 2), server.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("server's own"));
+    CHECK (! shared.folder.getChildFile (".divague/conflicts").exists());
+}
+
+TEST_CASE ("SyncService: with a server saved, syncing happens without being asked")
+{
+    TempFolder mac, phone, settingsFolder;
+    addSong (mac.folder, "a", "A", 32.0, false);
+
+    SyncService server (mac.folder, nullptr, {});
+    server.setHosting (true, testPort + 3);
+    REQUIRE (server.isHosting());
+
+    juce::PropertiesFile::Options options;
+    options.millisecondsBeforeSaving = -1;
+    juce::PropertiesFile settings (settingsFolder.folder.getChildFile ("phone.settings"), options);
+    settings.setValue ("syncHost", "127.0.0.1:" + juce::String (testPort + 3));
+    settings.setValue ("syncCode", server.pairingCode());
+
+    int changes = 0;
+    bool allowed = false;
+    SyncService client (phone.folder, &settings, [&] { ++changes; });
+    client.setAutoSync (true, [&] { return allowed; });
+
+    // Held off while the app says no (a song is playing)...
+    pump (3500);
+    CHECK (! phone.folder.getChildFile ("songs/a/song.json").existsAsFile());
+
+    // ...and it goes ahead by itself once it may.
+    allowed = true;
+    CHECK (pumpUntil ([&] { return phone.folder.getChildFile ("songs/a/song.json").existsAsFile(); }, 12000));
+    CHECK (pumpUntil ([&] { return changes == 1; }, 3000));
+    CHECK (client.lastOutcome().isNotEmpty());
+
+    // A local edit asks for a sync soon, rather than waiting for the next round.
+    phone.folder.getChildFile ("tones/new.json").create();
+    phone.folder.getChildFile ("tones/new.json").replaceWithText (R"({ "id": "new", "name": "New" })");
+    client.syncSoon();
+    CHECK (pumpUntil ([&] { return mac.folder.getChildFile ("tones/new.json").existsAsFile(); }, 8000));
+}

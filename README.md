@@ -34,9 +34,9 @@ library of songs, setlists and tones in sync.
   can measure how long after a program change the band's click starts, so that
   the song's first beat lands on it.
 - **Tuner**, which silences the guitar while it is open.
-- **Sync** between the phone and the Mac over the local network, in both
-  directions: edit a setlist, a tone or a song's recorded changes on either
-  and sync.
+- **One library everywhere.** A small server on the Mac holds the library;
+  the phone and any other copy of the app keep in step with it by themselves.
+  A tone made at rehearsal is there in the studio, and the other way round.
 
 ## Getting songs in
 
@@ -60,9 +60,10 @@ which the Mac app, the prep tool and GroupCtl share.
    Tempo and structure are detected when they are not given (needs `librosa`;
    splitting needs `demucs`).
 
-Then open Divague on the Mac (it offers its library to the network and shows a
-pairing code and address in Settings), enter that address and code in Settings
-on the phone, and press Sync now.
+Then run the tone server on the Mac (`just server`, or `just server-install`
+to have it start at every login). It prints an address and a pairing code;
+enter them once under Settings > Tone server on the phone. From then on the
+phone syncs by itself whenever it can reach the Mac and no song is playing.
 
 The formats are described in [docs/library-format.md](docs/library-format.md).
 
@@ -76,6 +77,7 @@ Requires CMake, Ninja, Xcode and [just](https://github.com/casey/just).
     just prep-test    # tests of the song preparation tool
     just run          # macOS app
     just smoke        # run the real app on the audio device for a few seconds, muted
+    just server       # run the tone server
     just ios-run      # build Release, install and launch on the connected iPhone
 
 Run `just` for the full list.
@@ -90,6 +92,7 @@ Run `just` for the full list.
 - `tests/` unit tests in plain C++; `tests/app/` tests of the app layer
 - `app/` JUCE application: audio and MIDI devices, the library on disk, the
   controller, the sync service, and the interface under `app/Source/ui`
+- `server/` the tone server, a headless program built from the app's library and sync code
 - `tools/divague_prep/` the song preparation tool (Python)
 - `assets/` amp captures, cabinet impulse responses, icon
 - `docs/` the library and sync formats

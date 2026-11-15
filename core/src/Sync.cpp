@@ -30,6 +30,7 @@ bool parseSyncIndex (const std::string& text, SyncIndex& index, std::string* err
 
     SyncIndex parsed;
     parsed.device = jsonutil::stringOr (doc, "device");
+    parsed.library = jsonutil::stringOr (doc, "library");
 
     if (const auto files = doc.find ("files"); files != doc.end() && files->is_array())
     {
@@ -58,6 +59,8 @@ std::string toJson (const SyncIndex& index)
     Json doc = Json::object();
     doc["format"] = 1;
     doc["device"] = index.device;
+    if (! index.library.empty())
+        doc["library"] = index.library;
 
     Json files = Json::array();
     for (const auto& file : index.files)

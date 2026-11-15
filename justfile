@@ -94,6 +94,29 @@ ios-console:
 ios-xcode: _ios_configured
     open {{ios_dir}}/Divague.xcodeproj
 
+server_bin := desktop_dir / "app/divague-server_artefacts" / config / "divague-server"
+server_agent := env_var('HOME') / "Library/LaunchAgents/com.sdeleon.divague-server.plist"
+
+# Run the tone server in this terminal: it serves the library to the app on other devices (Ctrl-C stops it)
+server *args: _configured
+    cmake --build {{desktop_dir}} --target divague-server
+    {{server_bin}} {{args}}
+
+# Have the tone server start by itself whenever you log in to this Mac (undo with `just server-uninstall`)
+server-install: _configured
+    cmake --build {{desktop_dir}} --target divague-server
+    mkdir -p "$HOME/Library/Application Support/Divague" "$HOME/Library/Logs"
+    cp {{server_bin}} "$HOME/Library/Application Support/Divague/divague-server"
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict>' '<key>Label</key><string>com.sdeleon.divague-server</string>' "<key>ProgramArguments</key><array><string>$HOME/Library/Application Support/Divague/divague-server</string></array>" '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>' "<key>StandardOutPath</key><string>$HOME/Library/Logs/divague-server.log</string>" "<key>StandardErrorPath</key><string>$HOME/Library/Logs/divague-server.log</string>" '</dict></plist>' > "{{server_agent}}"
+    launchctl unload "{{server_agent}}" 2>/dev/null || true
+    launchctl load "{{server_agent}}"
+    @sleep 1 && echo "running; address and pairing code:" && tail -5 "$HOME/Library/Logs/divague-server.log"
+
+# Stop the tone server from starting at login
+server-uninstall:
+    launchctl unload "{{server_agent}}" 2>/dev/null || true
+    rm -f "{{server_agent}}"
+
 # Prepare songs for the library, e.g. `just prep bitwig ~/Music/Divague/bitwig/Set.json --stems ~/bounces` (run `just prep --help`)
 prep *args:
     cd tools && python3 -m divague_prep {{args}}

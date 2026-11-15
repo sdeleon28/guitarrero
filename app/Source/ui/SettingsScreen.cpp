@@ -113,9 +113,8 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     add ("Click is on", &clickButton);
     add ("Measured", &useMeasuredButton);
 
-    caption ("Sync");
-    add ("Share this library", &hostingButton);
-    add ("Sync with", &hostButton);
+    caption ("Tone server");
+    add ("Server", &hostButton);
     add ("Pairing code", &codeButton);
     add ("Status", &syncButton);
 
@@ -146,15 +145,9 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
             controller.setLaunchDelayMs (std::round (measured));
     };
 
-    hostingButton.onClick = [this]
-    {
-        sync.setHosting (! sync.isHosting());
-        refresh();
-    };
-
     hostButton.onClick = [this]
     {
-        ui::askForText ("Sync with", sync.savedHost(), [this] (juce::String host)
+        ui::askForText ("Address of the Divague server", sync.savedHost(), [this] (juce::String host)
         {
             controller.settings()->setValue ("syncHost", host);
             refresh();
@@ -163,7 +156,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     codeButton.onClick = [this]
     {
-        ui::askForText ("Pairing code shown on the other device", sync.savedCode(), [this] (juce::String code)
+        ui::askForText ("Pairing code printed by the server", sync.savedCode(), [this] (juce::String code)
         {
             controller.settings()->setValue ("syncCode", code);
             refresh();
@@ -264,20 +257,14 @@ void SettingsScreen::refresh()
                              : juce::String (measured, 1) + " ms";
     useMeasuredButton.setEnabled (measured >= 0.0);
 
-    hostingButton.setButtonText (sync.isHosting() ? "On" : "Off");
-    hostingButton.setToggleState (sync.isHosting(), juce::dontSendNotification);
-    row ("Share this library").reading = sync.isHosting()
-        ? "Code " + sync.pairingCode() + " at " + sync.addresses().joinIntoString (" or ")
-              + (sync.hostActivity().isNotEmpty() ? ".  " + sync.hostActivity() : juce::String())
-        : juce::String ("Other devices cannot sync with this one");
-
     hostButton.setButtonText (sync.savedHost().isEmpty() ? juce::String ("Set address") : sync.savedHost());
     codeButton.setButtonText (sync.savedCode().isEmpty() ? juce::String ("Set code") : sync.savedCode());
     syncButton.setEnabled (! sync.isSyncing() && sync.savedHost().isNotEmpty() && sync.savedCode().isNotEmpty());
     syncButton.setButtonText (sync.isSyncing() ? "Syncing" : "Sync now");
-    row ("Status").reading = syncStatus.isNotEmpty() ? syncStatus
-                           : sync.savedHost().isEmpty() ? juce::String ("Enter the address and code shown on your computer")
-                           : juce::String ("Ready");
+    row ("Status").reading = sync.isSyncing() && syncStatus.isNotEmpty() ? syncStatus
+                           : sync.savedHost().isEmpty() ? juce::String ("Enter the address and code the server prints when it starts")
+                           : sync.lastOutcome().isNotEmpty() ? sync.lastOutcome() + ". Syncs by itself while nothing is playing"
+                           : juce::String ("Syncs by itself while nothing is playing");
 
     row ("Folder").reading = controller.library().root().getFullPathName();
 

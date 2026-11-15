@@ -230,6 +230,27 @@ private:
         divague::parseSyncBase (baseFile.loadFileAsString().toStdString(), base);
 
         juce::WeakReference<SyncService> weak (&owner);
+
+        // On the server's own machine the app and the server share one folder:
+        // there is nothing to sync, and the app picks changes up from the folder itself.
+        divague::SyncIndex theirs;
+        if (host.index (theirs) && theirs.device == owner.deviceName.toStdString()
+            && theirs.library == owner.root.getFullPathName().toStdString())
+        {
+            const auto finished = done;
+            juce::MessageManager::callAsync ([weak, finished]
+            {
+                auto* service = weak.get();
+                if (service == nullptr)
+                    return;
+                service->syncing.store (false);
+                service->outcomeText = "This library is the server's own: always up to date";
+                if (finished)
+                    finished ({ true, service->outcomeText });
+            });
+            return;
+        }
+
         const auto report = progress;
         const auto result = divague::runSync (here, host, base, [&] (const divague::SyncStep& step, int index, int total)
         {
@@ -265,6 +286,7 @@ private:
             if (service == nullptr)
                 return;
             service->syncing.store (false);
+            service->outcomeText = outcome.message;
             if (changedHere && service->libraryChanged)
                 service->libraryChanged();
             if (finished)
@@ -305,6 +327,7 @@ SyncService::SyncService (const juce::File& libraryRoot, juce::PropertiesFile* s
 
 SyncService::~SyncService()
 {
+    stopTimer();
     client.reset();
     listener.reset();
     masterReference.clear();
@@ -367,3 +390,37 @@ void SyncService::syncWith (const juce::String& hostAddress, const juce::String&
 
 juce::String SyncService::savedHost() const { return props != nullptr ? props->getValue ("syncHost") : juce::String(); }
 juce::String SyncService::savedCode() const { return props != nullptr ? props->getValue ("syncCode") : juce::String(); }
+
+void SyncService::setAutoSync (bool shouldSync, std::function<bool()> mayRun)
+{
+    autoSync = shouldSync;
+    autoSyncAllowed = std::move (mayRun);
+    ticksUntilSync = 2;     // soon after start-up
+    if (autoSync)
+        startTimer (1000);
+    else
+        stopTimer();
+}
+
+void SyncService::syncSoon()
+{
+    if (autoSync)
+        ticksUntilSync = juce::jmin (ticksUntilSync, 3);
+}
+
+void SyncService::timerCallback()
+{
+    constexpr int secondsBetweenSyncs = 20;
+    if (--ticksUntilSync > 0)
+        return;
+    ticksUntilSync = secondsBetweenSyncs;
+
+    if (isSyncing() || savedHost().isEmpty() || savedCode().isEmpty())
+        return;
+    if (autoSyncAllowed && ! autoSyncAllowed())
+    {
+        ticksUntilSync = 5;     // try again shortly
+        return;
+    }
+    syncWith (savedHost(), savedCode(), {}, {});
+}

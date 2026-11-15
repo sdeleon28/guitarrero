@@ -72,6 +72,8 @@ void Controller::libraryEdited()
         index = currentIndex;       // a song that is in the list twice keeps its place
 
     rebuildLaunchList();
+    if (onSaved)
+        onSaved();
     if (index < 0 && hasSong())
     {
         selectSong (songs.empty() ? -1 : 0);
@@ -316,6 +318,8 @@ void Controller::flushSongData()
     if (auditionId.empty())
         pushSongToSession (false);
     rebuildLaunchList();
+    if (onSaved)
+        onSaved();
 }
 
 int Controller::programFor (int indexInList) const
@@ -1024,4 +1028,14 @@ void Controller::timerCallback()
 
     if (saveCountdown > 0 && --saveCountdown == 0)
         flushSongData();
+
+    // Something else may have changed the library folder: the tone server taking
+    // in another device's edits, the plugin, the prep tool. Not while there are
+    // unsaved edits here, and not in the middle of a pass.
+    if (++ticksUntilFolderCheck >= 2 * ticksPerSecond)
+    {
+        ticksUntilFolderCheck = 0;
+        if (! dataDirty && ! recorder.isRecording() && ! takeArmed && lib.changedOutside())
+            reloadLibrary();
+    }
 }

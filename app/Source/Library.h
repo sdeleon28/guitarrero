@@ -27,6 +27,12 @@ public:
     /// Reads the library from disk again, picking up anything the prep tool or a sync changed.
     void scan();
 
+    /// Whether files were added, removed or rewritten by something other than
+    /// this object since it last read or wrote the library: the server taking
+    /// in another device's edits, the prep tool, another copy of the app or
+    /// the plugin. Cheap enough to ask every couple of seconds.
+    bool changedOutside() const;
+
     // --- songs -------------------------------------------------------------
     const std::vector<divague::Song>& songs() const noexcept { return allSongs; }
     const divague::Song* findSong (const std::string& id) const noexcept;
@@ -74,6 +80,10 @@ public:
 private:
     juce::File takeFile (const std::string& songId) const;
     static bool writeText (const juce::File& file, const std::string& text);
+    juce::int64 fingerprint() const;
+    void remember() { known = fingerprint(); }
+
+    juce::int64 known = 0;
 
     juce::File rootFolder;
     std::vector<divague::Song> allSongs;

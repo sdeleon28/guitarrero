@@ -172,6 +172,9 @@ public:
 
     juce::PropertiesFile* settings() noexcept { return props; }
 
+    /// Called after edits were written to disk, so they can be synced.
+    std::function<void()> onSaved;
+
 private:
     struct LaunchList
     {
@@ -229,6 +232,7 @@ private:
     bool stemsLoading = false;
     int loadGeneration = 0;
     int lastFinishedCount = 0;
+    int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;
 
     // One chain per tone and use ("0" for its first slot in a song, "1" for a

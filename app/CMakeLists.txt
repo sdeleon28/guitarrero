@@ -103,3 +103,29 @@ if(DIVAGUE_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         PUBLIC
             juce::juce_recommended_config_flags)
 endif()
+
+# The tone server: a headless program that serves a library to the app on
+# other devices. It shares the app's library and sync code and has no interface,
+# so it also builds on a Linux machine.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    juce_add_console_app(divague-server PRODUCT_NAME "divague-server")
+
+    target_sources(divague-server PRIVATE
+        Source/Library.cpp
+        Source/SyncService.cpp
+        ../server/Main.cpp)
+
+    target_compile_definitions(divague-server PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1)
+
+    target_link_libraries(divague-server
+        PRIVATE
+            divague_core
+            juce::juce_audio_formats
+            juce::juce_data_structures
+            juce::juce_events
+        PUBLIC
+            juce::juce_recommended_config_flags)
+endif()

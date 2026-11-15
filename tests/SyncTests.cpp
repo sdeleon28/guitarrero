@@ -169,11 +169,13 @@ TEST_CASE ("Sync: an index survives being written and read, and bad entries are 
 {
     SyncIndex index;
     index.device = "Studio \"Mac\"";
+    index.library = "/Users/someone/Music/Divague";
     index.files = { { "songs/a/song.json", 812, 1794700800000, "9f2c0a1b44d0e7c3" }, { "tones/lead.json", 100, 5, "0000000000000001" } };
 
     SyncIndex again;
     REQUIRE (parseSyncIndex (toJson (index), again));
     CHECK (again.device == index.device);
+    CHECK (again.library == index.library);
     REQUIRE (again.files.size() == 2);
     CHECK (again.files[0].path == "songs/a/song.json");
     CHECK (again.files[0].size == 812);

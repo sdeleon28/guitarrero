@@ -28,6 +28,7 @@ struct SyncFile
 struct SyncIndex
 {
     std::string device;            // a name for the device, shown to the user
+    std::string library;           // where the library lives on that device, to recognise one's own folder
     std::vector<SyncFile> files;
 
     const SyncFile* find (const std::string& path) const noexcept;

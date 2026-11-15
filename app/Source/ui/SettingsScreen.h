@@ -47,7 +47,7 @@ private:
 
     juce::TextButton inputButton, channelButton, bufferButton, programChannelsButton, clickButton,
                      useMeasuredButton { "Use it" }, delayDown { "-" }, delayUp { "+" },
-                     hostingButton, hostButton, codeButton, syncButton { "Sync now" }, reloadButton { "Reload" };
+                     hostButton, codeButton, syncButton { "Sync now" }, reloadButton { "Reload" };
     ValueBar trimBar { "Input level" };
     juce::String syncStatus;
 };

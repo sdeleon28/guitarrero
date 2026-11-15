@@ -11,7 +11,7 @@
 /// Hosting serves the library to other devices (the computer does this); syncing
 /// brings this library and a host's into line (the phone does this). Both run on
 /// their own threads. See docs/library-format.md for the protocol.
-class SyncService final
+class SyncService final : private juce::Timer
 {
 public:
     static constexpr int defaultPort = 7355;
@@ -47,6 +47,17 @@ public:
                    std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done);
     bool isSyncing() const noexcept { return syncing.load(); }
 
+    /// Keeps the library in step with the saved server without being asked:
+    /// every so often, and soon after syncSoon() is called. mayRun is asked
+    /// first each time, so the app can hold syncing off while a song plays.
+    void setAutoSync (bool shouldSync, std::function<bool()> mayRun = {});
+
+    /// Asks for a sync in a few seconds, after something was saved here.
+    void syncSoon();
+
+    /// How the last sync went, for display.
+    juce::String lastOutcome() const { return outcomeText; }
+
     juce::String savedHost() const;
     juce::String savedCode() const;
 
@@ -61,6 +72,12 @@ private:
     std::unique_ptr<Listener> listener;
     std::unique_ptr<Client> client;
     std::atomic<bool> syncing { false };
+    bool autoSync = false;
+    std::function<bool()> autoSyncAllowed;
+    int ticksUntilSync = 0;
+    juce::String outcomeText;
+
+    void timerCallback() override;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (SyncService)
 };

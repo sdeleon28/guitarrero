@@ -96,6 +96,24 @@ bool Library::writeText (const juce::File& file, const std::string& text)
     return file.replaceWithText (juce::String::fromUTF8 (text.data(), (int) text.size()), false, false, "\n");
 }
 
+juce::int64 Library::fingerprint() const
+{
+    // Names, sizes and modification times of everything but the audio.
+    juce::int64 sum = 0;
+    for (const char* top : { "songs", "setlists", "tones" })
+        for (const auto& entry : juce::RangedDirectoryIterator (rootFolder.getChildFile (top), true, "*.json", juce::File::findFiles))
+        {
+            const auto file = entry.getFile();
+            sum = sum * 31 + file.getFullPathName().hashCode64() + file.getSize() * 7 + file.getLastModificationTime().toMilliseconds();
+        }
+    return sum;
+}
+
+bool Library::changedOutside() const
+{
+    return fingerprint() != known;
+}
+
 void Library::scan()
 {
     allSongs.clear();
@@ -129,6 +147,7 @@ void Library::scan()
     }
     std::sort (allTones.begin(), allTones.end(),
                [] (const divague::Tone& a, const divague::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+    remember();
 }
 
 // --- songs ---------------------------------------------------------------------
@@ -157,7 +176,9 @@ bool Library::saveUserData (const std::string& songId, const divague::SongUserDa
 {
     if (findSong (songId) == nullptr)
         return false;
-    return writeText (songFolder (songId).getChildFile ("user.json"), divague::toJson (data));
+    const bool written = writeText (songFolder (songId).getChildFile ("user.json"), divague::toJson (data));
+    remember();
+    return written;
 }
 
 bool Library::deleteSong (const std::string& id)
@@ -195,6 +216,7 @@ bool Library::saveSetlist (const divague::Setlist& setlist)
         return false;
     if (! writeText (rootFolder.getChildFile ("setlists").getChildFile (juce::String (setlist.id) + ".json"), divague::toJson (setlist)))
         return false;
+    remember();
 
     for (auto& existing : allSetlists)
         if (existing.id == setlist.id)
@@ -230,6 +252,7 @@ bool Library::deleteSetlist (const std::string& id)
     if (findSetlist (id) == nullptr)
         return false;
     rootFolder.getChildFile ("setlists").getChildFile (juce::String (id) + ".json").deleteFile();
+    remember();
     allSetlists.erase (std::remove_if (allSetlists.begin(), allSetlists.end(),
                                        [&id] (const divague::Setlist& s) { return s.id == id; }), allSetlists.end());
     return true;
@@ -252,6 +275,8 @@ bool Library::saveTone (const divague::Tone& tone, bool writeToDisk)
     if (writeToDisk
         && ! writeText (rootFolder.getChildFile ("tones").getChildFile (juce::String (tone.id) + ".json"), divague::toJson (tone)))
         return false;
+    if (writeToDisk)
+        remember();
 
     for (auto& existing : allTones)
         if (existing.id == tone.id)
@@ -288,6 +313,7 @@ bool Library::deleteTone (const std::string& id)
     if (findTone (id) == nullptr)
         return false;
     rootFolder.getChildFile ("tones").getChildFile (juce::String (id) + ".json").deleteFile();
+    remember();
     allTones.erase (std::remove_if (allTones.begin(), allTones.end(),
                                     [&id] (const divague::Tone& t) { return t.id == id; }), allTones.end());
     return true;
@@ -378,6 +404,7 @@ bool DiskSyncStorage::index (divague::SyncIndex& out)
 {
     const juce::ScopedLock sl (lock);
     out.device = device.toStdString();
+    out.library = root.getFullPathName().toStdString();
     out.files.clear();
 
     // Cache: path -> size, modified, hash.

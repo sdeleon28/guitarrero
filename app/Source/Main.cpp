@@ -94,11 +94,17 @@ public:
             return;
         }
 
-       #if ! (JUCE_IOS || JUCE_ANDROID)
-        // A computer is where the library lives, so it offers it to the phone unless told not to.
-        if (settings != nullptr && ! settings->containsKey ("hosting"))
-            sync->setHosting (true);
-       #endif
+        // Edits are synced with the tone server without being asked, as long
+        // as nothing is playing: a sync that brings changes in reloads tones.
+        if (! smokeTest)
+        {
+            controller->onSaved = [this] { if (sync != nullptr) sync->syncSoon(); };
+            sync->setAutoSync (true, [this]
+            {
+                return controller != nullptr && ! controller->isPlaying() && ! controller->isRecording()
+                       && controller->mode() == Controller::Mode::practice;
+            });
+        }
 
         // The window appears straight away; audio starts once microphone access is granted.
         window = std::make_unique<MainWindow> (*controller, *sync, juce::String());
