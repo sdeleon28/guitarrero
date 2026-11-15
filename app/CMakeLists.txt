@@ -129,3 +129,35 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         PUBLIC
             juce::juce_recommended_config_flags)
 endif()
+
+# Tests of the plugin's processor (state, macro knobs, the library link), built
+# without its interface.
+if(DIVAGUE_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    juce_add_console_app(divague_plugin_tests PRODUCT_NAME "divague_plugin_tests")
+
+    target_sources(divague_plugin_tests PRIVATE
+        Source/AudioHost.cpp
+        Source/Controller.cpp
+        Source/Library.cpp
+        Source/SyncService.cpp
+        ../plugin/ToneProcessor.cpp
+        ../tests/app/AppTestMain.cpp
+        ../tests/app/PluginTests.cpp)
+
+    target_compile_definitions(divague_plugin_tests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1)
+
+    target_link_libraries(divague_plugin_tests
+        PRIVATE
+            divague_core
+            DivagueAssets
+            juce::juce_audio_devices
+            juce::juce_audio_formats
+            juce::juce_audio_processors
+            juce::juce_data_structures
+            juce::juce_events
+        PUBLIC
+            juce::juce_recommended_config_flags)
+endif()

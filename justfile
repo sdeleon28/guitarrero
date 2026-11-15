@@ -45,6 +45,20 @@ test-app filter="": _configured
     cmake --build {{desktop_dir}} --target divague_app_tests
     {{desktop_dir}}/app/divague_app_tests_artefacts/{{config}}/divague_app_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
 
+# Build and run the plugin's tests: its state, macro knobs and link to the library
+test-plugin filter="": _configured
+    cmake --build {{desktop_dir}} --target divague_plugin_tests
+    {{desktop_dir}}/app/divague_plugin_tests_artefacts/{{config}}/divague_plugin_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
+
+# Build the tone builder plugin (VST3 and AU) and put it where DAWs look for plugins
+plugin-install: _configured
+    cmake --build {{desktop_dir}} --target DivagueTone_VST3 DivagueTone_AU
+    mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3" "$HOME/Library/Audio/Plug-Ins/Components"
+    rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Divague Tone.component"
+    cp -R "{{desktop_dir}}/plugin/DivagueTone_artefacts/{{config}}/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/"
+    cp -R "{{desktop_dir}}/plugin/DivagueTone_artefacts/{{config}}/AU/Divague Tone.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+    @echo "installed Divague Tone; rescan plugins in your DAW"
+
 # Build and launch the macOS app
 run: _configured
     cmake --build {{desktop_dir}} --target Divague

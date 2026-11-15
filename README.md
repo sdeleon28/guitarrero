@@ -21,9 +21,16 @@ library of songs, setlists and tones in sync.
   moving controls as you go. Switches snap to a grid (free, 1/16, beat or bar)
   and every control of a tone can be recorded. Afterwards the song does it for
   you. A pass replaces only the stretch it covered.
-- **Tone builder.** A tone is a saved snapshot of an amp and everything around
-  it: gate, compressor, boost, amp, cabinet, EQ, tempo-matched stutter, delay,
-  reverb and an output volume. One module is shown at a time.
+- **Tone builder.** A tone is a chain of blocks: gate, compressor, boost,
+  amp, cabinet, EQ, tempo-matched stutter, delay, reverb, volume, in any order
+  and any number. The builder shows the whole chain from above; drag a block
+  to move it, drag one up from the palette to add it, drag it off the chain to
+  remove it, tap it to get its controls.
+- **In the DAW too.** The same tone builder is a VST3 and AU plugin, *Divague
+  Tone*, reading and writing the same library. A project keeps its own copy of
+  the tone it uses, so old mixes recall exactly; the plugin says when the
+  library's version has moved on and updates on request. Sixteen macro knobs
+  can each be tied to any control for the host to automate.
 - **Practice and live.** Practice plays the song's backing stems under your
   guitar, with a level and a mute for each stem. Live sends out the guitar and
   nothing else.
@@ -78,20 +85,24 @@ Requires CMake, Ninja, Xcode and [just](https://github.com/casey/just).
     just run          # macOS app
     just smoke        # run the real app on the audio device for a few seconds, muted
     just server       # run the tone server
+    just plugin-install   # build the plugin and put it where DAWs look
+    just test-plugin  # tests of the plugin's processor
     just ios-run      # build Release, install and launch on the connected iPhone
 
 Run `just` for the full list.
 
 ## Layout
 
-- `core/` everything that can be tested without a framework: the signal chain
-  (gate, compressor, boost, neural amp, cabinet, EQ, stutter, delay, reverb),
-  the tone rack, the transport, songs and their pad layout, automation and its
+- `core/` everything that can be tested without a framework: the blocks a
+  tone is made of (`core/src/blocks`, one file each) and the chain that runs
+  them, the tone rack, the transport, songs and their pad layout, automation and its
   recorder, stem playback, the session that ties them together, program change
   handling, the tuner and the sync logic
 - `tests/` unit tests in plain C++; `tests/app/` tests of the app layer
 - `app/` JUCE application: audio and MIDI devices, the library on disk, the
   controller, the sync service, and the interface under `app/Source/ui`
+- `plugin/` the tone builder as a VST3/AU plugin, made of the core, the app's
+  library code and the app's tone builder interface
 - `server/` the tone server, a headless program built from the app's library and sync code
 - `tools/divague_prep/` the song preparation tool (Python)
 - `assets/` amp captures, cabinet impulse responses, icon
@@ -100,9 +111,17 @@ Run `just` for the full list.
 ### Adding an amp
 
 Drop its `.nam` capture into `assets/models` and give it an entry in the
-catalogue in `core/src/Tone.cpp`. Tones refer to amps and cabinets by the ids
-in that catalogue, so entries can be added or reordered freely; an existing id
-must never be reused for something that sounds different.
+catalogue in `core/src/blocks/AmpBlock.cpp`. Tones refer to amps and cabinets
+by the ids in that catalogue, so entries can be added or reordered freely; an
+existing id must never be reused for something that sounds different.
+
+### Adding an effect
+
+Write its block in a new file under `core/src/blocks` (the existing ones are
+short and show the pattern: a `Block` subclass, and a `BlockType` that names
+it and lists its controls), declare it in `core/src/blocks/Blocks.h` and add
+it to the catalogue in `core/src/Block.cpp`. The tone builder, saved tones,
+automation and the plugin pick it up from there; nothing else needs to know.
 
 ## Credits
 
