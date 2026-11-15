@@ -131,6 +131,14 @@ void Session::loadSong (std::shared_ptr<const PreparedSong> song)
     sharedSong.set (std::move (song));
 }
 
+void Session::replaceSong (std::shared_ptr<const PreparedSong> song)
+{
+    if (song == nullptr)
+        return;
+    sharedAutomation.set (song->automation);
+    sharedSong.set (std::move (song));
+}
+
 void Session::setLaneHeld (int slot, Param param, bool held) noexcept
 {
     if (slot < 0 || slot >= ToneRack::numSlots || (int) param < 0 || (int) param >= numParams)

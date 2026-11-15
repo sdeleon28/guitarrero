@@ -451,6 +451,31 @@ TEST_CASE ("Session: new automation takes over without reloading the song")
     CHECK (session->transport().isPlaying());
 }
 
+TEST_CASE ("Session: an edited song replaces the loaded one without interrupting it")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean", "quiet" });
+    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->transport().play (0.0);
+    session->selectSlot (1);
+    runSilence (*session, beat);
+
+    data.switches = { { 0.0, 1 }, { 2.0, 0 } };
+    const auto edited = prepareSong (makeSong(), data, findTone);
+    session->replaceSong (edited);
+    CHECK (session->song() == edited);
+    runSilence (*session, 1024);
+    CHECK (session->transport().isPlaying());           // still going
+    CHECK (session->transport().position() > 1.0);
+    CHECK (session->rack().liveSlot() == 1);            // nothing was reloaded, and the song agrees on the tone
+
+    runSilence (*session, beat);                        // and the new automation is followed
+    CHECK (session->rack().liveSlot() == 0);
+
+    session->replaceSong (nullptr);
+    CHECK (session->song() == edited);
+}
+
 // --- Backing --------------------------------------------------------------------
 
 TEST_CASE ("Session: the backing plays with the song and stops with it")

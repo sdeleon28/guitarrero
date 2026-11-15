@@ -80,6 +80,11 @@ public:
     /// stems and the guitar take of the previous song are dropped.
     void loadSong (std::shared_ptr<const PreparedSong> song);
 
+    /// Records an edited version of the current song as the one that is loaded
+    /// and takes up its automation, without touching playback or the tones
+    /// (the caller updates only the slots that changed).
+    void replaceSong (std::shared_ptr<const PreparedSong> song);
+
     /// Replaces the automation of the current song, for example after a recording pass.
     void setAutomation (std::shared_ptr<const CompiledAutomation> automation) noexcept { sharedAutomation.set (std::move (automation)); }
 
