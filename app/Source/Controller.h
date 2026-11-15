@@ -187,6 +187,7 @@ public:
     void setProgramChannels (std::uint32_t mask);
 
     /// How long after a program change the band's first beat falls, in milliseconds.
+    /// Negative when the program change arrives after the beat: the song then starts that far in.
     double launchDelayMs() const noexcept { return launchDelay.load(); }
     void setLaunchDelayMs (double ms);
 

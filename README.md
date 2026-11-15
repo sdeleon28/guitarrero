@@ -46,9 +46,10 @@ library of songs, setlists and tones in sync.
 - **Reference take.** Record your dry guitar against a song and later listen
   to it back through the song's tones, in place of the live input.
 - **Program changes** launch songs: program N plays the Nth song of the
-  setlist (or the song that was given that number), program 0 stops. The app
-  can measure how long after a program change the band's click starts, so that
-  the song's first beat lands on it.
+  setlist (or the song that was given that number), program 0 stops. With the
+  band's click on a spare input, the app measures how late (or early) a
+  program change arrives against the click's own grid: move it by that much
+  in the master session, or let the app start the song that far in.
 - **Tuner**, which silences the guitar while it is open.
 - **One library everywhere.** A small server on the Mac holds the library;
   the phone and any other copy of the app keep in step with it by themselves.

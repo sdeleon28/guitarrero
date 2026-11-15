@@ -683,6 +683,72 @@ TEST_CASE ("Controller: a program change launches its song from the MIDI thread"
     CHECK (controller.song().id == "song-2");
 }
 
+TEST_CASE ("Controller: a program change is timed against the click once the click is connected")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    auto& meter = rig.host->clickMeter();
+    const auto programChange = [&controller]
+    {
+        std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
+        midi.join();
+    };
+    const auto feed = [&meter] (const std::vector<float>& input, int from, int to)
+    {
+        for (int pos = from; pos < to; pos += 256)
+            meter.process (input.data() + pos, std::min (256, to - pos));
+    };
+
+    // With no input given to the click there is nothing to time.
+    programChange();
+    feed (std::vector<float> (4800, 0.0f), 0, 4800);
+    CHECK (! meter.isWaiting());
+    CHECK (meter.attemptCount() == 0);
+
+    // The click starts a second in at 150 bpm; the program change sent with it arrives 163 ms later.
+    controller.setClickChannel (1);
+    std::vector<float> click (48000 * 6, 0.0f);
+    for (int beat = 0; 48000 + beat * 19200 < (int) click.size(); ++beat)
+        for (int i = 0; i < 48; ++i)
+            click[(size_t) (48000 + beat * 19200 + i)] = i % 2 == 0 ? 0.5f : -0.5f;
+
+    const int arrives = 48000 + 7824;
+    feed (click, 0, arrives);
+    programChange();
+    CHECK (meter.isWaiting() || meter.attemptCount() == 0);
+    feed (click, arrives, (int) click.size());
+    CHECK (meter.attemptCount() == 1);
+
+    const auto measured = meter.last();
+    CHECK (measured.valid);
+    CHECK (measured.fromStart);
+    CHECK_NEAR (measured.lateMs, 163.0, 0.1);
+    CHECK_NEAR (measured.bpm, 150.0, 0.05);
+}
+
+TEST_CASE ("Controller: a program change that arrives late starts its song that far in")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    // The program change takes 250 ms to get here: the band is already half a beat into the song.
+    controller.setLaunchDelayMs (-250.0);
+    CHECK_NEAR (controller.launchDelayMs(), -250.0, 1e-9);
+
+    std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
+    midi.join();
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.isPlaying());
+    CHECK (controller.song().id == "song-2");
+    CHECK_NEAR (controller.position(), 0.7, 0.1);    // 0.25 s ahead and 0.1 s played, at 2 beats a second
+
+    // The offset has its limits.
+    controller.setLaunchDelayMs (-60000.0);
+    CHECK_NEAR (controller.launchDelayMs(), -5000.0, 1e-9);
+    controller.setLaunchDelayMs (60000.0);
+    CHECK_NEAR (controller.launchDelayMs(), 10000.0, 1e-9);
+}
+
 TEST_CASE ("Controller: program changes on channels it is not listening to are ignored")
 {
     Rig rig;

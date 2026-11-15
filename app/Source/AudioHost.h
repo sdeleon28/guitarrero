@@ -54,7 +54,7 @@ public:
     int getInputChannel() const noexcept { return inputChannel.load(); }
 
     /// The interface input carrying the band's click, used only to measure how
-    /// long after a program change the click starts. -1 when not in use.
+    /// a program change lines up with the click. -1 when not in use.
     void setClickChannel (int index) noexcept { clickChannel.store (index); }
     int getClickChannel() const noexcept { return clickChannel.load(); }
 

@@ -109,9 +109,10 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     add ("MIDI inputs");
     add ("Listen on", &programChannelsButton);
     add ("Last received");
-    add ("Count-in", &delayUp, &delayDown);
+    add ("Start", &delayUp, &delayDown);
     add ("Click is on", &clickButton);
     add ("Measured", &useMeasuredButton);
+    add ("To fix it");
 
     caption ("Expression pedal");
     add ("Pedal sends", &pedalUp, &pedalDown);
@@ -152,9 +153,10 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     useMeasuredButton.onClick = [this]
     {
-        const double measured = controller.audio().clickMeter().lastMilliseconds();
-        if (measured >= 0.0)
-            controller.setLaunchDelayMs (std::round (measured));
+        // A program change that arrives late is made up for by starting the song that far in.
+        const auto measured = controller.audio().clickMeter().last();
+        if (measured.valid && measured.fromStart)
+            controller.setLaunchDelayMs (-std::round (measured.lateMs));
     };
 
     hostButton.onClick = [this]
@@ -256,18 +258,59 @@ void SettingsScreen::refresh()
     programChannelsButton.setButtonText (channels.isEmpty() ? juce::String ("Every channel") : "Channel " + channels.joinIntoString (", "));
     row ("Last received").reading = controller.lastProgramChange();
 
-    row ("Count-in").reading = juce::String (juce::roundToInt (controller.launchDelayMs())) + " ms from program change to the first beat";
+    const int firstBeat = juce::roundToInt (controller.launchDelayMs());
+    row ("Start").reading = firstBeat > 0 ? "after " + juce::String (firstBeat) + " ms"
+                          : firstBeat < 0 ? juce::String (-firstBeat) + " ms into the song"
+                          : juce::String ("at once");
 
     const int click = audio.getClickChannel();
     clickButton.setButtonText (click < 0 ? juce::String ("Not connected") : "Input " + juce::String (click + 1));
 
     auto& meter = audio.clickMeter();
-    const double measured = meter.lastMilliseconds();
-    row ("Measured").reading = click < 0 ? juce::String ("Connect the click to a spare input to measure")
-                             : meter.isWaiting() ? juce::String ("Waiting for the click")
-                             : measured < 0.0 ? juce::String ("Send a program change, then start the click")
-                             : juce::String (measured, 1) + " ms";
-    useMeasuredButton.setEnabled (measured >= 0.0);
+    const auto measured = meter.last();
+    const int late = juce::roundToInt (measured.lateMs);
+    const int beatMs = measured.bpm > 0.0 ? juce::roundToInt (60000.0 / measured.bpm) : 0;
+    const auto tempo = ", " + juce::String (juce::roundToInt (measured.bpm)) + " bpm";
+    juce::String reading, advice;
+    if (click < 0)
+    {
+        reading = "No click input";
+        advice = "Connect the click to a spare input and choose it above";
+    }
+    else if (meter.isWaiting())
+    {
+        reading = "Listening, " + juce::String (meter.clicksSoFar()) + (meter.clicksSoFar() == 1 ? " click" : " clicks");
+        advice = "Keep the click running";
+    }
+    else if (meter.attemptCount() == 0)
+    {
+        reading = "Nothing yet";
+        advice = "Send a program change with the song's first click";
+    }
+    else if (! measured.valid)
+    {
+        reading = "No click heard";
+        advice = "Check that the click reaches the input chosen above";
+    }
+    else if (! measured.fromStart)
+    {
+        // The click was already going, so the program change may be late for one click or early for the next.
+        reading = juce::String (late) + " ms after a click";
+        advice = "Or " + juce::String (beatMs - late) + " ms early. Start the click with the program change to tell";
+    }
+    else if (late == 0)
+    {
+        reading = "On the click" + tempo;
+        advice = "Nothing: the program change arrives with the first click";
+    }
+    else
+    {
+        reading = juce::String (std::abs (late)) + (late > 0 ? " ms late" : " ms early") + tempo;
+        advice = "Send the program change " + juce::String (std::abs (late)) + (late > 0 ? " ms earlier" : " ms later") + ", or press Use it";
+    }
+    row ("Measured").reading = reading;
+    row ("To fix it").reading = advice;
+    useMeasuredButton.setEnabled (click >= 0 && ! meter.isWaiting() && measured.valid && measured.fromStart);
 
     row ("Pedal sends").reading = "controller " + juce::String (controller.expressionController()) + ", which moves the live tone's mod control";
     row ("Last controller").reading = controller.lastControllerReceived();

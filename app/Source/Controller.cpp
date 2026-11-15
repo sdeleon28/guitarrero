@@ -1010,7 +1010,8 @@ void Controller::handleProgramChange (int channel, int program)
 {
     lastChannel.store (channel);
     lastProgram.store (program);
-    host.clickMeter().arm();
+    if (host.getClickChannel() >= 0)
+        host.clickMeter().arm();
 
     if (! divague::listensToChannel (channelMask.load(), channel))
         return;
@@ -1034,7 +1035,8 @@ void Controller::handleProgramChange (int channel, int program)
     if (index < 0)
         return;
 
-    // The band's first beat falls a known time after the program change: count in for that long.
+    // The band's first beat falls a known time from the program change. After it, count in for
+    // that long; before it, because the program change took a while to get here, start that far in.
     const double bpm = list->bpms[(size_t) index];
     session.loadSong (list->songs[(size_t) index]);
     session.transport().play (-launchDelay.load() / 1000.0 * bpm / 60.0);
@@ -1065,7 +1067,7 @@ void Controller::setProgramChannels (std::uint32_t mask)
 
 void Controller::setLaunchDelayMs (double ms)
 {
-    launchDelay.store (juce::jlimit (0.0, 10000.0, ms));
+    launchDelay.store (juce::jlimit (-5000.0, 10000.0, ms));
     if (props != nullptr)
         props->setValue ("launchDelayMs", launchDelay.load());
     sendChangeMessage();
