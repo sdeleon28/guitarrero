@@ -9,7 +9,7 @@ namespace divague
 
 namespace
 {
-    constexpr int spanSize = AmpEngine::internalBlockSize;   // automation is evaluated at least this often
+    constexpr int spanSize = maxProcessSize;   // automation is evaluated at least this often
 
     /// Transparent below the knee, then eases into a hard ceiling just under full scale.
     inline float softLimit (float x) noexcept
@@ -22,7 +22,6 @@ namespace
         return x < 0.0f ? -y : y;
     }
 
-    static_assert (numParams <= 32, "held lanes are tracked with one bit per parameter");
 }
 
 int PreparedSong::openingSlot() const noexcept
@@ -30,16 +29,22 @@ int PreparedSong::openingSlot() const noexcept
     if (automation != nullptr && ! automation->switches.empty())
     {
         const int slot = slotAt (automation->switches, 0.0);
-        if (slotUsed[(size_t) slot])
+        if (chains[(size_t) slot] != nullptr)
             return slot;
     }
     for (int i = 0; i < ToneRack::numSlots; ++i)
-        if (slotUsed[(size_t) i])
+        if (chains[(size_t) i] != nullptr)
             return i;
     return ToneRack::noSlot;
 }
 
-std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUserData& data, const ToneLookup& findTone)
+ChainSource freshChains (const Resources& resources, double sampleRate)
+{
+    return [&resources, sampleRate] (const Tone& tone, int) { return Chain::build (tone, resources, sampleRate); };
+}
+
+std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUserData& data,
+                                                 const ToneLookup& findTone, const ChainSource& chainFor)
 {
     auto prepared = std::make_shared<PreparedSong>();
     prepared->id = song.id;
@@ -48,15 +53,16 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
     prepared->lengthBeats = song.lengthBeats;
     prepared->faders.fill (1.0f);
 
+    std::array<const Tone*, (size_t) ToneRack::numSlots> tones {};
     for (int i = 0; i < ToneRack::numSlots && i < (int) data.slots.size(); ++i)
     {
         const auto& slot = data.slots[(size_t) i];
         const Tone* tone = slot.tone.empty() || ! findTone ? nullptr : findTone (slot.tone);
-        if (tone == nullptr)
+        if (tone == nullptr || ! chainFor)
             continue;
-        prepared->slotUsed[(size_t) i] = true;
-        prepared->tones[(size_t) i] = resolve (*tone);
+        prepared->chains[(size_t) i] = chainFor (*tone, i);
         prepared->faders[(size_t) i] = slot.fader;
+        tones[(size_t) i] = tone;
     }
 
     auto automation = std::make_shared<CompiledAutomation>();
@@ -65,16 +71,21 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
 
     for (const auto& lane : data.lanes)
     {
-        const Param param = findParam (lane.param);
-        if (param == Param::count || ! paramInfo (param).perTone || lane.points.empty()
-            || lane.slot < 0 || lane.slot >= ToneRack::numSlots || ! prepared->slotUsed[(size_t) lane.slot])
+        if (lane.points.empty() || lane.slot < 0 || lane.slot >= ToneRack::numSlots)
+            continue;
+        const auto& chain = prepared->chains[(size_t) lane.slot];
+        if (chain == nullptr)
             continue;
 
+        // A lane for a block the tone no longer has, or a control this version
+        // does not know, stays in the song but is not played.
         CompiledAutomation::Lane compiled;
+        if (! chain->resolve (lane.param, compiled.block, compiled.param))
+            continue;
+
         compiled.slot = lane.slot;
-        compiled.param = param;
-        compiled.isSwitch = paramInfo (param).isSwitch;
-        compiled.base = prepared->tones[(size_t) lane.slot].values[(size_t) param];
+        compiled.isSwitch = compiled.param == Chain::switchIndex;
+        compiled.base = tones[(size_t) lane.slot]->get (lane.param);
         compiled.points = lane.points;
         tidy (compiled.points);
         automation->lanes.push_back (std::move (compiled));
@@ -82,12 +93,6 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
 
     prepared->automation = std::move (automation);
     return prepared;
-}
-
-Session::Session()
-{
-    for (auto& bits : heldLanes)
-        bits.store (0);
 }
 
 void Session::prepare (double newSampleRate, int maxBlockSize)
@@ -111,20 +116,14 @@ void Session::loadSong (std::shared_ptr<const PreparedSong> song)
     backing.setStems (nullptr);
     setTakeRecording (false);
     setTake (nullptr);
-    releaseAllLanes();
 
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
-        if (song->slotUsed[(size_t) i])
-        {
-            toneRack.setTone (i, song->tones[(size_t) i]);
-            toneRack.setFader (i, song->faders[(size_t) i]);
-        }
-        else
-        {
-            toneRack.clearSlot (i);
-        }
+        if (toneRack.chain (i) != song->chains[(size_t) i])
+            toneRack.setChain (i, song->chains[(size_t) i]);
+        toneRack.setFader (i, song->faders[(size_t) i]);
     }
+    releaseAllControls();
 
     toneRack.selectSlot (song->openingSlot());
     sharedAutomation.set (song->automation);
@@ -135,25 +134,25 @@ void Session::replaceSong (std::shared_ptr<const PreparedSong> song)
 {
     if (song == nullptr)
         return;
+
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+    {
+        if (toneRack.chain (i) != song->chains[(size_t) i])
+            toneRack.setChain (i, song->chains[(size_t) i]);
+        toneRack.setFader (i, song->faders[(size_t) i]);
+    }
+    if (! toneRack.isSlotUsed (toneRack.liveSlot()))
+        toneRack.selectSlot (song->openingSlot());
+
     sharedAutomation.set (song->automation);
     sharedSong.set (std::move (song));
 }
 
-void Session::setLaneHeld (int slot, Param param, bool held) noexcept
+void Session::releaseAllControls()
 {
-    if (slot < 0 || slot >= ToneRack::numSlots || (int) param < 0 || (int) param >= numParams)
-        return;
-    const std::uint32_t bit = 1u << (int) param;
-    if (held)
-        heldLanes[(size_t) slot].fetch_or (bit, std::memory_order_relaxed);
-    else
-        heldLanes[(size_t) slot].fetch_and (~bit, std::memory_order_relaxed);
-}
-
-void Session::releaseAllLanes() noexcept
-{
-    for (auto& bits : heldLanes)
-        bits.store (0, std::memory_order_relaxed);
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+        if (const auto chain = toneRack.chain (i))
+            chain->releaseAll();
 }
 
 void Session::process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept
@@ -216,11 +215,7 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
         }
 
         for (const auto& lane : automation->lanes)
-        {
-            const std::uint32_t held = heldLanes[(size_t) lane.slot].load (std::memory_order_relaxed);
-            if ((held & (1u << (int) lane.param)) == 0)
-                toneRack.setParam (lane.slot, lane.param, valueAt (lane.points, span.startBeat, lane.base, lane.isSwitch));
-        }
+            toneRack.automate (lane.slot, lane.block, lane.param, valueAt (lane.points, span.startBeat, lane.base, lane.isSwitch));
     }
 
     // --- where the song is, in whole device samples ------------------------

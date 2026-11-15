@@ -1,0 +1,696 @@
+#include "ToneBuilder.h"
+
+namespace
+{
+    constexpr float dragThreshold = 8.0f;
+    constexpr float removeDistance = 46.0f;     // how far off the chain a tile must be dragged to be removed
+
+    juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
+}
+
+// --- the selected block's controls --------------------------------------------------
+
+class ToneBuilder::Panel final : public juce::Component
+{
+public:
+    Panel (ToneBuilder& ownerToUse, const divague::BlockState& block) : owner (ownerToUse), blockId (block.id)
+    {
+        type = divague::findBlockType (block.type);
+
+        onButton.onClick = [this]
+        {
+            const auto key = divague::makeKey (blockId, "on");
+            owner.host.setValue (key, owner.host.value (key) > 0.5f ? 0.0f : 1.0f);
+            owner.refresh();
+        };
+        addAndMakeVisible (onButton);
+
+        removeButton.setButtonText ("Remove");
+        removeButton.getProperties().set (buttonStyle::quiet, true);
+        removeButton.onClick = [this]
+        {
+            const std::string id = blockId;
+            auto& builder = owner;
+            builder.select ({});        // destroys this panel
+            builder.host.edit ([&id] (divague::Tone& tone)
+            {
+                tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(),
+                                                  [&id] (const divague::BlockState& b) { return b.id == id; }), tone.chain.end());
+            });
+            builder.refresh();
+        };
+        addAndMakeVisible (removeButton);
+
+        doneButton.setButtonText ("Done");
+        doneButton.onClick = [this] { owner.select ({}); };
+        addAndMakeVisible (doneButton);
+
+        if (type == nullptr)
+            return;
+
+        if (type->choiceName != nullptr)
+        {
+            choiceButton.onClick = [this] { chooseVariant(); };
+            addAndMakeVisible (choiceButton);
+        }
+
+        for (const auto& spec : type->params)
+        {
+            auto* bar = bars.add (new ValueBar (spec.name));
+            const std::string key = divague::makeKey (blockId, spec.id);
+            const auto reading = spec.text;
+            bar->format = [reading] (float v) { return juce::String (reading (v)); };
+            bar->setDefaultValue (spec.defaultValue);
+            bar->onChange = [this, key] (float v) { owner.host.setValue (key, v); };
+            bar->onMenu = [this, key, bar] { chooseMacro (key, *bar); };
+            addAndMakeVisible (bar);
+        }
+        refresh();
+    }
+
+    const std::string& block() const noexcept { return blockId; }
+
+    void refresh()
+    {
+        const bool on = owner.host.value (divague::makeKey (blockId, "on")) > 0.5f;
+        onButton.setToggleState (on, juce::dontSendNotification);
+        onButton.setButtonText (on ? "On" : "Off");
+
+        if (type == nullptr)
+            return;
+
+        if (const auto* tone = owner.host.tone())
+            if (const auto* state = tone->findBlock (blockId))
+                if (const auto* option = type->findChoice (state->choice))
+                    choiceButton.setButtonText (text (option->name));
+
+        for (int i = 0; i < bars.size(); ++i)
+        {
+            const std::string key = divague::makeKey (blockId, type->params[(size_t) i].id);
+            if (! bars[i]->isBeingDragged())
+                bars[i]->setValue (owner.host.value (key));
+            bars[i]->setDimmed (! on);
+            bars[i]->setMarked (owner.host.isAutomated (key));
+            const int macro = owner.host.macroFor (key);
+            bars[i]->setBadge (macro >= 0 ? "M" + juce::String (macro + 1) : juce::String());
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (type == nullptr)
+        {
+            g.setFont (theme::font (15.0f));
+            g.setColour (theme::dim);
+            g.drawText ("This block needs a newer version of Divague. It is kept in the tone but not played.",
+                        getLocalBounds().withTrimmedTop (48), juce::Justification::centredTop);
+        }
+        else if (bars.isEmpty() && type->choiceName != nullptr)
+        {
+            g.setFont (theme::font (14.0f));
+            g.setColour (theme::dim);
+            g.drawText ("Choose the " + juce::String (type->choiceName).toLowerCase() + " above.",
+                        getLocalBounds().withTrimmedTop (56), juce::Justification::centredTop);
+        }
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        auto header = area.removeFromTop (38);
+        onButton.setBounds (header.removeFromLeft (64));
+        header.removeFromLeft (theme::gap);
+        doneButton.setBounds (header.removeFromRight (70));
+        header.removeFromRight (theme::gap);
+        removeButton.setBounds (header.removeFromRight (84));
+        header.removeFromRight (theme::gap);
+        if (choiceButton.isVisible())
+            choiceButton.setBounds (header.withWidth (juce::jmin (header.getWidth(), 280)));
+
+        area.removeFromTop (theme::gap + 2);
+        const int count = bars.size();
+        if (count == 0)
+            return;
+
+        const int columns = count > 3 ? 2 : 1;
+        const int rows = (count + columns - 1) / columns;
+        const int rowHeight = juce::jlimit (30, 48, (area.getHeight() - theme::gap * (rows - 1)) / rows);
+        const int columnWidth = (area.getWidth() - theme::gap * (columns - 1)) / columns;
+        for (int i = 0; i < count; ++i)
+        {
+            auto cell = juce::Rectangle<int> (area.getX() + (i % columns) * (columnWidth + theme::gap),
+                                              area.getY() + (i / columns) * (rowHeight + theme::gap), columnWidth, rowHeight);
+            if (columns == 1)
+                cell = cell.withSizeKeepingCentre (juce::jmin (columnWidth, 560), rowHeight);
+            bars[i]->setBounds (cell);
+        }
+    }
+
+private:
+    void chooseVariant()
+    {
+        juce::PopupMenu menu;
+        const auto* tone = owner.host.tone();
+        const auto* state = tone != nullptr ? tone->findBlock (blockId) : nullptr;
+        juce::String group;
+        for (int i = 0; i < (int) type->choices.size(); ++i)
+        {
+            const auto& option = type->choices[(size_t) i];
+            if (! option.group.empty() && group != text (option.group))
+            {
+                group = text (option.group);
+                menu.addSectionHeader (group);
+            }
+            menu.addItem (i + 1, text (option.name) + (option.description.empty() ? juce::String() : "   " + text (option.description)),
+                          true, state != nullptr && state->choice == option.id);
+        }
+
+        juce::Component::SafePointer<Panel> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (choiceButton), [safe] (int result)
+        {
+            if (safe == nullptr || result <= 0)
+                return;
+            const std::string id = safe->blockId, choice = safe->type->choices[(size_t) result - 1].id;
+            auto& builder = safe->owner;
+            builder.host.edit ([&id, &choice] (divague::Tone& tone)
+            {
+                if (auto* block = tone.findBlock (id))
+                    block->choice = choice;
+            });
+            builder.refresh();
+        });
+    }
+
+    void chooseMacro (const std::string& key, ValueBar& bar)
+    {
+        const int count = owner.host.numMacros();
+        if (count <= 0)
+            return;
+
+        juce::PopupMenu menu;
+        const int current = owner.host.macroFor (key);
+        menu.addSectionHeader ("Macro knob for the host to automate");
+        menu.addItem (1, "None", true, current < 0);
+        for (int i = 0; i < count; ++i)
+            menu.addItem (i + 2, "Macro " + juce::String (i + 1), true, current == i);
+
+        juce::Component::SafePointer<Panel> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key] (int result)
+        {
+            if (safe == nullptr || result <= 0)
+                return;
+            safe->owner.host.assignMacro (key, result - 2);
+            safe->refresh();
+        });
+    }
+
+    ToneBuilder& owner;
+    const std::string blockId;
+    const divague::BlockType* type = nullptr;
+    juce::TextButton onButton, choiceButton, removeButton, doneButton;
+    juce::OwnedArray<ValueBar> bars;
+};
+
+// --- the builder ----------------------------------------------------------------------
+
+ToneBuilder::ToneBuilder (ToneHost& hostToUse) : host (hostToUse)
+{
+    for (const auto* type : divague::blockCatalogue())
+        chips.push_back ({ type, {} });
+    refresh();
+    startTimerHz (15);
+}
+
+ToneBuilder::~ToneBuilder()
+{
+    stopTimer();
+}
+
+void ToneBuilder::timerCallback()
+{
+    if (! isShowing() || dragging)
+        return;
+
+    // The tone may have been swapped or edited from outside; automation moves the controls.
+    const auto* tone = host.tone();
+    juce::String shape;
+    if (tone != nullptr)
+    {
+        shape = text (tone->id) + "/";
+        for (const auto& block : tone->chain)
+            shape += text (block.id + ":" + block.type + ":" + block.choice + (host.value (divague::makeKey (block.id, "on")) > 0.5f ? "+" : "-") + "|");
+    }
+    if (shape != shownShape)
+        refresh();
+    else if (panel != nullptr)
+        panel->refresh();
+}
+
+void ToneBuilder::refresh()
+{
+    const auto* tone = host.tone();
+    tiles.clear();
+    shownShape.clear();
+
+    if (tone != nullptr)
+    {
+        shownShape = text (tone->id) + "/";
+        for (const auto& block : tone->chain)
+        {
+            Tile tile;
+            tile.blockId = block.id;
+            tile.on = host.value (divague::makeKey (block.id, "on")) > 0.5f;
+            if (const auto* type = divague::findBlockType (block.type))
+            {
+                tile.name = type->name;
+                if (const auto* option = type->findChoice (block.choice))
+                    tile.detail = text (option->name);
+            }
+            else
+            {
+                tile.name = "?";
+                tile.detail = text (block.type);
+            }
+            tiles.push_back (std::move (tile));
+            shownShape += text (block.id + ":" + block.type + ":" + block.choice + (tiles.back().on ? "+" : "-") + "|");
+        }
+    }
+
+    // The selected block may be gone, or be another block with the same id.
+    const auto* state = tone != nullptr && ! selected.empty() ? tone->findBlock (selected) : nullptr;
+    if (state == nullptr)
+    {
+        selected.clear();
+        panel.reset();
+    }
+    else if (panel == nullptr || panel->block() != selected)
+    {
+        panel = std::make_unique<Panel> (*this, *state);
+        addAndMakeVisible (*panel);
+    }
+    else
+    {
+        panel->refresh();
+    }
+
+    layout();
+    repaint();
+}
+
+void ToneBuilder::select (const std::string& blockId)
+{
+    selected = blockId;
+    panel.reset();
+    refresh();
+}
+
+void ToneBuilder::layout()
+{
+    auto area = getLocalBounds().toFloat();
+    if (area.isEmpty())
+        return;
+
+    const bool editing = panel != nullptr;
+
+    // With a block selected the chain is a strip along the top; otherwise it has the room to itself.
+    if (editing)
+    {
+        chainArea = area.removeFromTop (juce::jmin (64.0f, area.getHeight() * 0.3f));
+        area.removeFromTop (10.0f);
+        paletteArea = {};
+        panel->setBounds (area.toNearestInt());
+    }
+    else
+    {
+        const float paletteHeight = juce::jmin (96.0f, area.getHeight() * 0.36f);
+        paletteArea = area.removeFromBottom (paletteHeight);
+        area.removeFromBottom (8.0f);
+        chainArea = area;
+    }
+
+    // Tiles along the signal path, as large as fits. A long chain seen from
+    // above folds onto a second row rather than shrinking its tiles to nothing.
+    const int count = (int) tiles.size();
+    const float gap = editing ? 6.0f : 14.0f;
+    const float inset = 18.0f;      // room for the input and output marks
+    numRows = 1;
+    if (count > 0)
+    {
+        const float available = chainArea.getWidth() - 2.0f * inset;
+        const float widest = editing ? 92.0f : 120.0f;
+        if (! editing && (available - gap * (float) (count - 1)) / (float) count < 70.0f && chainArea.getHeight() >= 150.0f)
+            numRows = 2;
+
+        const int perRow = (count + numRows - 1) / numRows;
+        const float rowGap = 18.0f;
+        const float width = juce::jmin (widest, (available - gap * (float) (perRow - 1)) / (float) perRow);
+        const float rowHeight = (chainArea.getHeight() - rowGap * (float) (numRows - 1)) / (float) numRows;
+        const float height = juce::jmin (rowHeight, editing ? 64.0f : juce::jmin (110.0f, width * 1.05f));
+        const float totalHeight = height * (float) numRows + rowGap * (float) (numRows - 1);
+        const float top = chainArea.getCentreY() - totalHeight * 0.5f;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const int row = i / perRow;
+            const int inRow = juce::jmin (perRow, count - row * perRow);
+            const float total = width * (float) inRow + gap * (float) (inRow - 1);
+            const float x = chainArea.getCentreX() - total * 0.5f + (float) (i - row * perRow) * (width + gap);
+            tiles[(size_t) i].row = row;
+            tiles[(size_t) i].bounds = { x, top + (float) row * (height + rowGap), width, height };
+        }
+    }
+
+    // The palette: every kind of block, in rows.
+    if (! paletteArea.isEmpty())
+    {
+        auto palette = paletteArea.withTrimmedTop (22.0f);
+        const int perRow = palette.getWidth() < 620.0f ? (int) std::ceil ((float) chips.size() / 2.0f) : (int) chips.size();
+        const int rows = ((int) chips.size() + perRow - 1) / perRow;
+        const float chipGap = 6.0f;
+        const float chipHeight = juce::jmin (36.0f, (palette.getHeight() - chipGap * (float) (rows - 1)) / (float) rows);
+        const float chipWidth = (palette.getWidth() - chipGap * (float) (perRow - 1)) / (float) perRow;
+        for (int i = 0; i < (int) chips.size(); ++i)
+            chips[(size_t) i].bounds = { palette.getX() + (float) (i % perRow) * (chipWidth + chipGap),
+                                         palette.getY() + (float) (i / perRow) * (chipHeight + chipGap), chipWidth, chipHeight };
+    }
+    else
+    {
+        for (auto& chip : chips)
+            chip.bounds = {};
+    }
+}
+
+void ToneBuilder::resized()
+{
+    layout();
+}
+
+int ToneBuilder::tileAt (juce::Point<float> point) const
+{
+    for (int i = 0; i < (int) tiles.size(); ++i)
+        if (tiles[(size_t) i].bounds.expanded (3.0f).contains (point))
+            return i;
+    return -1;
+}
+
+int ToneBuilder::chipAt (juce::Point<float> point) const
+{
+    for (int i = 0; i < (int) chips.size(); ++i)
+        if (chips[(size_t) i].bounds.contains (point))
+            return i;
+    return -1;
+}
+
+int ToneBuilder::rowAt (float y) const
+{
+    int best = 0;
+    float nearest = 1.0e9f;
+    for (const auto& tile : tiles)
+    {
+        const float distance = std::abs (tile.bounds.getCentreY() - y);
+        if (distance < nearest)
+        {
+            nearest = distance;
+            best = tile.row;
+        }
+    }
+    return best;
+}
+
+int ToneBuilder::insertionIndexAt (juce::Point<float> point) const
+{
+    // Counted among the tiles that stay put, so the result is where the block lands once the dragged one is lifted out.
+    const int row = rowAt (point.y);
+    int index = 0;
+    for (int i = 0; i < (int) tiles.size(); ++i)
+    {
+        if (i == draggedTile)
+            continue;
+        const auto& tile = tiles[(size_t) i];
+        if (tile.row < row || (tile.row == row && tile.bounds.getCentreX() < point.x))
+            ++index;
+    }
+    return index;
+}
+
+bool ToneBuilder::isOffChain (juce::Point<float> point) const
+{
+    if (tiles.empty())
+        return ! chainArea.contains (point);
+    const auto band = tiles.front().bounds.getUnion (tiles.back().bounds).withX (chainArea.getX()).withWidth (chainArea.getWidth());
+    return point.y < band.getY() - removeDistance || point.y > band.getBottom() + removeDistance;
+}
+
+void ToneBuilder::mouseDown (const juce::MouseEvent& e)
+{
+    if (host.tone() == nullptr)
+        return;
+    dragging = false;
+    dragPosition = e.position;
+    draggedTile = tileAt (e.position);
+    const int chip = draggedTile < 0 ? chipAt (e.position) : -1;
+    draggedType = chip >= 0 ? chips[(size_t) chip].type : nullptr;
+}
+
+void ToneBuilder::mouseDrag (const juce::MouseEvent& e)
+{
+    if (draggedTile < 0 && draggedType == nullptr)
+        return;
+    if (! dragging && e.getDistanceFromDragStart() < (int) dragThreshold)
+        return;
+    dragging = true;
+    dragPosition = e.position;
+    repaint();
+}
+
+void ToneBuilder::mouseUp (const juce::MouseEvent& e)
+{
+    const int tile = draggedTile;
+    const auto* type = draggedType;
+    const bool wasDragging = dragging;
+    const int target = insertionIndexAt (e.position);
+    const bool offChain = isOffChain (e.position);
+    draggedTile = -1;
+    draggedType = nullptr;
+    dragging = false;
+
+    if (tile >= 0 && tile < (int) tiles.size())
+    {
+        const std::string id = tiles[(size_t) tile].blockId;
+        if (! wasDragging)
+        {
+            select (selected == id ? std::string() : id);       // a tap opens the block, or closes it again
+            return;
+        }
+
+        if (offChain)
+        {
+            if (selected == id)
+                select ({});
+            host.edit ([&id] (divague::Tone& tone)
+            {
+                tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(),
+                                                  [&id] (const divague::BlockState& b) { return b.id == id; }), tone.chain.end());
+            });
+        }
+        else if (target != tile)
+        {
+            host.edit ([&id, target] (divague::Tone& tone)
+            {
+                const auto from = std::find_if (tone.chain.begin(), tone.chain.end(), [&id] (const divague::BlockState& b) { return b.id == id; });
+                if (from == tone.chain.end())
+                    return;
+                const divague::BlockState moved = *from;
+                tone.chain.erase (from);
+                tone.chain.insert (tone.chain.begin() + juce::jlimit (0, (int) tone.chain.size(), target), moved);
+            });
+        }
+        refresh();
+        return;
+    }
+
+    if (type != nullptr)
+    {
+        // Dropped on the chain it lands where it was dropped; a tap puts it at the end.
+        if (wasDragging && offChain)
+        {
+            repaint();
+            return;
+        }
+        const int index = wasDragging ? target : (int) tiles.size();
+        host.edit ([type, index] (divague::Tone& tone)
+        {
+            tone.chain.insert (tone.chain.begin() + juce::jlimit (0, (int) tone.chain.size(), index), divague::makeBlock (*type, tone));
+        });
+        refresh();
+        return;
+    }
+
+    if (! selected.empty() && panel != nullptr && ! panel->getBounds().contains (e.getPosition()))
+        select ({});
+}
+
+void ToneBuilder::drawTile (juce::Graphics& g, juce::Rectangle<float> bounds, const juce::String& name, const juce::String& detail,
+                            bool on, bool isSelected, float alpha) const
+{
+    const float radius = juce::jmin (theme::corner + 2.0f, bounds.getHeight() * 0.25f);
+    const auto fill = isSelected ? theme::active : (on ? theme::raised : theme::background);
+    g.setColour (fill.withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (bounds, radius);
+    if (! isSelected)
+    {
+        g.setColour ((on ? theme::faint : theme::line).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+    }
+
+    const auto ink = (isSelected ? theme::textOn (theme::active) : (on ? theme::text : theme::faint)).withMultipliedAlpha (alpha);
+    const auto inner = bounds.reduced (5.0f, 4.0f);
+    const bool roomForDetail = detail.isNotEmpty() && bounds.getHeight() >= 44.0f && bounds.getWidth() >= 52.0f;
+    const float nameHeight = juce::jlimit (11.0f, 17.0f, bounds.getWidth() * 0.19f);
+
+    g.setColour (ink);
+    g.setFont (theme::font (nameHeight, true));
+    if (roomForDetail)
+    {
+        g.drawFittedText (name, inner.withTrimmedBottom (inner.getHeight() * 0.48f).toNearestInt(), juce::Justification::centredBottom, 1, 0.75f);
+        g.setColour (ink.withMultipliedAlpha (0.7f));
+        g.setFont (theme::font (juce::jmax (9.5f, nameHeight * 0.72f)));
+        g.drawFittedText (detail, inner.withTrimmedTop (inner.getHeight() * 0.54f).toNearestInt(), juce::Justification::centredTop, 2, 0.75f);
+    }
+    else
+    {
+        g.drawFittedText (name, inner.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+    }
+}
+
+void ToneBuilder::paint (juce::Graphics& g)
+{
+    if (host.tone() == nullptr)
+    {
+        g.setFont (theme::font (15.0f));
+        g.setColour (theme::dim);
+        g.drawText ("No tone here yet. Choose one for this slot in Mix.", getLocalBounds(), juce::Justification::centred);
+        return;
+    }
+
+    const bool removing = dragging && draggedTile >= 0 && isOffChain (dragPosition);
+    const bool inserting = dragging && ! isOffChain (dragPosition);
+
+    // The signal path, from the guitar at the left of the first row to the output at the right of the last.
+    const float left = chainArea.getX() + 4.0f, right = chainArea.getRight() - 4.0f;
+    for (int row = 0; row < numRows; ++row)
+    {
+        float y = chainArea.getCentreY();
+        for (const auto& tile : tiles)
+            if (tile.row == row)
+                y = tile.bounds.getCentreY();
+
+        g.setColour (theme::line);
+        g.fillRect (juce::Rectangle<float> (left, y - 1.0f, right - left, 2.0f));
+        g.setColour (theme::dim);
+        if (row == 0)
+            g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ left, y }));
+        if (row == numRows - 1)
+            g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ right, y }));
+
+        // A row that carries on below ends in an arrow, and the next one starts with one.
+        g.setFont (theme::font (13.0f, true));
+        if (row < numRows - 1)
+            g.drawText (">", juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ right - 2.0f, y - 12.0f }).toNearestInt(), juce::Justification::centred);
+        if (row > 0)
+            g.drawText (">", juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ left + 2.0f, y - 12.0f }).toNearestInt(), juce::Justification::centred);
+    }
+
+    for (int i = 0; i < (int) tiles.size(); ++i)
+    {
+        const auto& tile = tiles[(size_t) i];
+        const bool lifted = dragging && i == draggedTile;
+        // Cover the path behind the tile so that an "off" tile reads as a gap in the line.
+        g.setColour (theme::background);
+        g.fillRoundedRectangle (tile.bounds, juce::jmin (theme::corner + 2.0f, tile.bounds.getHeight() * 0.25f));
+        drawTile (g, tile.bounds, tile.name, tile.detail, tile.on, tile.blockId == selected, lifted ? 0.25f : 1.0f);
+    }
+
+    if (tiles.empty() && ! dragging)
+    {
+        g.setFont (theme::font (15.0f));
+        g.setColour (theme::dim);
+        g.drawText ("An empty chain: the guitar goes straight through.", chainArea.toNearestInt(), juce::Justification::centred);
+    }
+
+    // Where a dragged block would land.
+    if (inserting)
+    {
+        // The tiles of the row under the finger, without the one being dragged.
+        const int row = rowAt (dragPosition.y);
+        std::vector<const Tile*> staying;
+        for (int i = 0; i < (int) tiles.size(); ++i)
+            if (i != draggedTile && tiles[(size_t) i].row == row)
+                staying.push_back (&tiles[(size_t) i]);
+
+        float x = chainArea.getCentreX();
+        float top = chainArea.getCentreY() - 30.0f, bottom = chainArea.getCentreY() + 30.0f;
+        if (! staying.empty())
+        {
+            top = staying.front()->bounds.getY();
+            bottom = staying.front()->bounds.getBottom();
+            int before = 0;
+            for (const auto* tile : staying)
+                if (tile->bounds.getCentreX() < dragPosition.x)
+                    ++before;
+            if (before <= 0)
+                x = staying.front()->bounds.getX() - 6.0f;
+            else if (before >= (int) staying.size())
+                x = staying.back()->bounds.getRight() + 6.0f;
+            else
+                x = 0.5f * (staying[(size_t) before - 1]->bounds.getRight() + staying[(size_t) before]->bounds.getX());
+        }
+        g.setColour (theme::active);
+        g.fillRoundedRectangle (juce::Rectangle<float> (x - 2.0f, top, 4.0f, bottom - top), 2.0f);
+    }
+
+    // The palette.
+    if (! paletteArea.isEmpty())
+    {
+        g.setFont (theme::font (12.0f, true));
+        g.setColour (theme::dim);
+        g.drawText ("DRAG A BLOCK UP TO ADD IT, DRAG ONE OFF THE CHAIN TO REMOVE IT", paletteArea.withHeight (18.0f).toNearestInt(),
+                    juce::Justification::centredLeft);
+        for (const auto& chip : chips)
+        {
+            g.setColour (theme::surface);
+            g.fillRoundedRectangle (chip.bounds, theme::corner);
+            g.setColour (theme::text);
+            g.setFont (theme::font (juce::jlimit (11.0f, 14.0f, chip.bounds.getWidth() * 0.17f), true));
+            g.drawFittedText (chip.type->name, chip.bounds.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.75f);
+        }
+    }
+
+    // The block under the finger.
+    if (dragging)
+    {
+        juce::String name, detail;
+        juce::Rectangle<float> size (84.0f, 60.0f);
+        if (draggedTile >= 0 && draggedTile < (int) tiles.size())
+        {
+            name = tiles[(size_t) draggedTile].name;
+            detail = tiles[(size_t) draggedTile].detail;
+            size = tiles[(size_t) draggedTile].bounds;
+        }
+        else if (draggedType != nullptr)
+        {
+            name = draggedType->name;
+        }
+        const auto bounds = size.withCentre (dragPosition);
+        drawTile (g, bounds, name, detail, true, true, removing ? 0.5f : 0.92f);
+
+        if (removing)
+        {
+            g.setColour (theme::record);
+            g.drawRoundedRectangle (bounds.reduced (0.5f), theme::corner + 2.0f, 2.0f);
+            g.setFont (theme::font (13.0f, true));
+            g.drawText ("Release to remove", bounds.translated (0.0f, bounds.getHeight() * 0.5f + 12.0f).withHeight (18.0f).expanded (60.0f, 0.0f).toNearestInt(),
+                        juce::Justification::centred);
+        }
+    }
+}

@@ -79,7 +79,7 @@ keeps its tones and automation.
   ],
   "switches": [ { "beat": 0.0, "slot": 0 }, { "beat": 64.0, "slot": 1 } ],
   "automation": [
-    { "slot": 1, "param": "delayMix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
+    { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
   ],
   "stems": { "drums.flac": { "gain": 0.8, "mute": false } }
 }
@@ -91,29 +91,52 @@ keeps its tones and automation.
   library. `fader` is the slot's mix level and is not automatable.
 - `switches` say which slot is live from a beat onwards. Before the first
   switch slot 0 is live.
-- `automation` holds one lane per slot and parameter. Values are the
-  parameter's normalised 0..1 value, interpolated linearly between points
-  (switch-type parameters step). A lane overrides the tone's own value from its
-  first point onwards. Parameters are named by their stable id.
+- `automation` holds one lane per slot and control. `param` is the control's
+  key in that slot's tone (`delay.mix`, or `delay.on` for a block's switch).
+  Values are 0..1, interpolated linearly between points (a switch steps). A
+  lane overrides the tone's own value from its first point onwards. A lane
+  whose block the tone no longer has is kept but not played. Lanes written
+  before chains existed (`delayMix`) are converted when read.
 - `stems` holds the practice mix, keyed by stem file.
 
 ## tones/<id>.json
 
+A tone is a chain of blocks, played from first to last.
+
 ```json
 {
-  "format": 1,
+  "format": 2,
   "id": "rhythm-5150",
   "name": "Rhythm 5150",
-  "amp": "modern-raw",
-  "cab": "mesa-os-4x12",
-  "params": { "gain": 0.6, "bass": 0.5, "volume": 0.5 }
+  "chain": [
+    { "id": "gate",  "type": "gate",  "on": true,  "params": { "threshold": 0.45 } },
+    { "id": "boost", "type": "boost", "on": true,  "params": { "drive": 0.05, "tone": 0.55, "level": 0.45 } },
+    { "id": "amp",   "type": "amp",   "choice": "modern-raw", "on": true, "params": { "gain": 0.6, "bass": 0.5 } },
+    { "id": "cab",   "type": "cab",   "choice": "mesa-os-4x12", "on": true, "params": {} },
+    { "id": "delay", "type": "delay", "on": false, "params": { "time": 0.35, "feedback": 0.3, "mix": 0.25 } }
+  ]
 }
 ```
 
-`amp` and `cab` are stable ids from the app's catalogue; parameters are named
-by stable id and anything missing takes the amp's default. An unknown amp, cab
-or parameter is kept in the file but ignored when playing, so a tone made on a
-newer version still loads on an older one.
+- `type` is a kind of block from the app's catalogue (`gate`, `comp`, `boost`,
+  `amp`, `cab`, `eq`, `stutter`, `delay`, `reverb`, `volume`). `choice` picks
+  the variant for kinds that have variants: which amp, which cabinet.
+- `id` is unique within the tone. A second block of a kind gets a suffix
+  (`delay-2`). Automation refers to blocks by this id, so it stays the same
+  when a block is moved.
+- `params` holds the block's controls by stable id, each 0..1; a control that
+  is missing takes its default. `on` is the block's own switch.
+- A control is addressed by key: `blockId.paramId` (`amp.gain`), or
+  `blockId.on` for a block's switch.
+- A block of an unknown `type`, an unknown `choice` or an unknown control is
+  kept in the file but left out of the sound, so a tone made on a newer
+  version still loads on an older one. This is also how splits will arrive: as
+  a block type that holds further chains.
+
+Tones written before chains existed (`"format": 1`, with `amp`, `cab` and one
+flat `params` object) are read as the fixed chain they used to be: gate, comp,
+boost, amp, cab, eq, stutter, delay, reverb, volume, each block's id being its
+type. They are saved in the form above the next time they change.
 
 ## Bitwig markers export (GroupCtl → prep tool)
 

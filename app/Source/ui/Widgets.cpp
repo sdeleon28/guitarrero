@@ -31,6 +31,15 @@ void ValueBar::setDimmed (bool shouldDim)
     }
 }
 
+void ValueBar::setBadge (const juce::String& newBadge)
+{
+    if (badge != newBadge)
+    {
+        badge = newBadge;
+        repaint();
+    }
+}
+
 void ValueBar::setMarked (bool shouldMark)
 {
     if (marked != shouldMark)
@@ -68,6 +77,17 @@ void ValueBar::paint (juce::Graphics& g)
     g.setColour (dimmed ? theme::faint : theme::text.withAlpha (0.85f));
     g.drawText (format ? format (value) : juce::String(), inner, juce::Justification::centredRight);
 
+    if (badge.isNotEmpty())
+    {
+        const int nameWidth = juce::GlyphArrangement::getStringWidthInt (theme::font (height, true), title);
+        auto tag = inner.withX (inner.getX() + nameWidth + 8).withWidth (34).withSizeKeepingCentre (34, juce::jmin (20, getHeight() - 8));
+        g.setColour (theme::background.withAlpha (0.55f));
+        g.fillRoundedRectangle (tag.toFloat(), 6.0f);
+        g.setColour (theme::text.withAlpha (0.9f));
+        g.setFont (theme::font (11.0f, true));
+        g.drawText (badge, tag, juce::Justification::centred);
+    }
+
     if (marked)
     {
         g.setColour (theme::record);
@@ -75,8 +95,15 @@ void ValueBar::paint (juce::Graphics& g)
     }
 }
 
-void ValueBar::mouseDown (const juce::MouseEvent&)
+void ValueBar::mouseDown (const juce::MouseEvent& e)
 {
+    moved = false;
+    pressedAt = juce::Time::getMillisecondCounter();
+    if (e.mods.isPopupMenu() && onMenu)
+    {
+        onMenu();
+        return;
+    }
     dragStartValue = value;
     dragging = true;
     if (onDragStart)
@@ -86,6 +113,11 @@ void ValueBar::mouseDown (const juce::MouseEvent&)
 
 void ValueBar::mouseDrag (const juce::MouseEvent& e)
 {
+    if (! dragging)
+        return;
+    if (std::abs (e.getDistanceFromDragStartX()) > 3)
+        moved = true;
+
     // Relative to where the finger went down, so a touch never makes the value jump.
     const float travel = (float) e.getDistanceFromDragStartX() / (float) juce::jmax (60, getWidth());
     const float wanted = juce::jlimit (0.0f, 1.0f, dragStartValue + travel);
@@ -99,10 +131,16 @@ void ValueBar::mouseDrag (const juce::MouseEvent& e)
 
 void ValueBar::mouseUp (const juce::MouseEvent&)
 {
+    if (! dragging)
+        return;
     dragging = false;
     if (onDragEnd)
         onDragEnd();
     repaint();
+
+    // A long press that went nowhere asks for the control's menu.
+    if (! moved && onMenu && juce::Time::getMillisecondCounter() - pressedAt > 550)
+        onMenu();
 }
 
 void ValueBar::mouseDoubleClick (const juce::MouseEvent&)

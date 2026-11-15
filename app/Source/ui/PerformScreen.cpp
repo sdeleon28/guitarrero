@@ -221,7 +221,7 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
 // --- PerformScreen ----------------------------------------------------------------------
 
 PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()> openMix)
-    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), editor (controllerToUse)
+    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), editedSlot (controllerToUse), editor (editedSlot)
 {
     addAndMakeVisible (grid);
     addChildComponent (editor);
@@ -272,7 +272,10 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         {
             controller.selectSlot (i);
             if (editing)
-                editor.showSlot (i);
+            {
+                editedSlot.setSlot (i);
+                editor.refresh();
+            }
         };
         addAndMakeVisible (button);
     }
@@ -296,7 +299,10 @@ void PerformScreen::setEditing (bool shouldEdit)
 {
     editing = shouldEdit;
     if (editing)
-        editor.showSlot (juce::jmax (0, controller.liveSlot()));
+    {
+        editedSlot.setSlot (juce::jmax (0, controller.liveSlot()));
+        editor.refresh();
+    }
     editor.setVisible (editing);
     grid.setVisible (! editing);
     refresh();

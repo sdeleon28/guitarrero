@@ -11,6 +11,7 @@ class Compressor
 {
 public:
     void prepare (double sampleRate) noexcept;
+    void reset() noexcept { envelopeDb = -120.0f; lastReductionDb = 0.0f; }
 
     /// amount 0..1 runs from barely touching the peaks to a firm squeeze.
     void setAmount (float amount) noexcept;

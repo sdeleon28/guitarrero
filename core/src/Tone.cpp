@@ -9,147 +9,252 @@ namespace divague
 
 using jsonutil::Json;
 
-const std::vector<AmpInfo>& ampCatalogue()
+namespace
 {
-    static const std::vector<AmpInfo> amps = {
-        { "modern-raw",   "Modern Raw",   "Modern", "5150 III red channel",                            "modern_a" },
-        { "modern-tight", "Modern Tight", "Modern", "5150 III red channel with an overdrive in front", "modern_b" },
-        { "boogie-mark",  "Boogie Mark",  "Boogie", "Mark V in IIC+ mode, boosted",                    "mesa_a" },
-        { "boogie-recto", "Boogie Recto", "Boogie", "Badlander Rectifier",                             "mesa_b" },
-        { "clean-glass",  "Clean Glass",  "Clean",  "Mark V clean channel",                            "clean_a" },
-        { "clean-twin",   "Clean Twin",   "Clean",  "Twin Reverb",                                     "clean_b" },
+    constexpr std::string_view switchParam = "on";
+
+    float defaultOf (const BlockState& block, std::string_view paramId, float fallback) noexcept
+    {
+        if (const auto* type = findBlockType (block.type))
+            if (const int index = type->findParam (paramId); index >= 0)
+                return type->params[(size_t) index].defaultValue;
+        return fallback;
+    }
+
+    struct LegacyParam { const char* oldId; const char* key; };
+
+    // The controls of the fixed chain that came before blocks, and where each lives now.
+    const LegacyParam legacyParams[] = {
+        { "gate", "gate.threshold" },
+        { "boostOn", "boost.on" }, { "boostDrive", "boost.drive" }, { "boostTone", "boost.tone" }, { "boostLevel", "boost.level" },
+        { "gain", "amp.gain" }, { "bass", "amp.bass" }, { "mid", "amp.mid" }, { "treble", "amp.treble" },
+        { "presence", "amp.presence" }, { "master", "amp.master" },
+        { "cabOn", "cab.on" },
+        { "delayOn", "delay.on" }, { "delayTime", "delay.time" }, { "delayFeedback", "delay.feedback" }, { "delayMix", "delay.mix" },
+        { "reverbOn", "reverb.on" }, { "reverbDecay", "reverb.decay" }, { "reverbMix", "reverb.mix" },
+        { "volume", "volume.level" },
+        { "compOn", "comp.on" }, { "compAmount", "comp.amount" }, { "compLevel", "comp.level" },
+        { "eqOn", "eq.on" }, { "eqLowCut", "eq.lowCut" }, { "eqMid", "eq.mid" }, { "eqMidFreq", "eq.midFreq" }, { "eqHighCut", "eq.highCut" },
+        { "stutterOn", "stutter.on" }, { "stutterRate", "stutter.rate" }, { "stutterDepth", "stutter.depth" },
     };
-    return amps;
+
+    /// A block of a kind whose id is the kind's own, as the converted chain uses.
+    BlockState plainBlock (const char* type, bool on)
+    {
+        BlockState block;
+        block.id = type;
+        block.type = type;
+        block.on = on;
+        return block;
+    }
+
+    /// The fixed chain of old, every part present, as a tone.
+    Tone legacyChain (const std::string& ampId, const std::string& cabId)
+    {
+        Tone tone;
+        for (const char* type : { "gate", "comp", "boost", "amp", "cab", "eq", "stutter", "delay", "reverb", "volume" })
+            tone.chain.push_back (plainBlock (type, false));
+
+        tone.findBlock ("gate")->on = true;
+        tone.findBlock ("amp")->on = true;
+        tone.findBlock ("amp")->choice = ampId;
+        tone.findBlock ("cab")->on = true;
+        tone.findBlock ("cab")->choice = cabId;
+        tone.findBlock ("volume")->on = true;
+        tone.findBlock ("gate")->params["threshold"] = 0.4f;     // the old default
+        return tone;
+    }
+
+    void readLegacy (const Json& doc, Tone& tone)
+    {
+        const Tone factory = defaultTone (jsonutil::stringOr (doc, "amp"));
+        const std::string amp = jsonutil::stringOr (doc, "amp", factory.firstOfType ("amp")->choice);
+        const std::string cab = jsonutil::stringOr (doc, "cab", factory.firstOfType ("cab")->choice);
+        const std::string id = tone.id, name = tone.name, extra = tone.extra;
+
+        tone = legacyChain (amp, cab);
+        tone.id = id;
+        tone.name = name;
+        tone.extra = extra;
+
+        // What the amp's factory sound set, the old tone had too unless it said otherwise.
+        for (const auto& block : factory.chain)
+            if (auto* mine = tone.findBlock (block.type))
+            {
+                mine->on = block.on;
+                for (const auto& [param, value] : block.params)
+                    mine->params[param] = value;
+            }
+
+        const auto params = doc.find ("params");
+        if (params == doc.end() || ! params->is_object())
+            return;
+
+        for (const auto& [oldId, value] : params->items())
+        {
+            const std::string key = legacyKey (oldId);
+            if (key.empty() || ! value.is_number())
+                continue;
+            tone.set (key, std::clamp (value.get<float>(), 0.0f, 1.0f));
+        }
+
+        // The old gate had no switch: its threshold at zero meant off.
+        if (const auto gate = params->find ("gate"); gate != params->end() && gate->is_number())
+            tone.findBlock ("gate")->on = gate->get<float>() > 0.001f;
+    }
 }
 
-const std::vector<CabInfo>& cabCatalogue()
+BlockState* Tone::findBlock (std::string_view blockId) noexcept
 {
-    static const std::vector<CabInfo> cabs = {
-        { "mesa-os-4x12",   "Mesa OS 4x12",   "mesa_os_57_m160" },
-        { "v30-studio-mix", "V30 Studio Mix", "ml_best" },
-        { "bogren-rhythm",  "Bogren Rhythm",  "bogren_gates" },
-        { "bogren-clean",   "Bogren Clean",   "bogren_clean" },
-    };
-    return cabs;
+    for (auto& block : chain)
+        if (block.id == blockId)
+            return &block;
+    return nullptr;
 }
 
-int findAmp (std::string_view id) noexcept
+const BlockState* Tone::findBlock (std::string_view blockId) const noexcept
 {
-    const auto& amps = ampCatalogue();
-    for (int i = 0; i < (int) amps.size(); ++i)
-        if (id == amps[(size_t) i].id)
-            return i;
-    return -1;
+    for (const auto& block : chain)
+        if (block.id == blockId)
+            return &block;
+    return nullptr;
 }
 
-int findCab (std::string_view id) noexcept
+const BlockState* Tone::firstOfType (std::string_view type) const noexcept
 {
-    const auto& cabs = cabCatalogue();
-    for (int i = 0; i < (int) cabs.size(); ++i)
-        if (id == cabs[(size_t) i].id)
-            return i;
-    return -1;
+    for (const auto& block : chain)
+        if (block.type == type)
+            return &block;
+    return nullptr;
 }
 
-const char* moduleName (Module module) noexcept
+float Tone::get (std::string_view key, float fallback) const noexcept
 {
-    static const char* const names[] = { "Input", "Gate", "Comp", "Boost", "Amp", "Cab", "EQ", "Stutter", "Delay", "Reverb", "Volume" };
-    static_assert (sizeof (names) / sizeof (names[0]) == (size_t) Module::count, "one name per module");
-    const int index = (int) module;
-    return index >= 0 && index < (int) Module::count ? names[index] : "";
+    const std::size_t dot = key.rfind ('.');
+    if (dot == std::string_view::npos)
+        return fallback;
+
+    const auto* block = findBlock (key.substr (0, dot));
+    if (block == nullptr)
+        return fallback;
+
+    const std::string_view param = key.substr (dot + 1);
+    if (param == switchParam)
+        return block->on ? 1.0f : 0.0f;
+
+    for (const auto& [id, value] : block->params)
+        if (id == param)
+            return value;
+    return defaultOf (*block, param, fallback);
 }
 
-const ParamInfo& paramInfo (Param p) noexcept
+bool Tone::set (std::string_view key, float value)
 {
-    // In the order of the Param enum. Ids are stored in tones and automation: never change one.
-    static const ParamInfo infos[] = {
-        { "inputTrim",     "Input",    Module::input,  false, false },
-        { "gate",          "Gate",     Module::gate,   false, true },
-        { "boostOn",       "Boost",    Module::boost,  true,  true },
-        { "boostDrive",    "Drive",    Module::boost,  false, true },
-        { "boostTone",     "Tone",     Module::boost,  false, true },
-        { "boostLevel",    "Level",    Module::boost,  false, true },
-        { "gain",          "Gain",     Module::amp,    false, true },
-        { "bass",          "Bass",     Module::amp,    false, true },
-        { "mid",           "Mid",      Module::amp,    false, true },
-        { "treble",        "Treble",   Module::amp,    false, true },
-        { "presence",      "Presence", Module::amp,    false, true },
-        { "master",        "Master",   Module::amp,    false, true },
-        { "cabOn",         "Cabinet",  Module::cab,    true,  true },
-        { "delayOn",       "Delay",    Module::delay,  true,  true },
-        { "delayTime",     "Time",     Module::delay,  false, true },
-        { "delayFeedback", "Repeats",  Module::delay,  false, true },
-        { "delayMix",      "Mix",      Module::delay,  false, true },
-        { "reverbOn",      "Reverb",   Module::reverb, true,  true },
-        { "reverbDecay",   "Decay",    Module::reverb, false, true },
-        { "reverbMix",     "Mix",      Module::reverb, false, true },
-        { "volume",        "Volume",   Module::volume, false, true },
-        { "compOn",        "Comp",     Module::comp,   true,  true },
-        { "compAmount",    "Squeeze",  Module::comp,   false, true },
-        { "compLevel",     "Level",    Module::comp,   false, true },
-        { "eqOn",          "EQ",       Module::eq,     true,  true },
-        { "eqLowCut",      "Low cut",  Module::eq,     false, true },
-        { "eqMid",         "Mid",      Module::eq,     false, true },
-        { "eqMidFreq",     "Mid at",   Module::eq,     false, true },
-        { "eqHighCut",     "High cut", Module::eq,     false, true },
-        { "stutterOn",     "Stutter",  Module::stutter, true, true },
-        { "stutterRate",   "Rate",     Module::stutter, false, true },
-        { "stutterDepth",  "Depth",    Module::stutter, false, true },
-    };
-    static_assert (sizeof (infos) / sizeof (infos[0]) == (size_t) numParams, "one entry per parameter");
+    const std::size_t dot = key.rfind ('.');
+    if (dot == std::string_view::npos)
+        return false;
 
-    static const ParamInfo unknown = { "", "", Module::input, false, false };
-    const int index = (int) p;
-    return index >= 0 && index < numParams ? infos[index] : unknown;
+    auto* block = findBlock (key.substr (0, dot));
+    if (block == nullptr)
+        return false;
+
+    const std::string_view param = key.substr (dot + 1);
+    if (param == switchParam)
+        block->on = value > 0.5f;
+    else
+        block->params[std::string (param)] = value;
+    return true;
 }
 
-Param findParam (std::string_view id) noexcept
+std::string makeKey (std::string_view blockId, std::string_view paramId)
 {
-    for (int i = 0; i < numParams; ++i)
-        if (id == paramInfo ((Param) i).id)
-            return (Param) i;
-    return Param::count;
+    return std::string (blockId) + "." + std::string (paramId);
+}
+
+bool splitKey (std::string_view key, std::string& blockId, std::string& paramId)
+{
+    const std::size_t dot = key.rfind ('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= key.size())
+        return false;
+    blockId = std::string (key.substr (0, dot));
+    paramId = std::string (key.substr (dot + 1));
+    return true;
+}
+
+bool isSwitchKey (std::string_view key) noexcept
+{
+    const std::size_t dot = key.rfind ('.');
+    return dot != std::string_view::npos && key.substr (dot + 1) == switchParam;
+}
+
+BlockState makeBlock (const BlockType& type, const Tone& tone)
+{
+    BlockState block;
+    block.type = type.id;
+    block.on = true;
+    if (! type.choices.empty())
+        block.choice = type.choices.front().id;
+    for (const auto& param : type.params)
+        block.params[param.id] = param.defaultValue;
+
+    // "delay", then "delay-2", "delay-3"...
+    block.id = type.id;
+    for (int n = 2; tone.findBlock (block.id) != nullptr; ++n)
+        block.id = std::string (type.id) + "-" + std::to_string (n);
+    return block;
 }
 
 Tone defaultTone (std::string_view ampId)
 {
     const int found = findAmp (ampId);
     const AmpInfo& amp = ampCatalogue()[(size_t) std::max (0, found)];
+    const std::string_view family = amp.family;
 
     Tone tone;
-    tone.amp = amp.id;
     tone.name = amp.name;
-    for (int i = 0; i < numParams; ++i)
-        tone.values[(size_t) i] = AmpEngine::defaultValue ((Param) i);
 
-    const auto set = [&tone] (Param p, float v) { tone.values[(size_t) p] = v; };
-    const std::string_view family = amp.family;
+    const auto add = [&tone] (const char* type) { tone.chain.push_back (makeBlock (*findBlockType (type), tone)); };
+
+    add ("gate");
+    if (family == "Modern")
+    {
+        add ("boost");
+        tone.set ("boost.drive", 0.05f);
+        tone.set ("boost.level", 0.45f);
+    }
+    add ("amp");
+    add ("cab");
+    tone.findBlock ("amp")->choice = amp.id;
 
     if (family == "Modern")
     {
-        tone.cab = "mesa-os-4x12";
-        set (Param::gate, 0.45f);
-        set (Param::boostOn, 1.0f);
-        set (Param::boostDrive, 0.05f);
-        set (Param::boostLevel, 0.45f);
-        set (Param::gain, 0.6f);
+        tone.set ("gate.threshold", 0.45f);
+        tone.set ("amp.gain", 0.6f);
+        tone.findBlock ("cab")->choice = "mesa-os-4x12";
     }
     else if (family == "Boogie")
     {
-        tone.cab = "v30-studio-mix";
-        set (Param::gate, 0.45f);
-        set (Param::gain, 0.62f);
-        set (Param::mid, 0.42f);
-        set (Param::presence, 0.55f);
+        tone.set ("gate.threshold", 0.45f);
+        tone.set ("amp.gain", 0.62f);
+        tone.set ("amp.mid", 0.42f);
+        tone.set ("amp.presence", 0.55f);
+        tone.findBlock ("cab")->choice = "v30-studio-mix";
     }
     else
     {
-        tone.cab = "bogren-clean";
-        set (Param::gate, 0.0f);
-        set (Param::gain, 0.667f);
-        set (Param::treble, 0.55f);
+        tone.set ("gate.on", 0.0f);
+        tone.set ("amp.treble", 0.55f);
+        tone.findBlock ("cab")->choice = "bogren-clean";
     }
     return tone;
+}
+
+std::string legacyKey (std::string_view oldParamId)
+{
+    for (const auto& legacy : legacyParams)
+        if (oldParamId == legacy.oldId)
+            return legacy.key;
+    return {};
 }
 
 bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
@@ -158,37 +263,48 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
     if (! jsonutil::parseObject (text, doc, errorMessage))
         return false;
 
-    const std::string id = jsonutil::stringOr (doc, "id");
-    if (id.empty())
+    Tone t;
+    t.id = jsonutil::stringOr (doc, "id");
+    if (t.id.empty())
     {
         if (errorMessage != nullptr)
             *errorMessage = "the tone has no id";
         return false;
     }
+    t.name = jsonutil::stringOr (doc, "name", t.id);
 
-    const std::string amp = jsonutil::stringOr (doc, "amp");
-    Tone t = defaultTone (amp);
-    t.id = id;
-    t.name = jsonutil::stringOr (doc, "name", id);
-    if (! amp.empty())
-        t.amp = amp;                                  // kept even when this version does not know it
-    t.cab = jsonutil::stringOr (doc, "cab", t.cab);
-
-    Json unknown = Json::object();
-    if (const auto params = doc.find ("params"); params != doc.end() && params->is_object())
+    const auto chain = doc.find ("chain");
+    if (chain == doc.end() || ! chain->is_array())
     {
-        for (const auto& [key, value] : params->items())
-        {
-            const Param p = findParam (key);
-            if (p != Param::count && paramInfo (p).perTone && value.is_number())
-                t.values[(size_t) p] = std::clamp (value.get<float>(), 0.0f, 1.0f);
-            else if (p == Param::count)
-                unknown[key] = value;
-        }
+        // Saved before chains existed.
+        t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "amp", "cab", "params" });
+        readLegacy (doc, t);
+        tone = std::move (t);
+        return true;
     }
 
-    t.unknownParams = unknown.empty() ? std::string() : unknown.dump();
-    t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "amp", "cab", "params" });
+    for (const auto& item : *chain)
+    {
+        if (! item.is_object())
+            continue;
+        BlockState block;
+        block.type = jsonutil::stringOr (item, "type");
+        block.id = jsonutil::stringOr (item, "id", block.type);
+        block.choice = jsonutil::stringOr (item, "choice");
+        block.on = jsonutil::boolOr (item, "on", true);
+        if (block.type.empty() || block.id.empty() || block.id.find ('.') != std::string::npos || t.findBlock (block.id) != nullptr)
+            continue;
+
+        if (const auto params = item.find ("params"); params != item.end() && params->is_object())
+            for (const auto& [id, value] : params->items())
+                if (value.is_number())
+                    block.params[id] = std::clamp (value.get<float>(), 0.0f, 1.0f);
+
+        block.extra = jsonutil::unknownKeys (item, { "id", "type", "choice", "on", "params" });
+        t.chain.push_back (std::move (block));
+    }
+
+    t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "chain" });
     tone = std::move (t);
     return true;
 }
@@ -196,43 +312,33 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
 std::string toJson (const Tone& tone)
 {
     Json doc = jsonutil::startDocument (tone.extra);
+    doc["format"] = 2;
     doc["id"] = tone.id;
     doc["name"] = tone.name;
-    doc["amp"] = tone.amp;
-    doc["cab"] = tone.cab;
 
-    Json params = Json::object();
-    if (! tone.unknownParams.empty())
+    Json chain = Json::array();
+    for (const auto& block : tone.chain)
     {
-        Json kept = Json::parse (tone.unknownParams, nullptr, false);
-        if (kept.is_object())
-            params = std::move (kept);
+        Json item = Json::object();
+        if (! block.extra.empty())
+        {
+            Json kept = Json::parse (block.extra, nullptr, false);
+            if (kept.is_object())
+                item = std::move (kept);
+        }
+        item["id"] = block.id;
+        item["type"] = block.type;
+        if (! block.choice.empty())
+            item["choice"] = block.choice;
+        item["on"] = block.on;
+        Json params = Json::object();
+        for (const auto& [id, value] : block.params)
+            params[id] = value;
+        item["params"] = std::move (params);
+        chain.push_back (std::move (item));
     }
-    for (int i = 0; i < numParams; ++i)
-        if (paramInfo ((Param) i).perTone)
-            params[paramInfo ((Param) i).id] = tone.values[(size_t) i];
-    doc["params"] = std::move (params);
-
+    doc["chain"] = std::move (chain);
     return jsonutil::write (doc);
-}
-
-ResolvedTone resolve (const Tone& tone) noexcept
-{
-    ResolvedTone resolved;
-    resolved.model = std::max (0, findAmp (tone.amp));
-    resolved.cab = std::max (0, findCab (tone.cab));
-    resolved.values = tone.values;
-    return resolved;
-}
-
-void applyTone (AmpEngine& engine, const ResolvedTone& tone) noexcept
-{
-    for (int i = 0; i < numParams; ++i)
-        if (paramInfo ((Param) i).perTone)
-            engine.setParam ((Param) i, tone.values[(size_t) i]);
-
-    engine.setModel (tone.model);
-    engine.setCab (tone.cab);
 }
 
 } // namespace divague

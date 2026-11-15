@@ -1,6 +1,6 @@
 #include "SettingsScreen.h"
 
-#include "ToneEditor.h"
+#include "divague/Block.h"
 
 class SettingsScreen::Content final : public juce::Component
 {
@@ -128,7 +128,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     programChannelsButton.onClick = [this] { chooseProgramChannels(); };
     clickButton.onClick = [this] { chooseClickChannel(); };
 
-    trimBar.format = [] (float v) { return paramText (divague::Param::inputTrim, v); };
+    trimBar.format = [] (float v) { return juce::String (divague::readings::decibels (-18.0f + 36.0f * v)); };
     trimBar.setDefaultValue (0.5f);
     trimBar.onChange = [this] (float v) { controller.setInputTrim (v); };
 

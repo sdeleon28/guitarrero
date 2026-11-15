@@ -77,6 +77,11 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
             if (lane.slot < 0 || lane.slot >= maxSongSlots || lane.param.empty())
                 continue;
 
+            // From before tones became chains: "delayMix" is now "delay.mix".
+            if (lane.param.find ('.') == std::string::npos)
+                if (const auto key = legacyKey (lane.param); ! key.empty())
+                    lane.param = key;
+
             if (const auto points = item.find ("points"); points != item.end() && points->is_array())
                 for (const auto& point : *points)
                     if (point.is_array() && point.size() == 2 && point[0].is_number() && point[1].is_number())
@@ -348,20 +353,20 @@ void AutomationRecorder::switchedTo (int slot, double beat)
     performedSwitches.push_back ({ std::max (startBeat, quantizeBeat (beat, grid)), slot });
 }
 
-void AutomationRecorder::paramMoved (int slot, Param param, float value, double beat)
+void AutomationRecorder::paramMoved (int slot, const std::string& key, float value, double beat)
 {
-    if (! recording || slot < 0 || slot >= maxSongSlots || param == Param::count || ! paramInfo (param).perTone)
+    if (! recording || slot < 0 || slot >= maxSongSlots || key.find ('.') == std::string::npos)
         return;
 
     const double here = std::max (startBeat, beat);
     Touched* entry = nullptr;
     for (auto& t : touched)
-        if (t.slot == slot && t.param == param)
+        if (t.slot == slot && t.key == key)
             entry = &t;
 
     if (entry == nullptr)
     {
-        touched.push_back ({ slot, param, here, {} });
+        touched.push_back ({ slot, key, here, {} });
         entry = &touched.back();
     }
 
@@ -374,10 +379,10 @@ void AutomationRecorder::paramMoved (int slot, Param param, float value, double 
         entry->points.push_back ({ here, value });
 }
 
-bool AutomationRecorder::isTouched (int slot, Param param) const noexcept
+bool AutomationRecorder::isTouched (int slot, const std::string& key) const noexcept
 {
     for (const auto& t : touched)
-        if (t.slot == slot && t.param == param)
+        if (t.slot == slot && t.key == key)
             return true;
     return false;
 }
@@ -389,7 +394,7 @@ void AutomationRecorder::cancel() noexcept
     touched.clear();
 }
 
-bool AutomationRecorder::finish (SongUserData& data, const std::function<float (int, Param)>& baseValue)
+bool AutomationRecorder::finish (SongUserData& data, const std::function<float (int, const std::string&)>& baseValue)
 {
     if (! recording)
         return false;
@@ -411,15 +416,14 @@ bool AutomationRecorder::finish (SongUserData& data, const std::function<float (
 
     for (const auto& t : touched)
     {
-        const std::string id = paramId (t.param);
-        AutomationLane* lane = data.findLane (t.slot, id);
+        AutomationLane* lane = data.findLane (t.slot, t.key);
         if (lane == nullptr)
         {
-            data.lanes.push_back ({ t.slot, id, {} });
+            data.lanes.push_back ({ t.slot, t.key, {} });
             lane = &data.lanes.back();
         }
-        const float base = baseValue ? baseValue (t.slot, t.param) : AmpEngine::defaultValue (t.param);
-        lane->points = commitLanePass (lane->points, { t.firstBeat, lastBeat }, t.points, base, paramInfo (t.param).isSwitch);
+        const float base = baseValue ? baseValue (t.slot, t.key) : 0.5f;
+        lane->points = commitLanePass (lane->points, { t.firstBeat, lastBeat }, t.points, base, isSwitchKey (t.key));
         changed = true;
     }
 

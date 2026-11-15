@@ -5,7 +5,7 @@ namespace
     juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
 }
 
-TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerToUse), editor (controllerToUse)
+TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerToUse), editedTone (controllerToUse), editor (editedTone)
 {
     addAndMakeVisible (caption);
     addAndMakeVisible (rows);
@@ -90,7 +90,8 @@ void TonesScreen::select (const std::string& toneId)
     selected = toneId;
     if (! selected.empty() && isVisible())
         controller.auditionTone (selected);
-    editor.showTone (selected);
+    editedTone.setTone (selected);
+    editor.refresh();
     refresh();
 }
 
@@ -123,8 +124,15 @@ void TonesScreen::refresh()
     for (int i = 0; i < (int) tones.size(); ++i)
     {
         const auto& tone = tones[(size_t) i];
-        const int amp = divague::findAmp (tone.amp);
-        const int cab = divague::findCab (tone.cab);
+        // What it is made of: its amp and cabinet, and how many blocks in all.
+        juce::String detail;
+        if (const auto* amp = tone.firstOfType ("amp"))
+            if (const auto* option = divague::findBlockType ("amp")->findChoice (amp->choice))
+                detail = text (option->name);
+        if (const auto* cab = tone.firstOfType ("cab"))
+            if (const auto* option = divague::findBlockType ("cab")->findChoice (cab->choice))
+                detail += (detail.isEmpty() ? "" : "   ") + text (option->name);
+        detail += (detail.isEmpty() ? "" : "   ") + juce::String ((int) tone.chain.size()) + (tone.chain.size() == 1 ? " block" : " blocks");
 
         // Which slots of the current song use it.
         juce::String usedBy;
@@ -132,9 +140,7 @@ void TonesScreen::refresh()
             if (const auto* inSlot = controller.slotTone (slot); inSlot != nullptr && inSlot->id == tone.id)
                 usedBy += juce::String::charToString ((juce::juce_wchar) ('A' + slot));
 
-        items.push_back ({ text (tone.name),
-                           juce::String (amp >= 0 ? divague::ampCatalogue()[(size_t) amp].name : "Unknown amp") + "   " + (cab >= 0 ? divague::cabCatalogue()[(size_t) cab].name : "Unknown cabinet"),
-                           usedBy, {}, false });
+        items.push_back ({ text (tone.name), detail, usedBy, {}, false });
         if (tone.id == selected)
             index = i;
     }
@@ -151,7 +157,7 @@ void TonesScreen::refresh()
 void TonesScreen::resized()
 {
     auto area = getLocalBounds();
-    auto left = area.removeFromLeft (juce::jlimit (220, 300, area.getWidth() * 32 / 100));
+    auto left = area.removeFromLeft (juce::jlimit (190, 260, area.getWidth() * 28 / 100));
     area.removeFromLeft (20);
 
     caption.setBounds (left.removeFromTop (ui::cornerHeight));

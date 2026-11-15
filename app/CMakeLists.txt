@@ -29,7 +29,7 @@ target_sources(Divague PRIVATE
     Source/ui/SetlistsScreen.cpp
     Source/ui/SettingsScreen.cpp
     Source/ui/Theme.cpp
-    Source/ui/ToneEditor.cpp
+    Source/ui/ToneBuilder.cpp
     Source/ui/TonesScreen.cpp
     Source/ui/TunerScreen.cpp
     Source/ui/Widgets.cpp)

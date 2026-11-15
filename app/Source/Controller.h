@@ -89,23 +89,32 @@ public:
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
 
-    /// Where a control of a slot stands right now, automation included.
-    float controlValue (int slot, divague::Param param) const;
+    /// The running chain of a slot, or nullptr for an empty slot.
+    std::shared_ptr<divague::Chain> slotChain (int slot) const;
+
+    /// Where a control of a slot stands right now, automation included. The
+    /// key is "blockId.paramId", or "blockId.on" for a block's switch.
+    float controlValue (int slot, const std::string& key) const;
 
     /// The player moved a control of a slot. While recording this is captured
     /// as automation of the song; otherwise it edits the tone itself, in the
     /// library, for every song that uses it.
-    void moveControl (int slot, divague::Param param, float value);
-    void setSlotAmp (int slot, const std::string& ampId);
-    void setSlotCab (int slot, const std::string& cabId);
+    void moveControl (int slot, const std::string& key, float value);
 
     /// Tone library editing. While a tone is auditioned it replaces the live
     /// slot's sound until endAudition(), without touching the song.
     void auditionTone (const std::string& toneId);
     void endAudition();
     const std::string& auditionedTone() const noexcept { return auditionId; }
+
+    /// Changes a tone of the library: a control, or its chain (blocks added,
+    /// removed, moved, given another variant). Heard at once wherever the tone
+    /// is playing, and written to disk a moment later.
     void editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit);
     void deleteTone (const std::string& toneId);
+
+    /// The chain an auditioned tone is playing through.
+    std::shared_ptr<divague::Chain> auditionChain() const;
 
     /// While tuning the guitar is silent, as a tuner pedal would make it; the
     /// live tone returns when tuning ends.
@@ -174,8 +183,16 @@ private:
     void timerCallback() override;
     void handleAsyncUpdate() override;
 
+    struct CachedChain
+    {
+        std::string shape;                  // the tone's blocks: ids, kinds and variants, in order
+        std::shared_ptr<divague::Chain> chain;
+    };
+
     void loadSong (const divague::Song* songToLoad, bool alreadyInSession);
-    std::shared_ptr<const divague::PreparedSong> prepare (const divague::Song& song, const divague::SongUserData& data) const;
+    std::shared_ptr<const divague::PreparedSong> prepare (const divague::Song& song, const divague::SongUserData& data);
+    std::shared_ptr<divague::Chain> chainFor (const divague::Tone& tone, const std::string& use);
+    void dropChains();
     void pushSongToSession (bool reload);
     void rebuildLaunchList();
     void saveSongDataSoon();
@@ -213,6 +230,11 @@ private:
     int loadGeneration = 0;
     int lastFinishedCount = 0;
     bool wasPlaying = false;
+
+    // One chain per tone and use ("0" for its first slot in a song, "1" for a
+    // second slot with the same tone, "audition"), shared by every song.
+    std::map<std::string, CachedChain> chains;
+    double chainRate = 0.0;
 
     juce::ThreadPool background { 2 };
 

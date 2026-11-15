@@ -5,6 +5,7 @@
 #include "Library.h"
 #include "MainComponent.h"
 #include "SyncService.h"
+#include "ui/ToneBuilder.h"
 
 class DivagueApplication final : public juce::JUCEApplication
 {
@@ -69,6 +70,21 @@ public:
                                    size.fromFirstOccurrenceOf ("x", false, true).getIntValue());
             }
             component.showScreen (MainComponent::screenNamed (valueOf ("--screen")));
+
+            // "--block <id>" opens that block in whichever tone builder is showing.
+            if (has ("--block"))
+            {
+                std::function<void (juce::Component&)> visit = [&] (juce::Component& parent)
+                {
+                    for (auto* child : parent.getChildren())
+                    {
+                        if (auto* builder = dynamic_cast<ToneBuilder*> (child); builder != nullptr && builder->isVisible() && parent.isVisible())
+                            builder->select (valueOf ("--block").toStdString());
+                        visit (*child);
+                    }
+                };
+                visit (component);
+            }
 
             const auto image = component.createComponentSnapshot (component.getLocalBounds(), true, 2.0f);
             target.deleteFile();

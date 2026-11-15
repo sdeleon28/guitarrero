@@ -3,7 +3,6 @@
 #include <thread>
 
 using namespace apptest;
-using divague::Param;
 
 // --- Library --------------------------------------------------------------------------
 
@@ -84,19 +83,19 @@ TEST_CASE ("Library: tones can be created, copied, edited and deleted")
 
     const auto id = library.createTone ("Lead", "boogie-mark");
     REQUIRE (library.findTone (id) != nullptr);
-    CHECK (library.findTone (id)->amp == "boogie-mark");
+    CHECK (library.findTone (id)->firstOfType ("amp")->choice == "boogie-mark");
 
     auto tone = *library.findTone (id);
-    tone.values[(size_t) Param::gain] = 0.9f;
+    tone.set ("amp.gain", 0.9f);
     CHECK (library.saveTone (tone, false));          // in memory only
     Library before (temp.folder);
     before.scan();
-    CHECK (before.findTone (id)->values[(size_t) Param::gain] != 0.9f);
+    CHECK (before.findTone (id)->get ("amp.gain") != 0.9f);
 
     CHECK (library.saveTone (tone));                 // and now on disk
     Library after (temp.folder);
     after.scan();
-    CHECK_NEAR (after.findTone (id)->values[(size_t) Param::gain], 0.9, 1e-6);
+    CHECK_NEAR (after.findTone (id)->get ("amp.gain"), 0.9, 1e-6);
 
     const auto copy = library.duplicateTone (id);
     CHECK (library.findTone (copy)->name == "Lead copy");
@@ -542,33 +541,33 @@ TEST_CASE ("Controller: a control moved during a pass becomes automation; otherw
     Rig rig;
     auto& controller = *rig.controller;
     const std::string toneId = controller.slotTone (0)->id;
-    const float original = controller.slotTone (0)->values[(size_t) Param::gain];
+    const float original = controller.slotTone (0)->get ("amp.gain");
 
     // Not recording: the tone itself changes, in the rack and in the library.
-    controller.moveControl (0, Param::gain, 0.9f);
-    CHECK_NEAR (controller.controlValue (0, Param::gain), 0.9, 1e-6);
-    CHECK_NEAR (rig.library->findTone (toneId)->values[(size_t) Param::gain], 0.9, 1e-6);
+    controller.moveControl (0, "amp.gain", 0.9f);
+    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.9, 1e-6);
+    CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.gain"), 0.9, 1e-6);
     CHECK (controller.songData().lanes.empty());
 
     // Recording: the tone is left alone and the move is written into the song.
     controller.setRecording (true);
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
-    controller.moveControl (0, Param::volume, 0.8f);
+    controller.moveControl (0, "amp.master", 0.8f);
     runAudio (*rig.host, 0.6);
     controller.stop();
     runAudio (*rig.host, 0.2);
 
-    CHECK_NEAR (rig.library->findTone (toneId)->values[(size_t) Param::volume], 0.5, 1e-6);
-    const auto* lane = controller.songData().findLane (0, "volume");
+    CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), 0.6, 1e-6);
+    const auto* lane = controller.songData().findLane (0, "amp.master");
     REQUIRE (lane != nullptr);
-    CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.5f, false), 0.8, 1e-6);
+    CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.6f, false), 0.8, 1e-6);
 
     // The edited tone is written to disk when the app closes.
     rig.stop();
     Library reopened (rig.temp.folder);
     reopened.scan();
-    CHECK_NEAR (reopened.findTone (toneId)->values[(size_t) Param::gain], 0.9, 1e-6);
+    CHECK_NEAR (reopened.findTone (toneId)->get ("amp.gain"), 0.9, 1e-6);
     CHECK (original != 0.9f);
 }
 
@@ -593,8 +592,26 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
     CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
 
-    controller.setSlotAmp (1, "clean-twin");
-    CHECK (rig.library->findTone (lead)->amp == "clean-twin");
+    // Give the tone another amp and an extra block while it sits in the slot: the slot gets a new chain.
+    const auto before = controller.slotChain (1);
+    controller.editTone (lead, [] (divague::Tone& t)
+    {
+        t.findBlock ("amp")->choice = "clean-twin";
+        t.chain.push_back (divague::makeBlock (*divague::findBlockType ("delay"), t));
+    });
+    CHECK (rig.library->findTone (lead)->firstOfType ("amp")->choice == "clean-twin");
+    REQUIRE (controller.slotChain (1) != nullptr);
+    CHECK (controller.slotChain (1) != before);
+    CHECK (controller.slotChain (1)->findBlock ("delay") >= 0);
+
+    // A change of settings alone keeps the chain and is heard through it.
+    const auto same = controller.slotChain (1);
+    controller.moveControl (1, "delay.mix", 0.9f);
+    controller.moveControl (1, "delay.on", 0.0f);
+    CHECK (controller.slotChain (1) == same);
+    CHECK_NEAR (controller.controlValue (1, "delay.mix"), 0.9, 1e-6);
+    CHECK_NEAR (controller.controlValue (1, "delay.on"), 0.0, 1e-6);
+    CHECK (! rig.library->findTone (lead)->findBlock ("delay")->on);
 
     // Deleting a tone empties the slots that used it.
     controller.deleteTone (lead);
@@ -608,21 +625,21 @@ TEST_CASE ("Controller: auditioning a tone borrows the live slot and gives it ba
     auto& controller = *rig.controller;
     const auto lead = rig.library->createTone ("Lead", "boogie-mark");
     auto tone = *rig.library->findTone (lead);
-    tone.values[(size_t) Param::gain] = 0.11f;
+    tone.set ("amp.gain", 0.11f);
     rig.library->saveTone (tone);
-    const float songsOwn = controller.slotTone (0)->values[(size_t) Param::gain];
+    const float songsOwn = controller.slotTone (0)->get ("amp.gain");
 
     controller.auditionTone (lead);
     CHECK (controller.auditionedTone() == lead);
-    CHECK_NEAR (controller.controlValue (0, Param::gain), 0.11, 1e-6);
+    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.11, 1e-6);
 
     // Editing the auditioned tone is heard at once.
-    controller.editTone (lead, [] (divague::Tone& t) { t.values[(size_t) Param::gain] = 0.22f; });
-    CHECK_NEAR (controller.controlValue (0, Param::gain), 0.22, 1e-6);
+    controller.editTone (lead, [] (divague::Tone& t) { t.set ("amp.gain", 0.22f); });
+    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.22, 1e-6);
 
     controller.endAudition();
     CHECK (controller.auditionedTone().empty());
-    CHECK_NEAR (controller.controlValue (0, Param::gain), songsOwn, 1e-6);
+    CHECK_NEAR (controller.controlValue (0, "amp.gain"), songsOwn, 1e-6);
     CHECK (controller.slotTone (0)->id != lead);     // the song was never changed
 }
 
@@ -843,4 +860,38 @@ TEST_CASE ("AudioHost: the output is muted until the player unmutes, and again w
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.2);
     CHECK (rig.host->isMuted());
+}
+
+TEST_CASE ("Controller: songs that share a tone share its chain, and a tone in two slots gets two")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const std::string first = controller.slotTone (0)->id;
+
+    // The same tone in slots A and C of this song.
+    controller.assignTone (2, first);
+    REQUIRE (controller.slotChain (0) != nullptr);
+    REQUIRE (controller.slotChain (2) != nullptr);
+    CHECK (controller.slotChain (0) != controller.slotChain (2));
+
+    // Another song using that tone in slot A plays it through the very same chain: nothing is rebuilt.
+    const auto chain = controller.slotChain (0);
+    controller.selectSong (1);
+    CHECK (controller.slotTone (0)->id == first);
+    CHECK (controller.slotChain (0) == chain);
+
+    // Old libraries keep working: a tone file from before chains loads, plays and is saved as a chain.
+    rig.stop();
+    rig.temp.folder.getChildFile ("tones/old-lead.json").replaceWithText (
+        R"({ "format": 1, "id": "old-lead", "name": "Old lead", "amp": "boogie-mark", "cab": "bogren-rhythm", "params": { "gain": 0.9, "delayOn": 1 } })");
+    rig.start();
+    auto& again = *rig.controller;
+    REQUIRE (rig.library->findTone ("old-lead") != nullptr);
+    again.assignTone (1, "old-lead");
+    REQUIRE (again.slotChain (1) != nullptr);
+    CHECK_NEAR (again.controlValue (1, "amp.gain"), 0.9, 1e-6);
+    CHECK_NEAR (again.controlValue (1, "delay.on"), 1.0, 1e-6);
+    again.moveControl (1, "amp.gain", 0.8f);
+    rig.stop();
+    CHECK (rig.temp.folder.getChildFile ("tones/old-lead.json").loadFileAsString().contains ("\"chain\""));
 }

@@ -1,0 +1,51 @@
+#include "Blocks.h"
+
+#include "divague/NoiseGate.h"
+
+namespace divague::blocks
+{
+
+namespace
+{
+    enum { threshold = 0 };
+
+    class Gate final : public Block
+    {
+    public:
+        void prepare (double sampleRate) override
+        {
+            gate.prepare (sampleRate);
+            last = -1.0f;
+        }
+
+        void reset() noexcept override { gate.reset(); }
+
+        void process (float* left, float*, int n, const ProcessContext&) noexcept override
+        {
+            const float setting = value (threshold);
+            if (setting != last)
+            {
+                gate.setThresholdDb (-80.0f + 50.0f * setting);
+                last = setting;
+            }
+            gate.process (left, n);
+        }
+
+    private:
+        NoiseGate gate;
+        float last = -1.0f;
+    };
+}
+
+const BlockType& gate()
+{
+    static const BlockType type = {
+        "gate", "Gate", "Dynamics",
+        { { "threshold", "Threshold", 0.45f, [] (float v) { return std::to_string ((int) (-80.0f + 50.0f * v)) + " dB"; } } },
+        nullptr, {},
+        [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Gate>(); },
+    };
+    return type;
+}
+
+} // namespace divague::blocks

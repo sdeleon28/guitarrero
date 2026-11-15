@@ -1,7 +1,8 @@
 #pragma once
 
 #include "../Controller.h"
-#include "ToneEditor.h"
+#include "ToneBuilder.h"
+#include "ToneHosts.h"
 #include "Widgets.h"
 #include "divague/SongGrid.h"
 
@@ -78,7 +79,8 @@ private:
     std::function<void()> showMix;
 
     PadGrid grid;
-    ToneEditor editor;
+    SlotToneHost editedSlot;
+    ToneBuilder editor;
     Segmented modeSwitch { { "Practice", "Live" } };
     LevelMeter inputMeter, outputMeter;
     juce::TextButton previousButton { "<" }, nextButton { ">" };

@@ -1,0 +1,728 @@
+#include "TestFramework.h"
+#include "TestHelpers.h"
+
+#include <chrono>
+#include <set>
+
+#include "divague/AmpModel.h"
+#include "divague/Compressor.h"
+#include "divague/Song.h"
+#include "divague/Stutter.h"
+
+using namespace divague;
+using namespace helpers;
+
+namespace
+{
+    constexpr double sr = 48000.0;
+
+    double db (double linear) { return 20.0 * std::log10 (linear + 1.0e-12); }
+
+    /// A tone of just the named kinds of block, each at its factory settings.
+    Tone toneOf (std::initializer_list<const char*> types)
+    {
+        Tone tone;
+        tone.id = "test";
+        for (const char* type : types)
+            tone.chain.push_back (makeBlock (*findBlockType (type), tone));
+        if (auto* amp = tone.findBlock ("amp"))
+            amp->choice = "clean-glass";
+        return tone;
+    }
+
+    /// Steady-state level of the left output for a sine, in dB.
+    double levelDb (Chain& chain, double frequency = 220.0, float amplitude = 0.02f)
+    {
+        std::vector<float> l, r;
+        runChain (chain, sine (frequency, sr, 48000, amplitude), l, r);
+        return db (rms (l.data() + 24000, 24000));
+    }
+}
+
+// --- Catalogue ------------------------------------------------------------------
+
+TEST_CASE ("Blocks: every kind is well formed")
+{
+    std::set<std::string> ids;
+    for (const auto* type : blockCatalogue())
+    {
+        CHECK (ids.insert (type->id).second);
+        CHECK (std::string (type->id).find ('.') == std::string::npos);
+        CHECK (std::string (type->name).size() > 0);
+        CHECK (std::string (type->category).size() > 0);
+        CHECK ((int) type->params.size() <= maxBlockParams);
+        CHECK (findBlockType (type->id) == type);
+
+        std::set<std::string> params;
+        for (int i = 0; i < (int) type->params.size(); ++i)
+        {
+            const auto& param = type->params[(size_t) i];
+            CHECK (params.insert (param.id).second);
+            CHECK (std::string (param.id) != "on");          // reserved for the block's switch
+            CHECK (std::string (param.id).find ('.') == std::string::npos);
+            CHECK (param.defaultValue >= 0.0f && param.defaultValue <= 1.0f);
+            CHECK (type->findParam (param.id) == i);
+            for (float v : { 0.0f, 0.5f, 1.0f })
+                CHECK (! param.text (v).empty());
+        }
+        CHECK (type->findParam ("no-such-control") == -1);
+
+        if (type->choiceName != nullptr)
+        {
+            CHECK (! type->choices.empty());
+            CHECK (type->findChoice (type->choices.front().id) != nullptr);
+            CHECK (type->findChoice ("nope") == nullptr);
+        }
+
+        // One can be made and run without anything else around it.
+        auto block = type->create (resources(), type->choices.empty() ? std::string() : type->choices.front().id);
+        REQUIRE (block != nullptr);
+        block->prepare (sr);
+        std::vector<float> l (64, 0.01f), r (64, 0.01f);
+        block->process (l.data(), r.data(), 64, {});
+        CHECK (allFinite (l));
+    }
+    CHECK (findBlockType ("teleporter") == nullptr);
+    CHECK (findBlockType ("") == nullptr);
+}
+
+TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
+{
+    // Tones and automation on disk refer to these. Entries may be added, never removed or renamed.
+    const struct { const char* type; std::initializer_list<const char*> params; } frozen[] = {
+        { "gate", { "threshold" } },
+        { "comp", { "amount", "level" } },
+        { "boost", { "drive", "tone", "level" } },
+        { "amp", { "gain", "bass", "mid", "treble", "presence", "master" } },
+        { "cab", {} },
+        { "eq", { "lowCut", "mid", "midFreq", "highCut" } },
+        { "stutter", { "rate", "depth" } },
+        { "delay", { "time", "feedback", "mix" } },
+        { "reverb", { "decay", "mix" } },
+        { "volume", { "level" } },
+    };
+    for (const auto& kind : frozen)
+    {
+        const auto* type = findBlockType (kind.type);
+        REQUIRE (type != nullptr);
+        for (const char* param : kind.params)
+            CHECK (type->findParam (param) >= 0);
+    }
+
+    for (const char* id : { "modern-raw", "modern-tight", "boogie-mark", "boogie-recto", "clean-glass", "clean-twin" })
+    {
+        CHECK (findAmp (id) >= 0);
+        CHECK (findBlockType ("amp")->findChoice (id) != nullptr);
+    }
+    for (const char* id : { "mesa-os-4x12", "v30-studio-mix", "bogren-rhythm", "bogren-clean" })
+    {
+        CHECK (findCab (id) >= 0);
+        CHECK (findBlockType ("cab")->findChoice (id) != nullptr);
+    }
+    CHECK (findAmp ("plexi-from-the-future") == -1);
+    CHECK (findCab ("") == -1);
+}
+
+TEST_CASE ("Blocks: every amp and cabinet of the catalogue is bundled")
+{
+    std::set<std::string> ids;
+    for (const auto& amp : ampCatalogue())
+    {
+        CHECK (ids.insert (amp.id).second);
+        CHECK (slugify (amp.id) == amp.id);
+        CHECK (resources().capture (amp.id) != nullptr);
+        CHECK (! resources().capture (amp.id)->empty());
+    }
+    for (const auto& cab : cabCatalogue())
+    {
+        CHECK (ids.insert (cab.id).second);
+        CHECK (resources().cabinet (cab.id) != nullptr);
+    }
+    CHECK (resources().capture ("nope") == nullptr);
+    CHECK (resources().cabinet ("nope") == nullptr);
+}
+
+// --- AmpModel ---------------------------------------------------------------------
+
+TEST_CASE ("AmpModel: rejects garbage and reports why")
+{
+    AmpModel model;
+    std::string error;
+    const std::string garbage = "this is not a capture";
+    CHECK (! model.load (garbage.data(), garbage.size(), &error));
+    CHECK (! error.empty());
+    CHECK (! model.isLoaded());
+}
+
+TEST_CASE ("AmpModel: every bundled capture loads, runs, is loudness matched and idles in silence")
+{
+    for (const auto& amp : ampCatalogue())
+    {
+        const auto& data = *resources().capture (amp.id);
+        AmpModel model;
+        std::string error;
+        REQUIRE (model.load (data.data(), data.size(), &error));
+        CHECK_NEAR (model.expectedSampleRate(), 48000.0, 1.0);
+        model.prepare (sr, 256);
+
+        // A capture rarely idles at exactly zero on its own; the offset is taken
+        // out so that nothing thumps through the filters after it.
+        std::vector<float> silence (256, 0.0f), idle (256, 1.0f);
+        model.process (silence.data(), idle.data(), 256);
+        CHECK (db (peak (idle)) < -100.0);
+
+        const auto in = pluck (110.0, sr, 24000, 0.25f);
+        std::vector<float> out (in.size());
+        for (int pos = 0; pos < (int) in.size(); pos += 256)
+            model.process (in.data() + pos, out.data() + pos, std::min (256, (int) in.size() - pos));
+
+        CHECK (allFinite (out));
+        const double level = db (rms (out));
+        std::printf ("    %-14s normalisation %+6.1f dB, pluck level %6.1f dBFS\n", amp.name, db (model.normalisationGain()), level);
+        CHECK (level > -40.0);
+        CHECK (level < -6.0);
+    }
+}
+
+TEST_CASE ("AmpModel: a loudness measurement made earlier can be supplied instead of repeated")
+{
+    const auto& data = *resources().capture ("modern-raw");
+    AmpModel measured, supplied;
+    measured.load (data.data(), data.size());
+    supplied.load (data.data(), data.size());
+    measured.prepare (sr, 256);
+
+    const auto start = std::chrono::steady_clock::now();
+    supplied.setCalibration (sr, measured.normalisationGain());
+    supplied.prepare (sr, 256);
+    const double quick = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
+    CHECK_NEAR (supplied.normalisationGain(), measured.normalisationGain(), 1e-9);
+
+    const auto in = pluck (110.0, sr, 4096, 0.25f);
+    std::vector<float> a (in.size()), b (in.size());
+    for (int pos = 0; pos < 4096; pos += 256)
+    {
+        measured.process (in.data() + pos, a.data() + pos, 256);
+        supplied.process (in.data() + pos, b.data() + pos, 256);
+    }
+    CHECK_NEAR (db (rms (a)), db (rms (b)), 0.1);
+    std::printf ("    preparing with a known measurement took %.0f ms\n", quick * 1000.0);
+}
+
+// --- Chain -------------------------------------------------------------------------
+
+TEST_CASE ("Chain: every amp's factory tone gives healthy, bounded output and silence for silence")
+{
+    const auto in = pluck (82.4, sr, 48000, 0.3f);
+    for (const auto& amp : ampCatalogue())
+    {
+        const auto chain = buildChain (defaultTone (amp.id));
+        std::vector<float> l, r;
+
+        runChain (*chain, std::vector<float> (24000, 0.0f), l, r);
+        CHECK (db (peak (l)) < -80.0);
+
+        runChain (*chain, in, l, r);
+        CHECK (allFinite (l));
+        CHECK (allFinite (r));
+        const double level = db (rms (l));
+        std::printf ("    %-14s %6.1f dBFS rms, peak %.2f\n", amp.name, level, peak (l));
+        CHECK (level > -40.0);
+        CHECK (level < -3.0);
+        CHECK_NEAR (db (rms (r)), level, 0.01);     // mono chain: both sides the same
+    }
+}
+
+TEST_CASE ("Chain: an empty chain passes the guitar through to both sides")
+{
+    Tone tone;
+    const auto chain = buildChain (tone);
+    CHECK (chain->numBlocks() == 0);
+    std::vector<float> l, r;
+    const auto in = sine (220.0, sr, 1024, 0.1f);
+    runChain (*chain, in, l, r);
+    CHECK (l == in);
+    CHECK (r == in);
+}
+
+TEST_CASE ("Chain: blocks of a kind this version does not know are left out, not fatal")
+{
+    Tone tone = toneOf ({ "amp", "cab" });
+    BlockState future;
+    future.id = "shimmer";
+    future.type = "shimmer-from-2030";
+    tone.chain.insert (tone.chain.begin() + 1, future);
+
+    const auto chain = buildChain (tone);
+    CHECK (chain->numBlocks() == 2);
+    CHECK (chain->findBlock ("shimmer") == -1);
+    CHECK (chain->findBlock ("cab") == 1);
+    CHECK (levelDb (*chain) > -60.0);
+}
+
+TEST_CASE ("Chain: controls are found and set by key")
+{
+    Tone tone = toneOf ({ "gate", "amp", "delay" });
+    tone.set ("amp.gain", 0.3f);
+    tone.set ("delay.on", 0.0f);
+    const auto chain = buildChain (tone);
+
+    int block = -1, param = -1;
+    REQUIRE (chain->resolve ("amp.gain", block, param));
+    CHECK (block == 1);
+    CHECK (param == findBlockType ("amp")->findParam ("gain"));
+    CHECK (chain->blockId (1) == "amp");
+    CHECK (std::string (chain->blockType (1).id) == "amp");
+    REQUIRE (chain->resolve ("delay.on", block, param));
+    CHECK (block == 2);
+    CHECK (param == Chain::switchIndex);
+    CHECK (! chain->resolve ("amp.warp", block, param));
+    CHECK (! chain->resolve ("reverb.mix", block, param));
+    CHECK (! chain->resolve ("nodot", block, param));
+
+    CHECK_NEAR (chain->get ("amp.gain"), 0.3, 1e-6);
+    CHECK_NEAR (chain->get ("amp.bass"), 0.5, 1e-6);          // never set: the default
+    CHECK_NEAR (chain->get ("delay.on"), 0.0, 1e-6);
+    CHECK_NEAR (chain->get ("gate.on"), 1.0, 1e-6);
+    CHECK_NEAR (chain->get ("nope.gain", 0.77f), 0.77, 1e-6);
+
+    chain->set ("amp.gain", 0.8f);
+    chain->set ("delay.on", 1.0f);
+    chain->set ("nope.gain", 1.0f);
+    CHECK_NEAR (chain->get ("amp.gain"), 0.8, 1e-6);
+    CHECK_NEAR (chain->get ("delay.on"), 1.0, 1e-6);
+
+    // Out of range indices are ignored rather than crashing.
+    chain->setParam (99, 0, 1.0f);
+    chain->setParam (-1, 0, 1.0f);
+    CHECK (chain->getParam (99, 0) == 0.0f);
+}
+
+TEST_CASE ("Chain: a held control ignores automation until released")
+{
+    const auto chain = buildChain (toneOf ({ "amp", "delay" }));
+    int block = 0, gain = 0, sw = 0, delayBlock = 0;
+    REQUIRE (chain->resolve ("amp.gain", block, gain));
+    REQUIRE (chain->resolve ("delay.on", delayBlock, sw));
+
+    chain->automate (block, gain, 0.2f);
+    CHECK_NEAR (chain->get ("amp.gain"), 0.2, 1e-6);
+
+    chain->setHeld (block, gain, true);
+    chain->setHeld (delayBlock, sw, true);
+    chain->automate (block, gain, 0.9f);
+    chain->automate (delayBlock, sw, 0.0f);
+    CHECK_NEAR (chain->get ("amp.gain"), 0.2, 1e-6);
+    CHECK_NEAR (chain->get ("delay.on"), 1.0, 1e-6);
+
+    // Other controls of the same block carry on, and the player's own hand still works.
+    chain->automate (block, findBlockType ("amp")->findParam ("bass"), 0.9f);
+    CHECK_NEAR (chain->get ("amp.bass"), 0.9, 1e-6);
+    chain->setParam (block, gain, 0.4f);
+    CHECK_NEAR (chain->get ("amp.gain"), 0.4, 1e-6);
+
+    chain->releaseAll();
+    chain->automate (block, gain, 0.9f);
+    chain->automate (delayBlock, sw, 0.0f);
+    CHECK_NEAR (chain->get ("amp.gain"), 0.9, 1e-6);
+    CHECK_NEAR (chain->get ("delay.on"), 0.0, 1e-6);
+}
+
+TEST_CASE ("Chain: the order of the blocks is the order of the sound")
+{
+    // A delay before a high gain amp gets its repeats squashed up to the level of
+    // the note; after the amp they stay as quiet echoes.
+    const auto tailDb = [] (std::initializer_list<const char*> order)
+    {
+        Tone tone = toneOf (order);
+        tone.findBlock ("amp")->choice = "modern-raw";
+        tone.set ("delay.time", 0.35f);
+        tone.set ("delay.mix", 0.3f);
+        const auto chain = buildChain (tone);
+        auto in = sine (220.0, sr, 4800, 0.2f);
+        in.resize (48000, 0.0f);
+        std::vector<float> l, r;
+        runChain (*chain, in, l, r);
+        return db (rms (l.data() + 16000, 6000)) - db (rms (l.data() + 1000, 3000));
+    };
+
+    const double before = tailDb ({ "delay", "amp" });
+    const double after = tailDb ({ "amp", "delay" });
+    std::printf ("    first repeat against the note: delay first %+.1f dB, amp first %+.1f dB\n", before, after);
+    CHECK (before > after + 6.0);
+}
+
+TEST_CASE ("Chain: switching a block on and off does not click, and off means untouched")
+{
+    Tone tone = toneOf ({ "amp", "boost" });
+    tone.set ("boost.on", 0.0f);
+    const auto chain = buildChain (tone);
+    const double without = levelDb (*chain);
+
+    chain->set ("boost.on", 1.0f);
+    levelDb (*chain);
+    CHECK (std::fabs (levelDb (*chain) - without) > 1.0);
+
+    // Toggle mid-note and look for a step bigger than the sine makes by itself.
+    const auto in = sine (220.0, sr, 96000, 0.02f);
+    std::vector<float> l, r;
+    runChain (*chain, in, l, r);
+    float steady = 0.0f;
+    for (size_t i = 48001; i < l.size(); ++i)
+        steady = std::max (steady, std::fabs (l[i] - l[i - 1]));
+
+    float worst = 0.0f, last = l.back();
+    for (int round = 0; round < 6; ++round)
+    {
+        chain->set ("boost.on", round % 2 == 0 ? 0.0f : 1.0f);
+        runChain (*chain, std::vector<float> (in.begin(), in.begin() + 9600), l, r);
+        for (float s : l)
+        {
+            worst = std::max (worst, std::fabs (s - last));
+            last = s;
+        }
+    }
+    CHECK (worst < 3.0f * steady);
+
+    chain->set ("boost.on", 0.0f);
+    levelDb (*chain);
+    CHECK_NEAR (levelDb (*chain), without, 0.05);
+}
+
+TEST_CASE ("Chain: a block switched off forgets its tail")
+{
+    Tone tone = toneOf ({ "amp", "delay" });
+    tone.set ("delay.feedback", 0.9f);
+    tone.set ("delay.mix", 1.0f);
+    const auto chain = buildChain (tone);
+    std::vector<float> l, r;
+
+    runChain (*chain, sine (220.0, sr, 24000, 0.2f), l, r);
+    chain->set ("delay.on", 0.0f);
+    runChain (*chain, std::vector<float> (24000, 0.0f), l, r);
+
+    // Back on with nothing playing: the old repeats must not come back.
+    chain->set ("delay.on", 1.0f);
+    runChain (*chain, std::vector<float> (48000, 0.0f), l, r);
+    CHECK (db (peak (l)) < -70.0);
+}
+
+TEST_CASE ("Chain: stereo blocks widen the sound and a mono block after them narrows it again")
+{
+    const auto sideDb = [] (std::initializer_list<const char*> order)
+    {
+        Tone tone = toneOf (order);
+        tone.set ("reverb.mix", 1.0f);
+        const auto chain = buildChain (tone);
+        std::vector<float> l, r;
+        runChain (*chain, pluck (110.0, sr, 48000, 0.25f), l, r);
+        std::vector<float> side (l.size());
+        for (size_t i = 0; i < l.size(); ++i)
+            side[i] = 0.5f * (l[i] - r[i]);
+        return db (rms (side));
+    };
+
+    CHECK (sideDb ({ "amp", "reverb" }) > -60.0);                // the two sides differ
+    CHECK (sideDb ({ "amp", "reverb", "volume" }) > -60.0);      // and a stereo block keeps them apart
+    CHECK (sideDb ({ "amp", "reverb", "eq" }) < -120.0);         // a mono block hears both together
+    CHECK (sideDb ({ "amp" }) < -120.0);
+}
+
+TEST_CASE ("Chain: rebuilding after an edit carries the unchanged blocks over")
+{
+    Tone tone = toneOf ({ "amp", "delay" });
+    tone.set ("delay.feedback", 0.8f);
+    tone.set ("delay.mix", 1.0f);
+    auto chain = buildChain (tone);
+    std::vector<float> l, r;
+    runChain (*chain, sine (220.0, sr, 24000, 0.2f), l, r);
+
+    // Add a block in front and move the delay: its repeats must keep ringing.
+    tone.chain.insert (tone.chain.begin(), makeBlock (*findBlockType ("gate"), tone));
+    tone.set ("gate.on", 0.0f);
+    std::swap (tone.chain[1], tone.chain[2]);
+    tone.set ("amp.gain", 0.21f);
+    const auto edited = Chain::build (tone, resources(), sr, chain);
+    CHECK (edited->numBlocks() == 3);
+    CHECK_NEAR (edited->get ("amp.gain"), 0.21, 1e-6);          // carried over blocks take the tone's new settings
+    runChain (*edited, std::vector<float> (24000, 0.0f), l, r);
+    CHECK (db (rms (l.data() + 12000, 12000)) > -65.0);         // quiet through the turned-down amp, but there
+
+    // Without the old chain to draw on, the same tone starts from silence.
+    const auto fresh = buildChain (tone);
+    runChain (*fresh, std::vector<float> (24000, 0.0f), l, r);
+    CHECK (db (peak (l)) < -80.0);
+
+    // A block given another variant is a new block: nothing of the old one is kept.
+    tone.findBlock ("amp")->choice = "clean-twin";
+    const auto swapped = Chain::build (tone, resources(), sr, edited);
+    CHECK (swapped->numBlocks() == 3);
+    CHECK (levelDb (*swapped) > -60.0);
+}
+
+TEST_CASE ("Chain: two amps in one tone both run")
+{
+    Tone tone = toneOf ({ "amp" });
+    const double one = levelDb (*buildChain (tone), 220.0, 0.005f);
+    tone.chain.push_back (makeBlock (*findBlockType ("amp"), tone));
+    CHECK (tone.chain.back().id == "amp-2");
+    tone.chain.back().choice = "modern-raw";
+    const auto chain = buildChain (tone);
+    CHECK (chain->numBlocks() == 2);
+    CHECK (levelDb (*chain, 220.0, 0.005f) > one + 6.0);        // the second, high gain amp lifts a quiet note a long way
+}
+
+// --- The blocks themselves --------------------------------------------------------------
+
+TEST_CASE ("Gate: keeps a high gain amp quiet between notes")
+{
+    std::vector<float> noise (48000);
+    unsigned int seed = 5;
+    for (auto& sample : noise)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        sample = 0.0005f * ((float) (seed >> 8) / 8388608.0f - 1.0f);     // hum and hiss at -62 dBFS
+    }
+
+    Tone tone = defaultTone ("modern-raw");
+    const auto level = [&] (bool gateOn)
+    {
+        tone.set ("gate.on", gateOn ? 1.0f : 0.0f);
+        const auto chain = buildChain (tone);
+        std::vector<float> l, r;
+        runChain (*chain, noise, l, r);
+        return db (rms (l.data() + 24000, 24000));
+    };
+
+    const double open = level (false), gated = level (true);
+    std::printf ("    idle noise: gate off %.1f dBFS, gate on %.1f dBFS\n", open, gated);
+    CHECK (open > -45.0);
+    CHECK (gated < open - 40.0);
+}
+
+TEST_CASE ("Amp: the tone controls shape the sound and the master sets its level")
+{
+    Tone tone = toneOf ({ "amp" });
+    const auto measure = [&] (const char* key, float v, double frequency)
+    {
+        Tone edited = tone;
+        edited.set (key, v);
+        return levelDb (*buildChain (edited), frequency);
+    };
+
+    CHECK (measure ("amp.bass", 1.0f, 90.0) > measure ("amp.bass", 0.0f, 90.0) + 10.0);
+    CHECK (measure ("amp.treble", 1.0f, 6000.0) > measure ("amp.treble", 0.0f, 6000.0) + 10.0);
+    CHECK (measure ("amp.mid", 1.0f, 700.0) > measure ("amp.mid", 0.0f, 700.0) + 10.0);
+    CHECK (measure ("amp.master", 1.0f, 220.0) > measure ("amp.master", 0.3f, 220.0) + 15.0);
+    CHECK (measure ("amp.master", 0.0f, 220.0) < -100.0);
+}
+
+TEST_CASE ("Cab: changes the tone, and each cabinet sounds different")
+{
+    Tone bare = toneOf ({ "amp" });
+    Tone withCab = toneOf ({ "amp", "cab" });
+    const double fizzBare = levelDb (*buildChain (bare), 9000.0);
+    withCab.findBlock ("cab")->choice = "mesa-os-4x12";
+    const double fizzMesa = levelDb (*buildChain (withCab), 9000.0);
+    CHECK (fizzMesa < fizzBare - 6.0);      // a guitar speaker rolls the top end off
+
+    std::set<int> levels;
+    for (const auto& cab : cabCatalogue())
+    {
+        withCab.findBlock ("cab")->choice = cab.id;
+        levels.insert ((int) std::lround (10.0 * levelDb (*buildChain (withCab), 3000.0)));
+    }
+    CHECK (levels.size() == cabCatalogue().size());
+}
+
+TEST_CASE ("Delay and reverb: add a tail, in stereo")
+{
+    for (const char* kind : { "delay", "reverb" })
+    {
+        Tone tone = toneOf ({ "amp", kind });
+        auto in = sine (440.0, sr, 4800, 0.2f);
+        in.resize (48000, 0.0f);
+        std::vector<float> l, r;
+
+        tone.set (std::string (kind) + ".on", 0.0f);
+        runChain (*buildChain (tone), in, l, r);
+        const double dry = db (rms (l.data() + 19200, 9600));
+        CHECK (dry < -70.0);
+
+        tone.set (std::string (kind) + ".on", 1.0f);
+        runChain (*buildChain (tone), in, l, r);
+        CHECK (db (rms (l.data() + 19200, 9600) + rms (r.data() + 19200, 9600)) > dry + 20.0);
+    }
+}
+
+TEST_CASE ("Volume: unity in the middle, silent at zero, +12 dB at full, and it glides")
+{
+    Tone tone = toneOf ({ "amp", "volume" });
+    const auto chain = buildChain (tone);
+    const double unity = levelDb (*chain);
+    CHECK_NEAR (unity, levelDb (*buildChain (toneOf ({ "amp" }))), 0.05);
+
+    chain->set ("volume.level", 1.0f);
+    levelDb (*chain);
+    CHECK_NEAR (levelDb (*chain), unity + 12.04, 0.2);
+    chain->set ("volume.level", 0.25f);
+    levelDb (*chain);
+    CHECK_NEAR (levelDb (*chain), unity - 12.04, 0.2);
+
+    // Drop to zero mid-note: the first samples after the change are still close to what came before.
+    chain->set ("volume.level", 0.5f);
+    levelDb (*chain);
+    const auto in = sine (220.0, sr, 256, 0.02f);
+    std::vector<float> before (128), after (128), r (128);
+    chain->process (in.data(), before.data(), r.data(), 128, {});
+    chain->set ("volume.level", 0.0f);
+    chain->process (in.data() + 128, after.data(), r.data(), 128, {});
+    CHECK (rms (after.data(), 16) > 0.5 * rms (before.data() + 112, 16));
+
+    levelDb (*chain);
+    CHECK (levelDb (*chain) < -100.0);
+}
+
+TEST_CASE ("Compressor: loud signals are turned down more than quiet ones")
+{
+    Compressor compressor;
+    compressor.prepare (sr);
+    compressor.setAmount (1.0f);
+    const auto levelAfter = [&] (float amplitude)
+    {
+        auto signal = sine (220.0, sr, 48000, amplitude);
+        compressor.process (signal.data(), (int) signal.size());
+        return db (rms (signal.data() + 24000, 24000));
+    };
+    const double loud = levelAfter (0.5f);
+    CHECK (compressor.reductionDb() < -6.0f);
+    const double quiet = levelAfter (0.005f);
+    CHECK (loud - quiet < 25.0);     // 40 dB apart going in
+    CHECK (loud > quiet);
+
+    // In a chain: evens out playing dynamics, and has its own level.
+    Tone tone = toneOf ({ "comp", "amp" });
+    tone.set ("comp.on", 0.0f);
+    auto chain = buildChain (tone);
+    const double spreadWithout = levelDb (*chain, 220.0, 0.1f) - levelDb (*chain, 220.0, 0.005f);
+
+    tone.set ("comp.on", 1.0f);
+    tone.set ("comp.amount", 1.0f);
+    chain = buildChain (tone);
+    const double quietLevel = levelDb (*chain, 220.0, 0.005f);
+    CHECK (levelDb (*chain, 220.0, 0.1f) - quietLevel < spreadWithout - 6.0);
+
+    chain->set ("comp.level", 1.0f);
+    levelDb (*chain, 220.0, 0.005f);
+    CHECK (levelDb (*chain, 220.0, 0.005f) > quietLevel + 8.0);
+}
+
+TEST_CASE ("EQ: flat at its factory settings, cuts lows and highs, moves the mids")
+{
+    const double low = levelDb (*buildChain (toneOf ({ "amp" })), 60.0);
+    const double mid = levelDb (*buildChain (toneOf ({ "amp" })), 894.0);
+    const double high = levelDb (*buildChain (toneOf ({ "amp" })), 8000.0);
+
+    const auto chain = buildChain (toneOf ({ "amp", "eq" }));
+    CHECK_NEAR (levelDb (*chain, 894.0), mid, 0.5);
+    CHECK_NEAR (levelDb (*chain, 8000.0), high, 1.5);
+
+    chain->set ("eq.lowCut", 1.0f);
+    levelDb (*chain, 60.0);
+    CHECK (levelDb (*chain, 60.0) < low - 20.0);
+    chain->set ("eq.highCut", 0.0f);
+    levelDb (*chain, 8000.0);
+    CHECK (levelDb (*chain, 8000.0) < high - 18.0);
+
+    chain->set ("eq.lowCut", 0.25f);
+    chain->set ("eq.highCut", 1.0f);
+    chain->set ("eq.mid", 1.0f);
+    levelDb (*chain, 894.0);
+    CHECK (levelDb (*chain, 894.0) > mid + 8.0);
+    chain->set ("eq.mid", 0.0f);
+    levelDb (*chain, 894.0);
+    CHECK (levelDb (*chain, 894.0) < mid - 8.0);
+}
+
+TEST_CASE ("Stutter: chops in time with the beat it is given")
+{
+    CHECK_NEAR (stutterStepBeats (0.0f), 1.0, 1e-9);
+    CHECK_NEAR (stutterStepBeats (0.2f), 0.5, 1e-9);
+    CHECK_NEAR (stutterStepBeats (0.4f), 1.0 / 3.0, 1e-9);
+    CHECK_NEAR (stutterStepBeats (0.6f), 0.25, 1e-9);
+    CHECK_NEAR (stutterStepBeats (0.8f), 1.0 / 6.0, 1e-9);
+    CHECK_NEAR (stutterStepBeats (1.0f), 0.125, 1e-9);
+    CHECK_NEAR (stutterStepBeats (7.0f), 0.125, 1e-9);
+    CHECK_NEAR (stutterStepBeats (-1.0f), 1.0, 1e-9);
+
+    Tone tone = toneOf ({ "amp", "stutter" });
+    tone.set ("stutter.rate", 0.2f);        // eighths: open for a sixteenth, shut for a sixteenth
+    const auto chain = buildChain (tone);
+
+    // 120 bpm: a beat is 24000 samples, so the gate opens and shuts every 6000.
+    std::vector<float> l, r;
+    runChain (*chain, sine (220.0, sr, 24000, 0.05f), l, r, 1.0 / 24000.0);
+    const auto part = [&] (int from) { return db (rms (l.data() + from, 4000)); };
+    CHECK (part (1000) > -60.0);
+    CHECK (part (7000) < part (1000) - 50.0);
+    CHECK_NEAR (part (13000), part (1000), 0.5);
+    CHECK (part (19000) < part (1000) - 50.0);
+
+    // The chop edges are rounded, not clicks.
+    float steady = 0.0f, worst = 0.0f;
+    for (int i = 2001; i < 4000; ++i)
+        steady = std::max (steady, std::fabs (l[(size_t) i] - l[(size_t) i - 1]));
+    for (int i = 5000; i < 14000; ++i)
+        worst = std::max (worst, std::fabs (l[(size_t) i] - l[(size_t) i - 1]));
+    CHECK (worst < 1.5f * steady);
+
+    // Half depth cuts by half.
+    chain->set ("stutter.depth", 0.5f);
+    runChain (*chain, sine (220.0, sr, 48000, 0.05f), l, r, 1.0 / 24000.0);
+    CHECK_NEAR (db (rms (l.data() + 24000 + 7000, 4000)) - db (rms (l.data() + 24000 + 1000, 4000)), -6.02, 0.5);
+}
+
+// --- Other rates, and cost --------------------------------------------------------------------
+
+TEST_CASE ("Chain: runs at other sample rates")
+{
+    for (double rate : { 44100.0, 96000.0 })
+    {
+        Tone tone = defaultTone ("boogie-mark");
+        tone.chain.push_back (makeBlock (*findBlockType ("delay"), tone));
+        tone.chain.push_back (makeBlock (*findBlockType ("reverb"), tone));
+        const auto chain = buildChain (tone, rate);
+        CHECK_NEAR (chain->sampleRate(), rate, 1e-9);
+
+        const auto in = pluck (110.0, rate, (int) rate, 0.3f);
+        std::vector<float> l (in.size()), r (in.size());
+        for (int pos = 0; pos < (int) in.size(); pos += 200)
+            chain->process (in.data() + pos, l.data() + pos, r.data() + pos, std::min (200, (int) in.size() - pos), {});
+        CHECK (allFinite (l));
+        CHECK (rms (l) > 0.001);
+    }
+}
+
+TEST_CASE ("Performance: a full chain runs many times faster than real time")
+{
+    for (const auto& amp : ampCatalogue())
+    {
+        Tone tone = defaultTone (amp.id);
+        for (const char* extra : { "comp", "eq", "delay", "reverb", "volume" })
+            tone.chain.push_back (makeBlock (*findBlockType (extra), tone));
+
+        const auto built = std::chrono::steady_clock::now();
+        const auto chain = buildChain (tone);
+        const double buildMs = 1000.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - built).count();
+
+        const auto in = pluck (82.4, sr, 48000 * 4, 0.3f);
+        std::vector<float> l (64), r (64);
+        const auto start = std::chrono::steady_clock::now();
+        for (int pos = 0; pos + 64 <= (int) in.size(); pos += 64)
+            chain->process (in.data() + pos, l.data(), r.data(), 64, {});
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
+        const double load = 100.0 * seconds / 4.0;
+        std::printf ("    %-14s %5.1f%% of one core, built in %.0f ms\n", amp.name, load, buildMs);
+        CHECK (load < 50.0);
+    }
+}

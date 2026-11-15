@@ -26,12 +26,12 @@ public:
     /// network settled on silence. Not real-time safe.
     void prepare (double sampleRate, int maxBlockSize);
 
-    /// Takes the loudness measurement of another instance of the same capture,
-    /// so that prepare() at the same sample rate does not repeat it.
-    void adoptCalibration (const AmpModel& other) noexcept
+    /// Supplies a loudness measurement made earlier for this capture at a sample
+    /// rate, so that prepare() at that rate does not repeat it.
+    void setCalibration (double sampleRate, float gain) noexcept
     {
-        normGain = other.normGain;
-        calibratedRate = other.calibratedRate;
+        normGain = gain;
+        calibratedRate = sampleRate;
     }
 
     bool isLoaded() const noexcept;

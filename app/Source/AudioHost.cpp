@@ -34,15 +34,13 @@ juce::String AudioHost::loadAssets()
     if (assetsLoaded)
         return {};
 
-    // Captures and cabinets go into the rack in catalogue order, which is what
-    // a tone's amp and cabinet ids are resolved against.
     for (const auto& amp : divague::ampCatalogue())
     {
         int size = 0;
         const char* data = Assets::getNamedResource ((juce::String (amp.asset) + "_nam").toRawUTF8(), size);
-        std::string error;
-        if (data == nullptr || audioSession.rack().addModel (data, (size_t) size, &error) < 0)
-            return "Could not load the " + juce::String (amp.name) + " capture: " + juce::String (error);
+        if (data == nullptr)
+            return "The " + juce::String (amp.name) + " capture is missing from the app";
+        bundled.addCapture (amp.id, std::string (data, (size_t) size));
     }
 
     for (const auto& cab : divague::cabCatalogue())
@@ -50,10 +48,10 @@ juce::String AudioHost::loadAssets()
         int size = 0;
         const char* data = Assets::getNamedResource ((juce::String (cab.asset) + "_f32").toRawUTF8(), size);
         if (data == nullptr)
-            return "Could not load the " + juce::String (cab.name) + " cabinet";
+            return "The " + juce::String (cab.name) + " cabinet is missing from the app";
         std::vector<float> ir ((size_t) size / sizeof (float));
         std::memcpy (ir.data(), data, ir.size() * sizeof (float));
-        audioSession.rack().addCab (ir.data(), (int) ir.size(), 48000.0);
+        bundled.addCabinet (cab.id, std::move (ir), 48000.0);
     }
 
     assetsLoaded = true;

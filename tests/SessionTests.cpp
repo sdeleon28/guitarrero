@@ -24,16 +24,21 @@ namespace
         static const std::map<std::string, Tone> tones = []
         {
             std::map<std::string, Tone> t;
+
+            // A clean amp with a volume and a switched-off delay after it, so there is something to automate.
             Tone clean = defaultTone ("clean-glass");
-            clean.values[(size_t) Param::gate] = 0.0f;
+            clean.set ("gate.on", 0.0f);
+            clean.chain.push_back (makeBlock (*findBlockType ("delay"), clean));
+            clean.set ("delay.on", 0.0f);
+            clean.chain.push_back (makeBlock (*findBlockType ("volume"), clean));
             t["clean"] = clean;
 
             Tone quiet = clean;
-            quiet.values[(size_t) Param::volume] = 0.25f;
+            quiet.set ("volume.level", 0.25f);
             t["quiet"] = quiet;
 
             Tone silent = clean;
-            silent.values[(size_t) Param::volume] = 0.0f;
+            silent.set ("volume.level", 0.0f);
             t["silent"] = silent;
 
             t["driven"] = defaultTone ("modern-raw");
@@ -47,6 +52,9 @@ namespace
         const auto it = library().find (id);
         return it != library().end() ? &it->second : nullptr;
     }
+
+    /// Builds a new chain for every slot of every song.
+    ChainSource chains() { return freshChains (resources(), sr); }
 
     Song makeSong (double lengthBeats = 64.0)
     {
@@ -70,7 +78,6 @@ namespace
     std::unique_ptr<Session> makeSession()
     {
         auto session = std::make_unique<Session>();
-        addCatalogue (session->rack());
         session->prepare (sr, blockSize);
         return session;
     }
@@ -129,29 +136,30 @@ namespace
 
 // --- Preparing songs ----------------------------------------------------------
 
-TEST_CASE ("Session: preparing a song resolves its tones and automation")
+TEST_CASE ("Session: preparing a song builds its tones and looks its automation up in them")
 {
     SongUserData data = withSlots ({ "clean", "does-not-exist", "driven" });
     data.slots[2].fader = 0.5f;
     data.switches = { { 16.0, 2 }, { 8.0, 1 } };
-    data.lanes.push_back ({ 0, "volume", { { 4.0, 0.9f } } });
-    data.lanes.push_back ({ 2, "delayOn", { { 4.0, 1.0f } } });
-    data.lanes.push_back ({ 0, "tubeSag", { { 4.0, 0.5f } } });       // a parameter this version does not know
-    data.lanes.push_back ({ 1, "gain", { { 4.0, 0.5f } } });          // a slot whose tone is missing
-    data.lanes.push_back ({ 0, "inputTrim", { { 4.0, 0.5f } } });     // not a tone control
+    data.lanes.push_back ({ 0, "volume.level", { { 4.0, 0.9f } } });
+    data.lanes.push_back ({ 0, "delay.on", { { 4.0, 1.0f } } });
+    data.lanes.push_back ({ 0, "amp.tubeSag", { { 4.0, 0.5f } } });     // a control this version does not know
+    data.lanes.push_back ({ 0, "shimmer.depth", { { 4.0, 0.5f } } });   // a block the tone does not have
+    data.lanes.push_back ({ 1, "amp.gain", { { 4.0, 0.5f } } });        // a slot whose tone is missing
+    data.lanes.push_back ({ 2, "delay.mix", { { 4.0, 0.5f } } });       // this tone has no delay
 
-    const auto prepared = prepareSong (makeSong(), data, findTone);
+    const auto prepared = prepareSong (makeSong(), data, findTone, chains());
     REQUIRE (prepared != nullptr);
     CHECK (prepared->id == "test-song");
     CHECK_NEAR (prepared->bpm, 120.0, 1e-9);
     CHECK_NEAR (prepared->beatsPerBar, 4.0, 1e-9);
     CHECK_NEAR (prepared->lengthBeats, 64.0, 1e-9);
 
-    CHECK (prepared->slotUsed[0]);
-    CHECK (! prepared->slotUsed[1]);
-    CHECK (prepared->slotUsed[2]);
-    CHECK (! prepared->slotUsed[3]);
-    CHECK (prepared->tones[2].model == findAmp ("modern-raw"));
+    REQUIRE (prepared->chains[0] != nullptr);
+    CHECK (prepared->chains[1] == nullptr);
+    REQUIRE (prepared->chains[2] != nullptr);
+    CHECK (prepared->chains[3] == nullptr);
+    CHECK (prepared->chains[2]->findBlock ("boost") >= 0);              // the driven tone's own chain
     CHECK_NEAR (prepared->faders[2], 0.5, 1e-6);
     CHECK_NEAR (prepared->faders[0], 1.0, 1e-6);
 
@@ -160,30 +168,37 @@ TEST_CASE ("Session: preparing a song resolves its tones and automation")
     CHECK_NEAR (prepared->automation->switches[0].beat, 8.0, 1e-9);
 
     REQUIRE (prepared->automation->lanes.size() == 2);
-    CHECK (prepared->automation->lanes[0].param == Param::volume);
-    CHECK (! prepared->automation->lanes[0].isSwitch);
-    CHECK_NEAR (prepared->automation->lanes[0].base, 0.5, 1e-6);
-    CHECK (prepared->automation->lanes[1].param == Param::delayOn);
-    CHECK (prepared->automation->lanes[1].isSwitch);
-    CHECK (prepared->automation->lanes[1].slot == 2);
+    const auto& volume = prepared->automation->lanes[0];
+    int block = 0, param = 0;
+    REQUIRE (prepared->chains[0]->resolve ("volume.level", block, param));
+    CHECK (volume.slot == 0);
+    CHECK (volume.block == block);
+    CHECK (volume.param == param);
+    CHECK (! volume.isSwitch);
+    CHECK_NEAR (volume.base, 0.5, 1e-6);
+
+    const auto& delaySwitch = prepared->automation->lanes[1];
+    CHECK (delaySwitch.param == Chain::switchIndex);
+    CHECK (delaySwitch.isSwitch);
+    CHECK_NEAR (delaySwitch.base, 0.0, 1e-6);
 }
 
 TEST_CASE ("Session: the opening slot is the song's first tone")
 {
     // No switches: the first slot that has a tone.
-    CHECK (prepareSong (makeSong(), withSlots ({ "clean", "driven" }), findTone)->openingSlot() == 0);
-    CHECK (prepareSong (makeSong(), withSlots ({ "missing", "driven" }), findTone)->openingSlot() == 1);
-    CHECK (prepareSong (makeSong(), withSlots ({}), findTone)->openingSlot() == ToneRack::noSlot);
-    CHECK (prepareSong (makeSong(), withSlots ({ "clean" }), nullptr)->openingSlot() == ToneRack::noSlot);
+    CHECK (prepareSong (makeSong(), withSlots ({ "clean", "driven" }), findTone, chains())->openingSlot() == 0);
+    CHECK (prepareSong (makeSong(), withSlots ({ "missing", "driven" }), findTone, chains())->openingSlot() == 1);
+    CHECK (prepareSong (makeSong(), withSlots ({}), findTone, chains())->openingSlot() == ToneRack::noSlot);
+    CHECK (prepareSong (makeSong(), withSlots ({ "clean" }), nullptr, chains())->openingSlot() == ToneRack::noSlot);
 
     // A switch right on beat 0 decides.
     SongUserData data = withSlots ({ "clean", "driven", "quiet" });
     data.switches = { { 0.0, 2 }, { 8.0, 1 } };
-    CHECK (prepareSong (makeSong(), data, findTone)->openingSlot() == 2);
+    CHECK (prepareSong (makeSong(), data, findTone, chains())->openingSlot() == 2);
 
     // ...unless it points at a slot with no tone.
     data.slots[2].tone = "missing";
-    CHECK (prepareSong (makeSong(), data, findTone)->openingSlot() == 0);
+    CHECK (prepareSong (makeSong(), data, findTone, chains())->openingSlot() == 0);
 }
 
 // --- Loading ------------------------------------------------------------------
@@ -195,7 +210,7 @@ TEST_CASE ("Session: loading a song sets up the tones and stops at its start")
 
     SongUserData first = withSlots ({ "clean", "driven", "quiet" });
     first.slots[1].fader = 0.5f;
-    session->loadSong (prepareSong (makeSong(), first, findTone));
+    session->loadSong (prepareSong (makeSong(), first, findTone, chains()));
     session->transport().play (8.0);
     session->stems().setStems (stemSet ({ flatStem (1.0, 0.1f) }));
     session->setTake (emptyTake (1.0));
@@ -215,7 +230,7 @@ TEST_CASE ("Session: loading a song sets up the tones and stops at its start")
     next.id = "next";
     next.bpm = 90.0;
     SongUserData second = withSlots ({ "missing", "quiet" });
-    session->loadSong (prepareSong (next, second, findTone));
+    session->loadSong (prepareSong (next, second, findTone, chains()));
     runSilence (*session, 512);
 
     CHECK (! session->rack().isSlotUsed (0));
@@ -244,7 +259,7 @@ TEST_CASE ("Session: a recorded tone switch lands on its exact sample")
     auto session = makeSession();
     SongUserData data = withSlots ({ "silent", "clean" });
     data.switches = { { 1.0, 1 } };
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->transport().play (0.0);
 
     const auto out = run (*session, sine (220.0, sr, 2 * beat, 0.1f));
@@ -270,7 +285,7 @@ TEST_CASE ("Session: a switch lands on its sample whatever the block size")
         auto session = makeSession();
         SongUserData data = withSlots ({ "silent", "clean" });
         data.switches = { { 0.25, 1 } };
-        session->loadSong (prepareSong (makeSong(), data, findTone));
+        session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
         session->transport().play (0.0);
 
         const auto in = sine (220.0, sr, beat, 0.1f);
@@ -292,7 +307,7 @@ TEST_CASE ("Session: a tone chosen by hand holds until the next recorded switch"
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean", "quiet", "driven" });
     data.switches = { { 2.0, 1 } };
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->transport().play (0.0);
 
     runSilence (*session, beat / 2);
@@ -309,7 +324,7 @@ TEST_CASE ("Session: a tone chosen by hand holds until the next recorded switch"
 TEST_CASE ("Session: a song with no recorded switches leaves the tone to the player")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean", "quiet", "driven" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean", "quiet", "driven" }), findTone, chains()));
     session->selectSlot (2);
     session->transport().play (0.0);
     runSilence (*session, beat);
@@ -325,7 +340,7 @@ TEST_CASE ("Session: starting or jumping puts the song's tone for that point liv
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean", "quiet", "driven" });
     data.switches = { { 8.0, 1 }, { 16.0, 2 } };
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
 
     session->selectSlot (2);
     session->transport().play (10.0);
@@ -344,7 +359,7 @@ TEST_CASE ("Session: recorded switches can be ignored while a pass is being reco
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean", "quiet" });
     data.switches = { { 1.0, 1 } };
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->setSwitchPlayback (false);
     session->transport().play (0.0);
     runSilence (*session, 2 * beat);
@@ -361,29 +376,29 @@ TEST_CASE ("Session: a lane moves its control as the song plays")
 {
     auto session = makeSession();
     SongUserData data = withSlots ({ "quiet", "clean" });
-    data.lanes.push_back ({ 0, "volume", { { 2.0, 0.5f }, { 4.0, 1.0f } } });
-    data.lanes.push_back ({ 1, "delayOn", { { 3.0, 1.0f } } });
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    data.lanes.push_back ({ 0, "volume.level", { { 2.0, 0.5f }, { 4.0, 1.0f } } });
+    data.lanes.push_back ({ 1, "delay.on", { { 3.0, 1.0f } } });
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->transport().play (0.0);
 
     runSilence (*session, beat);                      // beat 1: before the lane, the tone's own value
-    CHECK_NEAR (session->rack().getParam (0, Param::volume), 0.25, 1e-6);
-    CHECK_NEAR (session->rack().getParam (1, Param::delayOn), 0.0, 1e-6);
+    CHECK_NEAR (session->rack().chain (0)->get ("volume.level"), 0.25, 1e-6);
+    CHECK_NEAR (session->rack().chain (1)->get ("delay.on"), 0.0, 1e-6);
 
     runSilence (*session, 2 * beat + 512);            // just past beat 3: half way up the ramp
-    CHECK_NEAR (session->rack().getParam (0, Param::volume), 0.75, 0.01);
-    CHECK_NEAR (session->rack().getParam (1, Param::delayOn), 1.0, 1e-6);   // slots that are not live are automated too
+    CHECK_NEAR (session->rack().chain (0)->get ("volume.level"), 0.75, 0.01);
+    CHECK_NEAR (session->rack().chain (1)->get ("delay.on"), 1.0, 1e-6);   // slots that are not live are automated too
 
     runSilence (*session, 2 * beat);                  // past beat 5: holding the last value
-    CHECK_NEAR (session->rack().getParam (0, Param::volume), 1.0, 1e-6);
+    CHECK_NEAR (session->rack().chain (0)->get ("volume.level"), 1.0, 1e-6);
 }
 
 TEST_CASE ("Session: automation is heard, not just set")
 {
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean" });
-    data.lanes.push_back ({ 0, "volume", { { 0.0, 0.5f }, { 1.0, 0.5f }, { 1.0, 0.25f } } });
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    data.lanes.push_back ({ 0, "volume.level", { { 0.0, 0.5f }, { 1.0, 0.5f }, { 1.0, 0.25f } } });
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->transport().play (0.0);
 
     const auto out = run (*session, sine (220.0, sr, 2 * beat, 0.02f));
@@ -396,56 +411,59 @@ TEST_CASE ("Session: a held control is left to the player's hand")
 {
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean" });
-    data.lanes.push_back ({ 0, "volume", { { 0.0, 0.9f } } });
-    data.lanes.push_back ({ 0, "gain", { { 0.0, 0.8f } } });
-    session->loadSong (prepareSong (makeSong(), data, findTone));
-    session->setLaneHeld (0, Param::volume, true);
-    session->rack().setParam (0, Param::volume, 0.1f);
+    data.lanes.push_back ({ 0, "volume.level", { { 0.0, 0.9f } } });
+    data.lanes.push_back ({ 0, "amp.gain", { { 0.0, 0.8f } } });
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
+    const auto chain = session->rack().chain (0);
+    int volumeBlock = 0, volumeParam = 0, gainBlock = 0, gainParam = 0;
+    REQUIRE (chain->resolve ("volume.level", volumeBlock, volumeParam));
+    REQUIRE (chain->resolve ("amp.gain", gainBlock, gainParam));
+    chain->setHeld (volumeBlock, volumeParam, true);
+    session->rack().chain (0)->set ("volume.level", 0.1f);
     session->transport().play (0.0);
     runSilence (*session, beat);
 
-    CHECK_NEAR (session->rack().getParam (0, Param::volume), 0.1, 1e-6);
-    CHECK_NEAR (session->rack().getParam (0, Param::gain), 0.8, 1e-6);   // other lanes carry on
+    CHECK_NEAR (session->rack().chain (0)->get ("volume.level"), 0.1, 1e-6);
+    CHECK_NEAR (session->rack().chain (0)->get ("amp.gain"), 0.8, 1e-6);   // other lanes carry on
 
-    session->setLaneHeld (0, Param::volume, false);
+    chain->setHeld (volumeBlock, volumeParam, false);
     runSilence (*session, 1024);
-    CHECK_NEAR (session->rack().getParam (0, Param::volume), 0.9, 1e-6);
+    CHECK_NEAR (session->rack().chain (0)->get ("volume.level"), 0.9, 1e-6);
 
     // Releasing everything at once, and nonsense arguments.
-    session->setLaneHeld (0, Param::gain, true);
-    session->setLaneHeld (9, Param::gain, true);
-    session->setLaneHeld (0, Param::count, true);
-    session->rack().setParam (0, Param::gain, 0.2f);
-    session->releaseAllLanes();
+    chain->setHeld (gainBlock, gainParam, true);
+    chain->setHeld (99, gainParam, true);
+    session->rack().chain (0)->set ("amp.gain", 0.2f);
+    session->releaseAllControls();
     runSilence (*session, 1024);
-    CHECK_NEAR (session->rack().getParam (0, Param::gain), 0.8, 1e-6);
+    CHECK_NEAR (session->rack().chain (0)->get ("amp.gain"), 0.8, 1e-6);
 }
 
 TEST_CASE ("Session: automation stays out of the way while stopped")
 {
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean" });
-    data.lanes.push_back ({ 0, "gain", { { 0.0, 0.8f } } });
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    data.lanes.push_back ({ 0, "amp.gain", { { 0.0, 0.8f } } });
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     runSilence (*session, 1024);
 
     // The player dials in a sound with the song stopped; nothing overrides it.
-    session->rack().setParam (0, Param::gain, 0.3f);
+    session->rack().chain (0)->set ("amp.gain", 0.3f);
     runSilence (*session, 4800);
-    CHECK_NEAR (session->rack().getParam (0, Param::gain), 0.3, 1e-6);
+    CHECK_NEAR (session->rack().chain (0)->get ("amp.gain"), 0.3, 1e-6);
 }
 
 TEST_CASE ("Session: new automation takes over without reloading the song")
 {
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean", "quiet" });
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->transport().play (0.0);
     runSilence (*session, beat);
     CHECK (session->rack().liveSlot() == 0);
 
     data.switches = { { 0.5, 1 } };
-    session->setAutomation (prepareSong (makeSong(), data, findTone)->automation);
+    session->replaceSong (prepareSong (makeSong(), data, findTone, chains()));
     runSilence (*session, 1024);
     CHECK (session->rack().liveSlot() == 1);
     CHECK (session->transport().isPlaying());
@@ -455,13 +473,13 @@ TEST_CASE ("Session: an edited song replaces the loaded one without interrupting
 {
     auto session = makeSession();
     SongUserData data = withSlots ({ "clean", "quiet" });
-    session->loadSong (prepareSong (makeSong(), data, findTone));
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
     session->transport().play (0.0);
     session->selectSlot (1);
     runSilence (*session, beat);
 
     data.switches = { { 0.0, 1 }, { 2.0, 0 } };
-    const auto edited = prepareSong (makeSong(), data, findTone);
+    const auto edited = prepareSong (makeSong(), data, findTone, chains());
     session->replaceSong (edited);
     CHECK (session->song() == edited);
     runSilence (*session, 1024);
@@ -481,7 +499,7 @@ TEST_CASE ("Session: an edited song replaces the loaded one without interrupting
 TEST_CASE ("Session: the backing plays with the song and stops with it")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
     session->stems().setStems (stemSet ({ flatStem (10.0, 0.2f) }));
 
     CHECK (db (peak (runSilence (*session, 4800).l)) < -80.0);
@@ -499,7 +517,7 @@ TEST_CASE ("Session: the backing plays with the song and stops with it")
 TEST_CASE ("Session: live guitar mode sends out the guitar and nothing else")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
     session->stems().setStems (stemSet ({ flatStem (10.0, 0.2f) }));
     session->stems().setLevel (0.0f);
     session->transport().play (0.0);
@@ -514,7 +532,7 @@ TEST_CASE ("Session: live guitar mode sends out the guitar and nothing else")
 TEST_CASE ("Session: guitar and backing together never exceed full scale")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone, chains()));
     session->rack().setFader (0, 4.0f);
     session->stems().setStems (stemSet ({ flatStem (10.0, 0.9f), flatStem (10.0, 0.9f), flatStem (10.0, 0.9f) }));
     session->transport().play (0.0);
@@ -533,11 +551,11 @@ TEST_CASE ("Session: the output can be written over the input")
     const auto in = pluck (110.0, sr, 9600, 0.25f);
 
     auto apart = makeSession();
-    apart->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone));
+    apart->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone, chains()));
     const auto expected = run (*apart, in);
 
     auto inPlace = makeSession();
-    inPlace->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone));
+    inPlace->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone, chains()));
     std::vector<float> buffer = in, right (in.size());
     for (int pos = 0; pos < (int) in.size(); pos += blockSize)
         inPlace->process (buffer.data() + pos, buffer.data() + pos, right.data() + pos, blockSize);
@@ -554,7 +572,7 @@ TEST_CASE ("Session: the output can be written over the input")
 TEST_CASE ("Session: the dry guitar is recorded against the song")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
     auto take = emptyTake (4.0);
     session->setTake (take);
     session->setTakeRecording (true);
@@ -588,7 +606,7 @@ TEST_CASE ("Session: the dry guitar is recorded against the song")
 TEST_CASE ("Session: the take is shifted earlier by the round-trip latency")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
     auto take = emptyTake (2.0);
     session->setTake (take);
     session->setTakeRecording (true);
@@ -606,7 +624,7 @@ TEST_CASE ("Session: the take is shifted earlier by the round-trip latency")
 TEST_CASE ("Session: nothing is recorded during the count-in, and recording stops at the end of the take")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
     auto take = emptyTake (0.25);   // 12000 frames, shorter than what will be played
     session->setTake (take);
     session->setTakeRecording (true);
@@ -624,7 +642,7 @@ TEST_CASE ("Session: nothing is recorded during the count-in, and recording stop
 TEST_CASE ("Session: a take that cannot be recorded into is left alone")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
 
     auto wrongRate = emptyTake (1.0);
     wrongRate->sampleRate = 44100.0;
@@ -644,7 +662,7 @@ TEST_CASE ("Session: a take that cannot be recorded into is left alone")
 TEST_CASE ("Session: playing the take back sounds like the performance it recorded")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "driven" }), findTone, chains()));
     auto take = emptyTake (2.0);
     session->setTake (take);
     session->setTakeRecording (true);
@@ -671,7 +689,7 @@ TEST_CASE ("Session: playing the take back sounds like the performance it record
 TEST_CASE ("Session: with the take as the source the interface input is not heard")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
     session->setGuitarSource (Session::GuitarSource::take);
 
     // No take loaded, song playing: the live guitar must not leak through.
@@ -695,7 +713,7 @@ TEST_CASE ("Session: with the take as the source the interface input is not hear
 TEST_CASE ("Session: a take recorded at another sample rate still plays in time")
 {
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
 
     // A take made on a 44.1 kHz interface: silence, then a tone from exactly one second in.
     auto take = std::make_shared<AudioClip>();
@@ -717,13 +735,13 @@ TEST_CASE ("Session: a take recorded at another sample rate still plays in time"
 TEST_CASE ("Session: the stutter follows the song's beat, wherever playback starts")
 {
     Tone chopped = defaultTone ("clean-glass");
-    chopped.values[(size_t) Param::gate] = 0.0f;
-    chopped.values[(size_t) Param::stutterOn] = 1.0f;
-    chopped.values[(size_t) Param::stutterRate] = 0.0f;     // quarter notes: open on the beat, shut on the off-beat
+    chopped.set ("gate.on", 0.0f);
+    chopped.chain.push_back (makeBlock (*findBlockType ("stutter"), chopped));
+    chopped.set ("stutter.rate", 0.0f);     // quarter notes: open on the beat, shut on the off-beat
     const auto find = [&chopped] (const std::string&) -> const Tone* { return &chopped; };
 
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "chopped" }), find));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "chopped" }), find, chains()));
 
     // Start half way through beat 8, in the shut half: silence until beat 9 comes round.
     session->transport().play (8.5);
@@ -737,13 +755,13 @@ TEST_CASE ("Session: the stutter follows the song's beat, wherever playback star
 TEST_CASE ("Session: with the song stopped the stutter still ticks at its tempo")
 {
     Tone chopped = defaultTone ("clean-glass");
-    chopped.values[(size_t) Param::gate] = 0.0f;
-    chopped.values[(size_t) Param::stutterOn] = 1.0f;
-    chopped.values[(size_t) Param::stutterRate] = 0.0f;
+    chopped.set ("gate.on", 0.0f);
+    chopped.chain.push_back (makeBlock (*findBlockType ("stutter"), chopped));
+    chopped.set ("stutter.rate", 0.0f);
     const auto find = [&chopped] (const std::string&) -> const Tone* { return &chopped; };
 
     auto session = makeSession();
-    session->loadSong (prepareSong (makeSong(), withSlots ({ "chopped" }), find));
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "chopped" }), find, chains()));
 
     // Two beats at 120 bpm: about half of it should be chopped away.
     const auto out = run (*session, sine (220.0, sr, 2 * beat, 0.1f));

@@ -27,6 +27,12 @@ public:
     std::function<void (float)> onChange;
     std::function<void()> onDragStart, onDragEnd;
 
+    /// Called on a right click or a long press without moving, for a menu about the control.
+    std::function<void()> onMenu;
+
+    /// A short tag drawn beside the reading, such as the macro knob the control is assigned to.
+    void setBadge (const juce::String& newBadge);
+
     /// A dimmed bar still works; it shows that what it controls is switched off.
     void setDimmed (bool shouldDim);
 
@@ -42,9 +48,10 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
-    juce::String title;
+    juce::String title, badge;
     float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f;
-    bool dragging = false, dimmed = false, marked = false;
+    bool dragging = false, dimmed = false, marked = false, moved = false;
+    juce::uint32 pressedAt = 0;
 };
 
 /// A row of mutually exclusive choices drawn as one control.

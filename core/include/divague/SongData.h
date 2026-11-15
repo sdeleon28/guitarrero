@@ -14,6 +14,9 @@ namespace divague
 /// Everything the app adds to an imported song (songs/<id>/user.json): which
 /// tones it uses, when they switch, parameter automation, the practice mix and
 /// the program change that launches it. See docs/library-format.md.
+///
+/// Automation written before tones became chains named controls differently
+/// ("delayMix"); it is converted to keys ("delay.mix") when read.
 
 constexpr int maxSongSlots = 4;
 
@@ -40,7 +43,7 @@ struct AutomationPoint
 struct AutomationLane
 {
     int slot = 0;
-    std::string param;     // stable parameter id
+    std::string param;     // the control's key: "blockId.paramId", or "blockId.on" for a block's switch
     std::vector<AutomationPoint> points;
 };
 
@@ -135,16 +138,16 @@ public:
     /// The player switched tone.
     void switchedTo (int slot, double beat);
 
-    /// The player moved a control of a slot.
-    void paramMoved (int slot, Param param, float value, double beat);
+    /// The player moved a control of a slot, named by its key.
+    void paramMoved (int slot, const std::string& key, float value, double beat);
 
     /// Whether a control has been touched in this pass (the engine then follows
     /// the player's hand rather than the lane).
-    bool isTouched (int slot, Param param) const noexcept;
+    bool isTouched (int slot, const std::string& key) const noexcept;
 
     /// Ends the pass and merges it into the song. baseValue gives a tone's own
     /// value for a control. Returns true when the song changed.
-    bool finish (SongUserData& data, const std::function<float (int slot, Param param)>& baseValue);
+    bool finish (SongUserData& data, const std::function<float (int slot, const std::string& key)>& baseValue);
 
     /// Ends the pass and throws it away.
     void cancel() noexcept;
@@ -153,7 +156,7 @@ private:
     struct Touched
     {
         int slot = 0;
-        Param param = Param::count;
+        std::string key;
         double firstBeat = 0.0;
         std::vector<AutomationPoint> points;
     };

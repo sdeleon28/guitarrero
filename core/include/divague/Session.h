@@ -18,13 +18,13 @@
 namespace divague
 {
 
-/// A song's automation with every text id already looked up, for the audio thread.
+/// A song's automation with every key already looked up in the song's chains, for the audio thread.
 struct CompiledAutomation
 {
     struct Lane
     {
         int slot = 0;
-        Param param = Param::count;
+        int block = 0, param = 0;           // within the slot's chain; param is Chain::switchIndex for an on/off lane
         bool isSwitch = false;
         float base = 0.0f;                  // the tone's own value, used before the lane's first point
         std::vector<AutomationPoint> points;
@@ -34,14 +34,13 @@ struct CompiledAutomation
     std::vector<Lane> lanes;
 };
 
-/// A song with everything resolved, so that launching it needs no file access
-/// or text lookups and can be done straight from a MIDI callback.
+/// A song with everything built, so that launching it needs no file access or
+/// lookups and can be done straight from a MIDI callback.
 struct PreparedSong
 {
     std::string id;
     double bpm = 120.0, beatsPerBar = 4.0, lengthBeats = 0.0;
-    std::array<bool, (size_t) ToneRack::numSlots> slotUsed {};
-    std::array<ResolvedTone, (size_t) ToneRack::numSlots> tones {};
+    std::array<std::shared_ptr<Chain>, (size_t) ToneRack::numSlots> chains;     // null for an empty slot
     std::array<float, (size_t) ToneRack::numSlots> faders {};
     std::shared_ptr<const CompiledAutomation> automation;
 
@@ -52,8 +51,16 @@ struct PreparedSong
 /// Looks a tone up by id in the library; returns nullptr when it is not there.
 using ToneLookup = std::function<const Tone* (const std::string& id)>;
 
+/// Supplies the chain for a tone in a slot. The app keeps chains between songs
+/// so that a tone used by several songs is only built once.
+using ChainSource = std::function<std::shared_ptr<Chain> (const Tone& tone, int slot)>;
+
+/// A chain source that builds a new chain every time.
+ChainSource freshChains (const Resources& resources, double sampleRate);
+
 /// Resolves a song against the tone library. A slot whose tone is missing is left empty.
-std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUserData& data, const ToneLookup& findTone);
+std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUserData& data,
+                                                 const ToneLookup& findTone, const ChainSource& chainFor);
 
 /// The whole audio side of the app: the guitar through the song's tones,
 /// following the song's automation, over its backing stems.
@@ -63,8 +70,6 @@ class Session
 {
 public:
     enum class GuitarSource : int { live = 0, take };
-
-    Session();
 
     ToneRack& rack() noexcept { return toneRack; }
     Transport& transport() noexcept { return playhead; }
@@ -80,13 +85,10 @@ public:
     /// stems and the guitar take of the previous song are dropped.
     void loadSong (std::shared_ptr<const PreparedSong> song);
 
-    /// Records an edited version of the current song as the one that is loaded
-    /// and takes up its automation, without touching playback or the tones
-    /// (the caller updates only the slots that changed).
+    /// Takes up an edited version of the current song without touching
+    /// playback: slots whose chain changed get the new one, and the new
+    /// automation is followed.
     void replaceSong (std::shared_ptr<const PreparedSong> song);
-
-    /// Replaces the automation of the current song, for example after a recording pass.
-    void setAutomation (std::shared_ptr<const CompiledAutomation> automation) noexcept { sharedAutomation.set (std::move (automation)); }
 
     /// The song that was loaded last.
     std::shared_ptr<const PreparedSong> song() const noexcept { return sharedSong.get(); }
@@ -100,9 +102,8 @@ public:
     /// recorded, when the player's own switching is what counts.
     void setSwitchPlayback (bool shouldFollow) noexcept { followSwitches.store (shouldFollow, std::memory_order_relaxed); }
 
-    /// While a control is held (being recorded), its lane is not played back.
-    void setLaneHeld (int slot, Param param, bool held) noexcept;
-    void releaseAllLanes() noexcept;
+    /// Lets automation move every control again after a recording pass held some.
+    void releaseAllControls();
 
     // --- guitar source and reference take, any thread ----------------------
 
@@ -150,14 +151,13 @@ private:
 
     std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false };
     std::atomic<int> guitarSource { 0 }, recordLatency { 0 };
-    std::array<std::atomic<std::uint32_t>, (size_t) ToneRack::numSlots> heldLanes;
     std::atomic<float> outputPeak { 0.0f };
 
     // Audio thread state
     double sampleRate = 48000.0;
     int automatedSlot = -2;             // the slot automation last selected; -2 forces the next one through
     bool wasPlaying = false;
-    double idleBeat = 0.0;              // keeps tempo-matched effects running at the song's tempo while stopped
+    double idleBeat = 0.0;              // keeps tempo-matched blocks running at the song's tempo while stopped
     std::int64_t takeCursor = 0;        // song position in device samples, counted while playback is continuous
     int takeFadeIn = 0;
     std::vector<float> guitar;

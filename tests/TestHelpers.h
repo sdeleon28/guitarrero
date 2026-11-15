@@ -4,10 +4,12 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <stdexcept>
 #include <vector>
 
+#include "divague/Chain.h"
 #include "divague/Tone.h"
 
 namespace helpers
@@ -63,22 +65,38 @@ inline float peak (const std::vector<float>& v)
     return p;
 }
 
-/// Adds every amp and cabinet of the catalogue, in catalogue order, to an
-/// engine or a rack of engines.
-template <typename Target>
-inline void addCatalogue (Target& target)
+/// Every capture and cabinet of the catalogue, loaded once for all tests.
+inline const divague::Resources& resources()
 {
-    for (const auto& amp : divague::ampCatalogue())
+    static divague::Resources shared;
+    static const bool loaded = []
     {
-        const auto data = readFile (assetPath (std::string ("models/") + amp.asset + ".nam"));
-        std::string error;
-        if (target.addModel (data.data(), data.size(), &error) < 0)
-            throw std::runtime_error (std::string (amp.id) + ": " + error);
-    }
-    for (const auto& cab : divague::cabCatalogue())
+        for (const auto& amp : divague::ampCatalogue())
+            shared.addCapture (amp.id, readFile (assetPath (std::string ("models/") + amp.asset + ".nam")));
+        for (const auto& cab : divague::cabCatalogue())
+            shared.addCabinet (cab.id, readFloats (assetPath (std::string ("cabs/processed/") + cab.asset + ".f32")), 48000.0);
+        return true;
+    }();
+    (void) loaded;
+    return shared;
+}
+
+/// The chain of a tone, ready to play.
+inline std::shared_ptr<divague::Chain> buildChain (const divague::Tone& tone, double sampleRate = 48000.0)
+{
+    return divague::Chain::build (tone, resources(), sampleRate);
+}
+
+/// Runs a signal through a chain in blocks, as the rack does.
+inline void runChain (divague::Chain& chain, const std::vector<float>& in, std::vector<float>& left, std::vector<float>& right,
+                      double beatsPerSample = 0.0, double startBeat = 0.0)
+{
+    left.resize (in.size());
+    right.resize (in.size());
+    for (int pos = 0; pos < (int) in.size(); pos += 128)
     {
-        const auto ir = readFloats (assetPath (std::string ("cabs/processed/") + cab.asset + ".f32"));
-        target.addCab (ir.data(), (int) ir.size(), 48000.0);
+        const int n = (int) in.size() - pos < 128 ? (int) in.size() - pos : 128;
+        chain.process (in.data() + pos, left.data() + pos, right.data() + pos, n, { startBeat + pos * beatsPerSample, beatsPerSample });
     }
 }
 

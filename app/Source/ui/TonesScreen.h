@@ -1,7 +1,8 @@
 #pragma once
 
 #include "../Controller.h"
-#include "ToneEditor.h"
+#include "ToneBuilder.h"
+#include "ToneHosts.h"
 #include "Widgets.h"
 
 /// The tone library: every saved tone on the left, the tone builder for the
@@ -25,7 +26,8 @@ private:
     Controller& controller;
     Caption caption { "Tone library" };
     RowList rows;
-    ToneEditor editor;
+    LibraryToneHost editedTone;
+    ToneBuilder editor;
     juce::TextButton newButton { "New" }, copyButton { "Copy" }, renameButton { "Rename" }, deleteButton { "Delete" };
     std::string selected;
 };

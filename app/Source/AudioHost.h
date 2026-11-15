@@ -42,6 +42,9 @@ public:
     juce::String getInputDeviceName() const;
 
     divague::Session& session() noexcept { return audioSession; }
+
+    /// The bundled amp captures and cabinets, which chains are built from.
+    const divague::Resources& resources() const noexcept { return bundled; }
     divague::ClickLatencyMeter& clickMeter() noexcept { return latencyMeter; }
     divague::Tuner& tuner() noexcept { return pitchTuner; }
 
@@ -103,6 +106,7 @@ private:
     juce::String loadAssets();
     void openMidiInputs();
 
+    divague::Resources bundled;
     divague::Session audioSession;
     divague::ClickLatencyMeter latencyMeter;
     divague::Tuner pitchTuner;

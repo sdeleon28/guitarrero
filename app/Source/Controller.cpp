@@ -1,6 +1,5 @@
 #include "Controller.h"
 
-using divague::Param;
 using divague::ToneRack;
 
 namespace
@@ -91,6 +90,7 @@ void Controller::reloadLibrary()
     lib.addFactoryTonesIfEmpty();
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
+    dropChains();       // tones may have changed on disk
     rebuildLaunchList();
 
     currentIndex = -1;
@@ -221,48 +221,64 @@ void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSessio
     sendChangeMessage();
 }
 
-std::shared_ptr<const divague::PreparedSong> Controller::prepare (const divague::Song& song, const divague::SongUserData& data) const
+namespace
 {
-    return divague::prepareSong (song, data, [this] (const std::string& id) { return lib.findTone (id); });
+    /// What decides whether a tone needs a new chain: its blocks, not their settings.
+    std::string shapeOf (const divague::Tone& tone)
+    {
+        std::string shape;
+        for (const auto& block : tone.chain)
+            shape += block.id + ":" + block.type + ":" + block.choice + "|";
+        return shape;
+    }
+}
+
+std::shared_ptr<divague::Chain> Controller::chainFor (const divague::Tone& tone, const std::string& use)
+{
+    const double rate = host.getSampleRate();
+    if (std::abs (rate - chainRate) > 0.5)
+    {
+        chains.clear();     // chains are built for a sample rate
+        chainRate = rate;
+    }
+
+    auto& cached = chains[tone.id + "#" + use];
+    const std::string shape = shapeOf (tone);
+    if (cached.chain == nullptr || cached.shape != shape)
+    {
+        // Blocks that are the same as before carry over, tails and all.
+        cached.chain = divague::Chain::build (tone, host.resources(), rate, cached.chain);
+        cached.shape = shape;
+    }
+    return cached.chain;
+}
+
+void Controller::dropChains()
+{
+    chains.clear();
+}
+
+std::shared_ptr<const divague::PreparedSong> Controller::prepare (const divague::Song& song, const divague::SongUserData& data)
+{
+    // A tone used in two slots of one song needs a chain for each.
+    std::map<std::string, int> uses;
+    return divague::prepareSong (song, data,
+                                 [this] (const std::string& id) { return lib.findTone (id); },
+                                 [this, &uses] (const divague::Tone& tone, int) { return chainFor (tone, std::to_string (uses[tone.id]++)); });
 }
 
 void Controller::pushSongToSession (bool reload)
 {
     const auto prepared = prepare (currentSong, currentData);
-    auto& session = host.session();
-
     if (reload)
-    {
-        session.loadSong (prepared);
-        return;
-    }
+        host.session().loadSong (prepared);
+    else
+        host.session().replaceSong (prepared);
 
-    // Update what changed without interrupting playback. A slot's tone is only
-    // loaded again when it really differs, because loading wakes the slot up.
-    const auto previous = session.song();
-    auto& rack = session.rack();
-    for (int i = 0; i < slotCount(); ++i)
-    {
-        const auto slot = (size_t) i;
-        if (! prepared->slotUsed[slot])
-        {
-            rack.clearSlot (i);
-            continue;
-        }
-
-        const bool same = previous != nullptr && previous->slotUsed[slot] && rack.isSlotUsed (i)
-                          && previous->tones[slot].model == prepared->tones[slot].model
-                          && previous->tones[slot].cab == prepared->tones[slot].cab
-                          && previous->tones[slot].values == prepared->tones[slot].values;
-        if (! same)
-            rack.setTone (i, prepared->tones[slot]);
-        rack.setFader (i, prepared->faders[slot]);
-    }
-
-    if (! rack.isSlotUsed (rack.liveSlot()))
-        rack.selectSlot (prepared->openingSlot());
-
-    session.replaceSong (prepared);
+    // An auditioned tone keeps the slot it borrowed.
+    if (! auditionId.empty())
+        if (const auto* tone = lib.findTone (auditionId))
+            host.session().rack().setChain (auditionSlot, chainFor (*tone, "audition"));
 }
 
 void Controller::editSongData (const std::function<void (divague::SongUserData&)>& edit)
@@ -435,12 +451,18 @@ void Controller::setSlotFader (int slot, float gain)
     saveSongDataSoon();
 }
 
-float Controller::controlValue (int slot, Param param) const
+std::shared_ptr<divague::Chain> Controller::slotChain (int slot) const
 {
-    return host.session().rack().getParam (slot, param);
+    return host.session().rack().chain (slot);
 }
 
-void Controller::moveControl (int slot, Param param, float value)
+float Controller::controlValue (int slot, const std::string& key) const
+{
+    const auto chain = slotChain (slot);
+    return chain != nullptr ? chain->get (key) : 0.0f;
+}
+
+void Controller::moveControl (int slot, const std::string& key, float value)
 {
     const auto* tone = slotTone (slot);
     if (tone == nullptr)
@@ -449,25 +471,20 @@ void Controller::moveControl (int slot, Param param, float value)
     if (recorder.isRecording())
     {
         // Captured as automation of this song; the tone itself is left as it is.
-        recorder.paramMoved (slot, param, value, position());
-        host.session().setLaneHeld (slot, param, true);
-        host.session().rack().setParam (slot, param, value);
+        recorder.paramMoved (slot, key, value, position());
+        if (const auto chain = slotChain (slot))
+        {
+            int block = 0, param = 0;
+            if (chain->resolve (key, block, param))
+            {
+                chain->setHeld (block, param, true);
+                chain->setParam (block, param, value);
+            }
+        }
         return;
     }
 
-    editTone (tone->id, [param, value] (divague::Tone& t) { t.values[(size_t) param] = value; });
-}
-
-void Controller::setSlotAmp (int slot, const std::string& ampId)
-{
-    if (const auto* tone = slotTone (slot))
-        editTone (tone->id, [&ampId] (divague::Tone& t) { t.amp = ampId; });
-}
-
-void Controller::setSlotCab (int slot, const std::string& cabId)
-{
-    if (const auto* tone = slotTone (slot))
-        editTone (tone->id, [&cabId] (divague::Tone& t) { t.cab = cabId; });
+    editTone (tone->id, [&key, value] (divague::Tone& t) { t.set (key, value); });
 }
 
 void Controller::editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit)
@@ -482,33 +499,38 @@ void Controller::editTone (const std::string& toneId, const std::function<void (
     after.id = before.id;
     lib.saveTone (after, false);
 
-    // Bring every slot playing this tone up to date straight away.
-    auto& rack = host.session().rack();
-    const auto resolved = divague::resolve (after);
-    const bool chainChanged = before.amp != after.amp || before.cab != after.cab;
-
-    const auto refresh = [&] (int slot)
+    const bool reshaped = shapeOf (before) != shapeOf (after);
+    if (reshaped)
     {
-        if (chainChanged)
+        // Blocks were added, removed, moved or changed variant: the tone needs
+        // new chains wherever it plays, here and in the songs a program change
+        // can launch.
+        for (auto& [key, cached] : chains)
+            if (key.rfind (toneId + "#", 0) == 0)
+                chainFor (after, key.substr (toneId.size() + 1));
+        pushSongToSession (false);
+        rebuildLaunchList();
+    }
+    else
+    {
+        // Only settings changed: every chain of this tone takes them up as they are.
+        for (auto& [key, cached] : chains)
         {
-            rack.setTone (slot, resolved);
-            return;
+            if (key.rfind (toneId + "#", 0) != 0 || cached.chain == nullptr)
+                continue;
+            for (const auto& block : after.chain)
+            {
+                cached.chain->set (divague::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f);
+                for (const auto& [param, value] : block.params)
+                    cached.chain->set (divague::makeKey (block.id, param), value);
+            }
         }
-        for (int p = 0; p < divague::numParams; ++p)
-            if (before.values[(size_t) p] != after.values[(size_t) p] && divague::paramInfo ((Param) p).perTone)
-                rack.setParam (slot, (Param) p, after.values[(size_t) p]);
-    };
+    }
 
-    for (int slot = 0; slot < (int) currentData.slots.size(); ++slot)
-        if (currentData.slots[(size_t) slot].tone == toneId && ! (auditionId == toneId && slot == auditionSlot))
-            refresh (slot);
-    if (auditionId == toneId)
-        refresh (auditionSlot);
-
-    // Written to disk, and folded into the songs that use it, a moment later.
+    // Written to disk a moment later.
     dataDirty = true;
     saveSongDataSoon();
-    if (before.name != after.name || chainChanged)
+    if (reshaped || before.name != after.name)
         sendChangeMessage();
 }
 
@@ -517,6 +539,8 @@ void Controller::deleteTone (const std::string& toneId)
     if (auditionId == toneId)
         endAudition();
     lib.deleteTone (toneId);
+    for (auto it = chains.begin(); it != chains.end();)
+        it = it->first.rfind (toneId + "#", 0) == 0 ? chains.erase (it) : std::next (it);
     pushSongToSession (false);
     rebuildLaunchList();
     sendChangeMessage();
@@ -529,11 +553,18 @@ void Controller::auditionTone (const std::string& toneId)
         return;
 
     auto& rack = host.session().rack();
-    auditionSlot = juce::jmax (0, rack.liveSlot());
+    if (auditionId.empty())
+        auditionSlot = juce::jmax (0, rack.liveSlot());
     auditionId = toneId;
-    rack.setTone (auditionSlot, divague::resolve (*tone));
+    rack.setChain (auditionSlot, chainFor (*tone, "audition"));
     rack.selectSlot (auditionSlot);
     sendChangeMessage();
+}
+
+std::shared_ptr<divague::Chain> Controller::auditionChain() const
+{
+    const auto it = chains.find (auditionId + "#audition");
+    return ! auditionId.empty() && it != chains.end() ? it->second.chain : nullptr;
 }
 
 void Controller::endAudition()
@@ -543,11 +574,6 @@ void Controller::endAudition()
     auditionId.clear();
 
     // Put the song's own tone back in the slot that was borrowed.
-    auto& rack = host.session().rack();
-    if (const auto* tone = slotTone (auditionSlot))
-        rack.setTone (auditionSlot, divague::resolve (*tone));
-    else
-        rack.clearSlot (auditionSlot);
     pushSongToSession (false);
     sendChangeMessage();
 }
@@ -599,14 +625,14 @@ void Controller::finishRecordingPass()
     if (! recorder.isRecording())
         return;
 
-    const bool changed = recorder.finish (currentData, [this] (int slot, Param param)
+    const bool changed = recorder.finish (currentData, [this] (int slot, const std::string& key)
     {
         const auto* tone = slotTone (slot);
-        return tone != nullptr ? tone->values[(size_t) param] : divague::AmpEngine::defaultValue (param);
+        return tone != nullptr ? tone->get (key, 0.5f) : 0.5f;
     });
 
     host.session().setSwitchPlayback (true);
-    host.session().releaseAllLanes();
+    host.session().releaseAllControls();
 
     if (changed)
     {
@@ -939,6 +965,14 @@ void Controller::audioStarted()
             host.setBufferSize (buffer);
     }
     host.session().rack().setInputTrim (trim);
+
+    // The device may run at another sample rate than the chains were built for.
+    if (std::abs (host.getSampleRate() - chainRate) > 0.5)
+    {
+        dropChains();
+        pushSongToSession (false);
+        rebuildLaunchList();
+    }
     sendChangeMessage();
 }
 

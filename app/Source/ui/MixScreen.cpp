@@ -1,6 +1,5 @@
 #include "MixScreen.h"
 
-#include "ToneEditor.h"
 
 using divague::ToneRack;
 
@@ -14,7 +13,7 @@ namespace
 
     juce::String faderText (float position)
     {
-        return paramText (divague::Param::volume, position);
+        return juce::String (divague::findBlockType ("volume")->params.front().text (position));
     }
 }
 

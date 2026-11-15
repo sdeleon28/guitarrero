@@ -36,7 +36,7 @@ namespace
         return text;
     }
 
-    float baseHalf (int, Param) { return 0.5f; }
+    float baseHalf (int, const std::string&) { return 0.5f; }
 
     /// Feeds the recorder the playhead of uninterrupted playback between two beats.
     void play (AutomationRecorder& recorder, double from, double to)
@@ -60,7 +60,7 @@ TEST_CASE ("SongData: a user.json is read in full")
         "programChange": 3,
         "slots": [ { "tone": "rhythm-5150", "fader": 0.8 }, { "tone": "lead", "fader": 1.0 } ],
         "switches": [ { "beat": 64.0, "slot": 1 }, { "beat": 0.0, "slot": 0 }, { "beat": 96.0, "slot": 0 } ],
-        "automation": [ { "slot": 1, "param": "delayMix", "points": [ [72.0, 0.4], [64.0, 0.0] ] } ],
+        "automation": [ { "slot": 1, "param": "delay.mix", "points": [ [72.0, 0.4], [64.0, 0.0] ] } ],
         "stems": { "drums.flac": { "gain": 0.8, "mute": false }, "guitar.flac": { "mute": true } }
     })", data));
 
@@ -75,13 +75,13 @@ TEST_CASE ("SongData: a user.json is read in full")
 
     REQUIRE (data.lanes.size() == 1);
     CHECK (data.lanes[0].slot == 1);
-    CHECK (data.lanes[0].param == "delayMix");
+    CHECK (data.lanes[0].param == "delay.mix");
     REQUIRE (data.lanes[0].points.size() == 2);
     CHECK_NEAR (data.lanes[0].points[0].beat, 64.0, 1e-9);
     CHECK_NEAR (data.lanes[0].points[1].value, 0.4, 1e-6);
-    CHECK (data.findLane (1, "delayMix") == &data.lanes[0]);
-    CHECK (data.findLane (0, "delayMix") == nullptr);
-    CHECK (data.findLane (1, "gain") == nullptr);
+    CHECK (data.findLane (1, "delay.mix") == &data.lanes[0]);
+    CHECK (data.findLane (0, "delay.mix") == nullptr);
+    CHECK (data.findLane (1, "amp.gain") == nullptr);
 
     CHECK_NEAR (data.stemMix ("drums.flac").gain, 0.8, 1e-6);
     CHECK (! data.stemMix ("drums.flac").mute);
@@ -108,7 +108,7 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     data.programChange = 12;
     data.slots = { { "a", 0.5f }, { "", 1.0f }, { "c", 2.0f } };
     data.switches = { { 16.0, 2 }, { 32.5, 0 } };
-    data.lanes = { { 0, "volume", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverbOn", { { 16.0, 1.0f } } } };
+    data.lanes = { { 0, "volume.level", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverb.on", { { 16.0, 1.0f } } } };
     data.stems["drums.flac"] = { 0.25f, true };
 
     SongUserData again;
@@ -119,7 +119,7 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     CHECK_NEAR (again.slots[2].fader, 2.0, 1e-6);
     CHECK_SWITCHES (again.switches, { { 16.0, 2 }, { 32.5, 0 } });
     REQUIRE (again.lanes.size() == 2);
-    CHECK (again.lanes[1].param == "reverbOn");
+    CHECK (again.lanes[1].param == "reverb.on");
     CHECK_NEAR (again.lanes[0].points[1].value, 0.75, 1e-6);
     CHECK (again.stemMix ("drums.flac").mute);
     CHECK_NEAR (again.stemMix ("drums.flac").gain, 0.25, 1e-6);
@@ -458,31 +458,31 @@ TEST_CASE ("Recorder: a pass only overwrites the stretch it covered")
 TEST_CASE ("Recorder: only controls that were touched are written")
 {
     SongUserData data;
-    data.lanes.push_back ({ 0, "gain", { { 0.0, 0.3f }, { 64.0, 0.3f } } });
+    data.lanes.push_back ({ 0, "amp.gain", { { 0.0, 0.3f }, { 64.0, 0.3f } } });
 
     AutomationRecorder recorder;
     recorder.start (0.0, 0);
     recorder.tick (1.0, true);
-    CHECK (! recorder.isTouched (1, Param::volume));
+    CHECK (! recorder.isTouched (1, "volume.level"));
 
-    recorder.paramMoved (1, Param::volume, 0.6f, 16.0);
-    CHECK (recorder.isTouched (1, Param::volume));
-    CHECK (! recorder.isTouched (0, Param::volume));
-    CHECK (! recorder.isTouched (1, Param::gain));
+    recorder.paramMoved (1, "volume.level", 0.6f, 16.0);
+    CHECK (recorder.isTouched (1, "volume.level"));
+    CHECK (! recorder.isTouched (0, "volume.level"));
+    CHECK (! recorder.isTouched (1, "amp.gain"));
     for (double beat = 2.0; beat <= 20.0; beat += 1.0)
         recorder.tick (beat, true);
-    recorder.paramMoved (1, Param::volume, 0.8f, 20.0);
+    recorder.paramMoved (1, "volume.level", 0.8f, 20.0);
     for (double beat = 21.0; beat <= 32.0; beat += 1.0)
         recorder.tick (beat, true);
     recorder.tick (32.0, false);
     CHECK (recorder.finish (data, baseHalf));
 
     REQUIRE (data.lanes.size() == 2);
-    const AutomationLane* gain = data.findLane (0, "gain");
+    const AutomationLane* gain = data.findLane (0, "amp.gain");
     REQUIRE (gain != nullptr);
     CHECK (gain->points.size() == 2);   // left alone
 
-    const AutomationLane* volume = data.findLane (1, "volume");
+    const AutomationLane* volume = data.findLane (1, "volume.level");
     REQUIRE (volume != nullptr);
     CHECK_NEAR (valueAt (volume->points, 8.0, 0.5f, false), 0.5, 1e-6);    // before the touch: the tone's value
     CHECK_NEAR (valueAt (volume->points, 16.0, 0.5f, false), 0.6, 1e-6);
@@ -498,26 +498,26 @@ TEST_CASE ("Recorder: a flurry of moves in one instant is one point")
     recorder.start (0.0, 0);
     play (recorder, 0.0, 4.0);
     for (int i = 0; i < 50; ++i)
-        recorder.paramMoved (0, Param::gain, 0.2f + 0.01f * (float) i, 4.0 + 0.0001 * i);
+        recorder.paramMoved (0, "amp.gain", 0.2f + 0.01f * (float) i, 4.0 + 0.0001 * i);
     play (recorder, 4.5, 6.0);
     recorder.tick (6.0, false);
     recorder.finish (data, baseHalf);
 
-    const AutomationLane* lane = data.findLane (0, "gain");
+    const AutomationLane* lane = data.findLane (0, "amp.gain");
     REQUIRE (lane != nullptr);
     CHECK (lane->points.size() <= 3);
     CHECK_NEAR (valueAt (lane->points, 4.5, 0.5f, false), 0.69, 1e-3);   // the last of the flurry
 }
 
-TEST_CASE ("Recorder: device settings and nonsense are not recorded")
+TEST_CASE ("Recorder: things that are not controls of a tone are not recorded")
 {
     SongUserData data;
     AutomationRecorder recorder;
     recorder.start (0.0, 0);
     recorder.tick (1.0, true);
-    recorder.paramMoved (0, Param::inputTrim, 0.9f, 2.0);
-    recorder.paramMoved (0, Param::count, 0.9f, 2.0);
-    recorder.paramMoved (7, Param::gain, 0.9f, 2.0);
+    recorder.paramMoved (0, "inputTrim", 0.9f, 2.0);
+    recorder.paramMoved (0, "", 0.9f, 2.0);
+    recorder.paramMoved (7, "amp.gain", 0.9f, 2.0);
     recorder.switchedTo (9, 2.0);
     recorder.switchedTo (-1, 2.0);
     recorder.tick (4.0, true);
@@ -535,7 +535,7 @@ TEST_CASE ("Recorder: nothing is recorded outside a pass, and a cancelled pass l
     AutomationRecorder recorder;
 
     recorder.switchedTo (2, 4.0);
-    recorder.paramMoved (0, Param::gain, 0.9f, 4.0);
+    recorder.paramMoved (0, "amp.gain", 0.9f, 4.0);
     CHECK (! recorder.tick (5.0, true));
     CHECK (! recorder.finish (data, baseHalf));
     CHECK_SWITCHES (data.switches, { { 8.0, 1 } });
@@ -543,7 +543,7 @@ TEST_CASE ("Recorder: nothing is recorded outside a pass, and a cancelled pass l
     recorder.start (0.0, 0);
     recorder.tick (1.0, true);
     recorder.switchedTo (3, 4.0);
-    recorder.paramMoved (0, Param::gain, 0.9f, 4.0);
+    recorder.paramMoved (0, "amp.gain", 0.9f, 4.0);
     recorder.cancel();
     CHECK (! recorder.isRecording());
     CHECK (! recorder.finish (data, baseHalf));
@@ -561,4 +561,26 @@ TEST_CASE ("Recorder: a pass over a stretch that already matches reports no chan
     recorder.tick (2.0, false);
     CHECK (! recorder.finish (data, baseHalf));
     CHECK (data.switches.empty());
+}
+
+TEST_CASE ("SongData: automation recorded before tones became chains is converted")
+{
+    SongUserData data;
+    REQUIRE (parseSongUserData (R"({ "automation": [
+        { "slot": 0, "param": "delayMix", "points": [[8, 0.4]] },
+        { "slot": 1, "param": "reverbOn", "points": [[8, 1]] },
+        { "slot": 2, "param": "volume", "points": [[8, 0.7]] },
+        { "slot": 0, "param": "delay-2.mix", "points": [[8, 0.1]] },
+        { "slot": 0, "param": "somethingElse", "points": [[8, 0.1]] } ] })", data));
+
+    CHECK (data.findLane (0, "delay.mix") != nullptr);
+    CHECK (data.findLane (1, "reverb.on") != nullptr);
+    CHECK (data.findLane (2, "volume.level") != nullptr);
+    CHECK (data.findLane (0, "delay-2.mix") != nullptr);        // already a key: left as it is
+    CHECK (data.findLane (0, "somethingElse") != nullptr);      // unknown: kept, for whoever does know it
+    CHECK (data.findLane (0, "delayMix") == nullptr);
+
+    const std::string written = toJson (data);
+    CHECK (written.find ("delay.mix") != std::string::npos);
+    CHECK (written.find ("delayMix") == std::string::npos);
 }

@@ -19,12 +19,16 @@ target_compile_features(nam_core PUBLIC cxx_std_20)
 # The network is far too slow to be usable unoptimised, so optimise it in every configuration.
 target_compile_options(nam_core PRIVATE -O3 -w)
 
+# One file per kind of block. A new effect goes here and in the catalogue in src/Block.cpp.
+file(GLOB DIVAGUE_BLOCKS CONFIGURE_DEPENDS src/blocks/*.cpp)
+
 add_library(divague_core STATIC
-    src/AmpEngine.cpp
     src/AmpModel.cpp
     src/AudioClip.cpp
+    src/Block.cpp
     src/Boost.cpp
     src/CabConvolver.cpp
+    src/Chain.cpp
     src/Compressor.cpp
     src/Delay.cpp
     src/NoiseGate.cpp
@@ -39,7 +43,8 @@ add_library(divague_core STATIC
     src/Tone.cpp
     src/ToneRack.cpp
     src/Transport.cpp
-    src/Tuner.cpp)
+    src/Tuner.cpp
+    ${DIVAGUE_BLOCKS})
 target_include_directories(divague_core PUBLIC include)
 target_link_libraries(divague_core PRIVATE nam_core)
 target_compile_features(divague_core PUBLIC cxx_std_20)
