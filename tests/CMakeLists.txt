@@ -4,6 +4,7 @@ add_executable(divague_tests
     EngineTests.cpp
     SongGridTests.cpp
     SongTests.cpp
+    ToneTests.cpp
     TransportTests.cpp)
 target_link_libraries(divague_tests PRIVATE divague_core)
 target_compile_definitions(divague_tests PRIVATE DIVAGUE_ASSET_DIR="${DIVAGUE_ASSET_DIR}")

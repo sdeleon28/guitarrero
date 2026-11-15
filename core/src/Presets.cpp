@@ -76,14 +76,4 @@ void applySettings (AmpEngine& engine, Mode mode, const ModeSettings& settings) 
     engine.setCab (settings.cab);
 }
 
-const char* paramId (Param p) noexcept
-{
-    static const char* ids[] = {
-        "inputTrim", "gate", "boostOn", "boostDrive", "boostTone", "boostLevel", "gain",
-        "bass", "mid", "treble", "presence", "master", "cabOn",
-        "delayOn", "delayTime", "delayFeedback", "delayMix", "reverbOn", "reverbDecay", "reverbMix",
-    };
-    return ids[(int) p];
-}
-
 } // namespace divague

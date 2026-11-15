@@ -8,34 +8,8 @@ namespace divague
 
 namespace
 {
-    float defaultValue (Param p) noexcept
-    {
-        switch (p)
-        {
-            case Param::inputTrim:     return 0.5f;
-            case Param::gate:          return 0.4f;
-            case Param::boostOn:       return 0.0f;
-            case Param::boostDrive:    return 0.1f;
-            case Param::boostTone:     return 0.55f;
-            case Param::boostLevel:    return 0.5f;
-            case Param::gain:          return 0.667f;
-            case Param::bass:
-            case Param::mid:
-            case Param::treble:
-            case Param::presence:      return 0.5f;
-            case Param::master:        return 0.6f;
-            case Param::cabOn:         return 1.0f;
-            case Param::delayOn:       return 0.0f;
-            case Param::delayTime:     return 0.35f;
-            case Param::delayFeedback: return 0.3f;
-            case Param::delayMix:      return 0.25f;
-            case Param::reverbOn:      return 0.0f;
-            case Param::reverbDecay:   return 0.35f;
-            case Param::reverbMix:     return 0.25f;
-            case Param::count:         break;
-        }
-        return 0.0f;
-    }
+    /// Output volume law: silent at 0, unity at 0.5, +12 dB at 1.
+    inline float volumeGain (float value) noexcept { return 4.0f * value * value; }
 
     /// Transparent below the knee, then eases into a hard ceiling just under full scale.
     inline float softLimit (float x) noexcept
@@ -47,6 +21,36 @@ namespace
         const float y = knee + range * std::tanh ((a - knee) / range);
         return x < 0.0f ? -y : y;
     }
+}
+
+float AmpEngine::defaultValue (Param p) noexcept
+{
+    switch (p)
+    {
+        case Param::inputTrim:     return 0.5f;
+        case Param::gate:          return 0.4f;
+        case Param::boostOn:       return 0.0f;
+        case Param::boostDrive:    return 0.1f;
+        case Param::boostTone:     return 0.55f;
+        case Param::boostLevel:    return 0.5f;
+        case Param::gain:          return 0.667f;
+        case Param::bass:
+        case Param::mid:
+        case Param::treble:
+        case Param::presence:      return 0.5f;
+        case Param::master:        return 0.6f;
+        case Param::cabOn:         return 1.0f;
+        case Param::delayOn:       return 0.0f;
+        case Param::delayTime:     return 0.35f;
+        case Param::delayFeedback: return 0.3f;
+        case Param::delayMix:      return 0.25f;
+        case Param::reverbOn:      return 0.0f;
+        case Param::reverbDecay:   return 0.35f;
+        case Param::reverbMix:     return 0.25f;
+        case Param::volume:        return 0.5f;
+        case Param::count:         break;
+    }
+    return 0.0f;
 }
 
 AmpEngine::AmpEngine()
@@ -77,6 +81,13 @@ int AmpEngine::addCab (const float* ir, int numSamples, double irSampleRate)
     return (int) cabs.size() - 1;
 }
 
+void AmpEngine::adoptCalibration (const AmpEngine& other) noexcept
+{
+    const size_t shared = std::min (models.size(), other.models.size());
+    for (size_t i = 0; i < shared; ++i)
+        models[i]->adoptCalibration (*other.models[i]);
+}
+
 void AmpEngine::prepare (double sampleRate, int /*maxBlockSize*/)
 {
     prepared = false;
@@ -96,7 +107,7 @@ void AmpEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     for (auto* eq : { &bassEq, &midEq, &trebleEq, &presenceEq })
         eq->reset();
 
-    for (auto* s : { &trimSmooth, &gainSmooth, &masterSmooth, &delayMixSmooth, &reverbMixSmooth, &boostBlend, &cabBlend })
+    for (auto* s : { &trimSmooth, &gainSmooth, &masterSmooth, &delayMixSmooth, &reverbMixSmooth, &boostBlend, &cabBlend, &volumeSmooth })
         s->setTimeConstant (sr, 0.02);
 
     for (auto& v : { &work, &work2, &wetL, &wetR, &fxL, &fxR })
@@ -118,6 +129,7 @@ void AmpEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     reverbMixSmooth.reset (0.0f);
     boostBlend.reset (getParam (Param::boostOn) > 0.5f ? 1.0f : 0.0f);
     cabBlend.reset (getParam (Param::cabOn) > 0.5f ? 1.0f : 0.0f);
+    volumeSmooth.reset (volumeGain (std::clamp (getParam (Param::volume), 0.0f, 1.0f)));
     prepared = true;
 }
 
@@ -274,12 +286,14 @@ void AmpEngine::processChunk (const float* input, float* outLeft, float* outRigh
     }
 
     reverb.process (x, wetL.data(), wetR.data(), n);
+    const float volumeTarget = volumeGain (value (Param::volume));
     float outPeak = 0.0f;
     for (int i = 0; i < n; ++i)
     {
         const float g = reverbMixSmooth.process (reverbTarget);
-        const float l = softLimit (fxL[(size_t) i] + g * wetL[(size_t) i]);
-        const float r = softLimit (fxR[(size_t) i] + g * wetR[(size_t) i]);
+        const float v = volumeSmooth.process (volumeTarget);
+        const float l = softLimit (v * (fxL[(size_t) i] + g * wetL[(size_t) i]));
+        const float r = softLimit (v * (fxR[(size_t) i] + g * wetR[(size_t) i]));
         outLeft[i] = l;
         outRight[i] = r;
         outPeak = std::max (outPeak, std::max (std::fabs (l), std::fabs (r)));

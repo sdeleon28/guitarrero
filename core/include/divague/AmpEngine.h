@@ -40,6 +40,7 @@ enum class Param : int
     reverbOn,
     reverbDecay,     // 0.4..8 s
     reverbMix,
+    volume,          // output level after the effects: 0 is silent, 0.5 is unity, 1 is +12 dB
     count
 };
 
@@ -63,8 +64,15 @@ public:
     int numModels() const noexcept { return (int) models.size(); }
     int numCabs() const noexcept { return (int) cabs.size(); }
 
+    /// Takes the loudness measurements of another engine holding the same captures,
+    /// so that preparing this one does not have to repeat them. Not real-time safe.
+    void adoptCalibration (const AmpEngine& other) noexcept;
+
     /// Not real-time safe. Must be called before process() and whenever the device changes.
     void prepare (double sampleRate, int maxBlockSize);
+
+    /// Factory value of a parameter.
+    static float defaultValue (Param p) noexcept;
 
     void setParam (Param p, float value) noexcept { params[(size_t) p].store (value, std::memory_order_relaxed); }
     float getParam (Param p) const noexcept { return params[(size_t) p].load (std::memory_order_relaxed); }
@@ -105,7 +113,7 @@ private:
     Reverb reverb;
 
     // Smoothed gains
-    OnePole trimSmooth, gainSmooth, masterSmooth, delayMixSmooth, reverbMixSmooth, boostBlend, cabBlend;
+    OnePole trimSmooth, gainSmooth, masterSmooth, delayMixSmooth, reverbMixSmooth, boostBlend, cabBlend, volumeSmooth;
     float switchFade = 1.0f, switchFadeStep = 0.0f;
     bool fadingOut = false;
 

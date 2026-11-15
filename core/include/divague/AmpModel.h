@@ -26,6 +26,14 @@ public:
     /// Not real-time safe.
     void prepare (double sampleRate, int maxBlockSize);
 
+    /// Takes the loudness measurement of another instance of the same capture,
+    /// so that prepare() at the same sample rate does not repeat it.
+    void adoptCalibration (const AmpModel& other) noexcept
+    {
+        normGain = other.normGain;
+        calibratedRate = other.calibratedRate;
+    }
+
     bool isLoaded() const noexcept;
 
     /// Sample rate the capture was trained at (48000 when the file does not say).

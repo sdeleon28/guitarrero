@@ -3,6 +3,7 @@
 #include <array>
 
 #include "AmpEngine.h"
+#include "Tone.h"
 
 namespace divague
 {
@@ -39,8 +40,5 @@ ModeSettings defaultSettings (Mode mode) noexcept;
 
 /// Sends a mode's settings to the engine.
 void applySettings (AmpEngine& engine, Mode mode, const ModeSettings& settings) noexcept;
-
-/// Stable text identifier for persisting a parameter.
-const char* paramId (Param p) noexcept;
 
 } // namespace divague

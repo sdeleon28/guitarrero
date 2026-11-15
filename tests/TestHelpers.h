@@ -1,10 +1,14 @@
 #pragma once
 
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <stdexcept>
 #include <vector>
+
+#include "divague/Tone.h"
 
 namespace helpers
 {
@@ -57,6 +61,25 @@ inline float peak (const std::vector<float>& v)
     for (float s : v)
         p = std::fmax (p, std::fabs (s));
     return p;
+}
+
+/// Adds every amp and cabinet of the catalogue, in catalogue order, to an
+/// engine or a rack of engines.
+template <typename Target>
+inline void addCatalogue (Target& target)
+{
+    for (const auto& amp : divague::ampCatalogue())
+    {
+        const auto data = readFile (assetPath (std::string ("models/") + amp.asset + ".nam"));
+        std::string error;
+        if (target.addModel (data.data(), data.size(), &error) < 0)
+            throw std::runtime_error (std::string (amp.id) + ": " + error);
+    }
+    for (const auto& cab : divague::cabCatalogue())
+    {
+        const auto ir = readFloats (assetPath (std::string ("cabs/processed/") + cab.asset + ".f32"));
+        target.addCab (ir.data(), (int) ir.size(), 48000.0);
+    }
 }
 
 /// A plucked-string-like test tone: decaying harmonics, roughly what a palm mute looks like.
