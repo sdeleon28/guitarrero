@@ -35,6 +35,7 @@ add_library(divague_core STATIC
     src/SongData.cpp
     src/SongGrid.cpp
     src/StemPlayer.cpp
+    src/Sync.cpp
     src/Tone.cpp
     src/ToneRack.cpp
     src/Transport.cpp)

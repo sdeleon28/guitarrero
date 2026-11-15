@@ -8,6 +8,7 @@ add_executable(divague_tests
     SongGridTests.cpp
     SongTests.cpp
     StemPlayerTests.cpp
+    SyncTests.cpp
     ToneRackTests.cpp
     ToneTests.cpp
     TransportTests.cpp)
