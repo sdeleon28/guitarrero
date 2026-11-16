@@ -326,6 +326,44 @@ def test_identical_reimport_touches_nothing(tmp_path, library, stems_dir, capsys
     assert "(unchanged)" in capsys.readouterr().out
 
 
+def files_of(root):
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+
+
+def test_running_again_with_song_folders_duplicates_nothing(tmp_path, library, song_folders, capsys):
+    run_two_songs(tmp_path, library, song_folders)
+    expected = ["setlists/setlist-niceto.json",
+                "songs/cancion-n-1/bass-di.flac", "songs/cancion-n-1/drums.flac",
+                "songs/cancion-n-1/song.json",
+                "songs/self-esteem/drums.flac", "songs/self-esteem/song.json"]
+    assert files_of(library) == expected
+    before = snapshot(library)
+    for path in library.rglob("*"):  # make any rewrite show up as a newer mtime
+        if path.is_file():
+            os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    capsys.readouterr()
+
+    # The same bounces again, the setlist kept and then rewritten: not a byte changes.
+    run_two_songs(tmp_path, library, song_folders)
+    run_two_songs(tmp_path, library, song_folders, "--replace-setlist")
+    after = snapshot(library)
+    assert sorted(after) == expected
+    for name, (mtime, content) in after.items():
+        assert mtime == 1_000_000_000, f"{name} was rewritten"
+        assert content == before[name][1]
+    assert capsys.readouterr().out.count("(unchanged)") == 5  # two songs twice, the setlist once
+
+    # One song bounced again by itself, under another spelling of its name and with other stems.
+    shutil.rmtree(song_folders / "self esteem")
+    (song_folders / "CANCION N 1").rename(song_folders / "Canción Nº 1")
+    (song_folders / "Canción Nº 1" / "Bass DI.wav").rename(song_folders / "Canción Nº 1" / "Bass Amp.wav")
+    run_two_songs(tmp_path, library, song_folders, "--replace-setlist")
+    assert files_of(library) == [name.replace("bass-di", "bass-amp") for name in expected]
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["cancion-n-1", "self-esteem"]
+    song = read_json(library / "songs" / "cancion-n-1" / "song.json")
+    assert [s["file"] for s in song["stems"]] == ["bass-amp.flac", "drums.flac"]
+
+
 def test_existing_setlist_is_kept_unless_replace_is_asked(tmp_path, library, stems_dir, capsys):
     run_two_songs(tmp_path, library, stems_dir)
     setlist = library / "setlists" / "setlist-niceto.json"
