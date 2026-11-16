@@ -105,6 +105,8 @@ void Session::prepare (double newSampleRate, int maxBlockSize)
     automatedSlot = -2;
     wasPlaying = false;
     takeFadeIn = 0;
+    guitarGain = 0.0f;                                                      // the guitar fades in, if it is to be heard at all
+    guitarGainStep = (float) (1.0 - std::exp (-1.0 / (0.004 * sampleRate)));
 }
 
 void Session::loadSong (std::shared_ptr<const PreparedSong> song)
@@ -285,6 +287,26 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
         idleBeat += n * step;
     }
     toneRack.process (guitar.data(), outLeft, outRight, n);
+
+    // The kill switch closes on the tones alone, before the backing joins them.
+    const float wanted = guitarMuted.load (std::memory_order_relaxed) ? 0.0f : 1.0f;
+    if (guitarGain != wanted)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            guitarGain += guitarGainStep * (wanted - guitarGain);
+            outLeft[i] *= guitarGain;
+            outRight[i] *= guitarGain;
+        }
+        if (std::fabs (wanted - guitarGain) < 1.0e-4f)
+            guitarGain = wanted;
+    }
+    else if (wanted == 0.0f)
+    {
+        std::fill (outLeft, outLeft + n, 0.0f);
+        std::fill (outRight, outRight + n, 0.0f);
+    }
+
     backing.render (span, outLeft, outRight, n);
     wasPlaying = span.playing;
 }

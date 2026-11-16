@@ -515,6 +515,42 @@ TEST_CASE ("Session: the backing plays with the song and stops with it")
     CHECK (db (peak (runSilence (*session, 4800).l)) < -80.0);
 }
 
+TEST_CASE ("Session: the kill switch silences the guitar and leaves the backing playing")
+{
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
+    session->stems().setStems (stemSet ({ flatStem (10.0, 0.2f) }));
+    const auto guitar = sine (220.0, sr, 9600, 0.1f);
+    CHECK (! session->isGuitarMuted());
+
+    // Stopped: the guitar alone, and then nothing at all.
+    run (*session, guitar);
+    CHECK (db (rms (run (*session, guitar).l.data() + 4800, 4800)) > -50.0);
+    session->setGuitarMuted (true);
+    CHECK (session->isGuitarMuted());
+    run (*session, guitar);                                         // closes in a few milliseconds, without a click
+    CHECK (db (peak (run (*session, guitar).l)) < -80.0);
+
+    // Playing: the backing as it is, with no guitar on top of it.
+    session->transport().play (0.0);
+    run (*session, guitar);
+    const auto muted = run (*session, guitar);
+    for (int i = 4800; i < 9600; i += 480)
+    {
+        CHECK_NEAR (muted.l[(size_t) i], 0.2, 0.002);
+        CHECK_NEAR (muted.r[(size_t) i], 0.2, 0.002);
+    }
+
+    // Open again: the guitar is back on top of the backing.
+    session->setGuitarMuted (false);
+    run (*session, guitar);
+    const auto open = run (*session, guitar);
+    float furthest = 0.0f;
+    for (int i = 4800; i < 9600; ++i)
+        furthest = std::max (furthest, std::fabs (open.l[(size_t) i] - 0.2f));
+    CHECK (furthest > 0.01f);
+}
+
 TEST_CASE ("Session: live guitar mode sends out the guitar and nothing else")
 {
     auto session = makeSession();

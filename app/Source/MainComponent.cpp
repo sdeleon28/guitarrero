@@ -41,7 +41,8 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
         addChildComponent (*screens[(size_t) i]);
     }
 
-    // The kill switch for feedback. The app starts muted whatever the input is.
+    // The kill switch for feedback: it silences the guitar and leaves the backing playing.
+    // The app starts muted whatever the input is.
     muteButton.getProperties().set (buttonStyle::danger, true);
     muteButton.onClick = [this]
     {

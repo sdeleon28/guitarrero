@@ -71,12 +71,13 @@ public:
 
     double getSampleRate() const;
 
-    /// Silences everything the app sends out. The app always starts muted, and
-    /// mutes itself again whenever the input changes, because whatever is
-    /// plugged into the chosen input might be a live microphone in front of
-    /// the speakers. Only the player unmutes.
-    void setMuted (bool shouldMute) noexcept { muted.store (shouldMute); }
-    bool isMuted() const noexcept { return muted.load(); }
+    /// The kill switch: silences the guitar through its tones, and nothing
+    /// else. The backing cannot feed back, so it plays whether muted or not.
+    /// The app always starts muted, and mutes itself again whenever the input
+    /// changes, because whatever is plugged into the chosen input might be a
+    /// live microphone in front of the speakers. Only the player unmutes.
+    void setMuted (bool shouldMute) noexcept { audioSession.setGuitarMuted (shouldMute); }
+    bool isMuted() const noexcept { return audioSession.isGuitarMuted(); }
 
     /// Tells the host what the audio is going through now: the devices and ports
     /// in use, by name. When that is not what it was, as when the interface is
@@ -125,10 +126,8 @@ private:
     divague::Tuner pitchTuner;
     juce::AudioDeviceManager deviceManager;
     std::atomic<int> inputChannel { 0 }, clickChannel { -1 };
-    std::atomic<bool> muted { true };
     std::atomic<int> activeInputs { 0 };
     std::vector<float> scratchLeft, scratchRight, silence;
-    float muteGain = 0.0f;
     juce::CriticalSection routeLock;
     juce::String lastRoute;
     bool assetsLoaded = false;

@@ -19,6 +19,7 @@ AudioHost::AudioHost()
     scratchLeft.assign ((size_t) scratchSize, 0.0f);
     scratchRight.assign ((size_t) scratchSize, 0.0f);
     silence.assign ((size_t) scratchSize, 0.0f);
+    setMuted (true);        // the app always starts with the guitar silent
 }
 
 AudioHost::~AudioHost()
@@ -110,7 +111,7 @@ juce::String AudioHost::start (const juce::String& preferredInput)
    #endif
 
     juce::ignoreUnused (builtIn);
-    muted.store (true);
+    setMuted (true);
 
     deviceManager.addAudioCallback (this);
 
@@ -193,7 +194,7 @@ std::vector<AudioHost::InputDevice> AudioHost::getInputDevices() const
 
 juce::String AudioHost::selectInputDevice (const juce::String& id)
 {
-    muted.store (true);     // a different input may be a microphone: stay silent until the player says so
+    setMuted (true);     // a different input may be a microphone: stay silent until the player says so
 
    #if JUCE_IOS
     // The route change makes JUCE restart the device with the new port's channels and sample rate.
@@ -276,7 +277,7 @@ void AudioHost::routeIs (const juce::String& route)
     {
         // Whatever the audio goes through now, it is not what the player unmuted.
         lastRoute = route;
-        muted.store (true);
+        setMuted (true);
     }
 }
 
@@ -298,7 +299,6 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
     // What is played in time with the backing reaches the app this much late.
     audioSession.setRecordLatencySamples (device->getInputLatencyInSamples() + device->getOutputLatencyInSamples());
-    muteGain = 0.0f;
 }
 
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChannelData, int numInputChannels,
@@ -310,7 +310,6 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
 
     const int channel = juce::jlimit (0, juce::jmax (0, numInputChannels - 1), inputChannel.load (std::memory_order_relaxed));
     const int click = clickChannel.load (std::memory_order_relaxed);
-    const float targetGain = muted.load (std::memory_order_relaxed) ? 0.0f : 1.0f;
 
     if (click >= 0 && click < numInputChannels && inputChannelData[click] != nullptr)
         latencyMeter.process (inputChannelData[click], numSamples);
@@ -322,13 +321,6 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
                                                                                         : silence.data();
         pitchTuner.push (in, n);
         audioSession.process (in, scratchLeft.data(), scratchRight.data(), n);
-
-        for (int i = 0; i < n; ++i)
-        {
-            muteGain += 0.002f * (targetGain - muteGain);
-            scratchLeft[(size_t) i] *= muteGain;
-            scratchRight[(size_t) i] *= muteGain;
-        }
 
         if (numOutputChannels == 1 && outputChannelData[0] != nullptr)
         {

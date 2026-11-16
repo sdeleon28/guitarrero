@@ -375,7 +375,7 @@ juce::String PerformScreen::statusLine() const
 {
     const auto& song = controller.song();
     if (controller.audio().isMuted())
-        return "Muted: tap the red button to be heard";
+        return "Guitar muted: tap the red button to be heard";
     if (! controller.hasSong())
         return "No song loaded";
     if (controller.isRecording())

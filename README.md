@@ -54,6 +54,9 @@ library of songs, setlists and tones in sync.
   program change arrives against the click's own grid: move it by that much
   in the master session, or let the app start the song that far in.
 - **Tuner**, which silences the guitar while it is open.
+- **Kill switch.** The red button in the corner of every screen silences the
+  guitar, and only the guitar: the backing keeps playing. The app starts muted
+  and mutes itself whenever the audio route changes.
 - **One library everywhere.** A small server on the Mac holds the library;
   the phone and any other copy of the app keep in step with it by themselves.
   A tone made at rehearsal is there in the studio, and the other way round.
@@ -110,7 +113,7 @@ Requires CMake, Ninja, Xcode and [just](https://github.com/casey/just).
     just test-app     # app-level tests: library files, sync over the network, the controller
     just prep-test    # tests of the song preparation tool
     just run          # macOS app
-    just smoke        # run the real app on the audio device for a few seconds, muted
+    just smoke        # run the real app on the audio device for a few seconds, silent
     just server       # run the tone server
     just plugin-install   # build the plugin and put it where DAWs look
     just test-plugin  # tests of the plugin's processor

@@ -27,7 +27,7 @@ public:
         const bool snapshot = has ("--snapshot") && valueOf ("--snapshot").isNotEmpty();
 
         // Development aid: "--smoke-test" starts the real app with the real audio
-        // device, muted and without touching saved settings or the network,
+        // device, silent and without touching saved settings or the network,
         // plays for a few seconds, reports how it went and quits.
         const bool smokeTest = has ("--smoke-test");
 
@@ -118,6 +118,7 @@ public:
             {
                 const auto error = granted ? host->start ({}) : juce::String ("no audio input permission");
                 host->setMuted (true);
+                host->session().stems().setLevel (0.0f);     // the kill switch leaves the backing playing: turn that down too
                 controller->audioStarted();
                 controller->padTapped (0.0);
                 std::printf ("smoke test: audio %s\n", error.isEmpty() ? "started" : error.toRawUTF8());

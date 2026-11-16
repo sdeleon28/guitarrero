@@ -950,7 +950,7 @@ TEST_CASE ("Controller: tuning silences the guitar and gives the tone back after
     CHECK (controller.liveSlot() == 1);
 }
 
-TEST_CASE ("AudioHost: the output is muted until the player unmutes, and again when the input changes")
+TEST_CASE ("AudioHost: the guitar is muted until the player unmutes, and again when the input changes")
 {
     Rig rig;
     auto& controller = *rig.controller;

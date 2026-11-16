@@ -105,6 +105,13 @@ public:
     /// Lets automation move every control again after a recording pass held some.
     void releaseAllControls();
 
+    // --- the kill switch, any thread -----------------------------------------
+
+    /// Silences the tones, whatever is feeding them, within a few milliseconds.
+    /// The backing plays on: it cannot feed back or bring in noise.
+    void setGuitarMuted (bool shouldMute) noexcept { guitarMuted.store (shouldMute, std::memory_order_relaxed); }
+    bool isGuitarMuted() const noexcept { return guitarMuted.load (std::memory_order_relaxed); }
+
     // --- guitar source and reference take, any thread ----------------------
 
     /// What feeds the tones: the interface input, or the recorded take.
@@ -149,7 +156,7 @@ private:
     RtShared<const CompiledAutomation> sharedAutomation;
     RtShared<AudioClip> sharedTake;
 
-    std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false };
+    std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false }, guitarMuted { false };
     std::atomic<int> guitarSource { 0 }, recordLatency { 0 };
     std::atomic<float> outputPeak { 0.0f };
 
@@ -160,6 +167,7 @@ private:
     double idleBeat = 0.0;              // keeps tempo-matched blocks running at the song's tempo while stopped
     std::int64_t takeCursor = 0;        // song position in device samples, counted while playback is continuous
     int takeFadeIn = 0;
+    float guitarGain = 0.0f, guitarGainStep = 0.002f;   // the kill switch closing and opening without a click
     std::vector<float> guitar;
 };
 
