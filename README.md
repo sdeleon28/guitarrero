@@ -41,8 +41,11 @@ library of songs, setlists and tones in sync.
   library's version has moved on and updates on request. Sixteen macro knobs
   can each be tied to any control for the host to automate.
 - **Practice and live.** Practice plays the song's backing stems under your
-  guitar, with a level and a mute for each stem. Live sends out the guitar and
-  nothing else.
+  guitar. Live sends out the guitar and nothing else.
+- **Mixer.** A fader and a mute for each stem, and the song's tones as a group
+  of guitars: a fader each and one for the group. A stem's fader takes its
+  colour from its name when the song is imported (bass blue, vox cyan, click
+  yellow and so on); tap a fader's name to give it another.
 - **Reference take.** Record your dry guitar against a song and later listen
   to it back through the song's tones, in place of the live input.
 - **Program changes** launch songs: program N plays the Nth song of the

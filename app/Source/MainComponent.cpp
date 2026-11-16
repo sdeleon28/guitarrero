@@ -4,13 +4,14 @@
 #include "ui/PerformScreen.h"
 #include "ui/SetlistsScreen.h"
 #include "ui/SettingsScreen.h"
+#include "ui/SongScreen.h"
 #include "ui/TonesScreen.h"
 #include "ui/TunerScreen.h"
 #include "ui/Widgets.h"
 
 namespace
 {
-    const char* const screenNames[] = { "Play", "Mix", "Setlists", "Tones", "Tuner", "Settings" };
+    const char* const screenNames[] = { "Play", "Mix", "Song", "Setlists", "Tones", "Tuner", "Settings" };
     constexpr int railWidth = 76;
 }
 
@@ -24,6 +25,7 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
     perform = performScreen.get();
     screens[play] = std::move (performScreen);
     screens[mix] = std::make_unique<MixScreen> (controller);
+    screens[song] = std::make_unique<SongScreen> (controller);
     screens[setlists] = std::make_unique<SetlistsScreen> (controller, [this] { showScreen (play); });
     screens[tones] = std::make_unique<TonesScreen> (controller);
     screens[tuner] = std::make_unique<TunerScreen> (controller);

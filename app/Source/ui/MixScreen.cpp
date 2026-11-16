@@ -15,78 +15,236 @@ namespace
     {
         return juce::String (divague::findBlockType ("volume")->params.front().text (position));
     }
+
+    // The colours a fader can be given. The first eight are the ones the import
+    // gives stems by name (tools/divague_prep/core.py).
+    struct NamedColour { const char* name; std::uint32_t rgb; };
+    const NamedColour palette[] = {
+        { "Blue", 0x2f6fe6 }, { "Cyan", 0x00e0d6 }, { "Yellow", 0xf0d000 }, { "Light blue", 0x7ab8ff },
+        { "Magenta", 0xe63cc8 }, { "White", 0xf2f2f2 }, { "Dark cyan", 0x008a96 }, { "Red", 0xe0352b },
+        { "Green", 0x3aa655 }, { "Orange", 0xe6801f }, { "Purple", 0x9b4fc4 }, { "Grey", 0x7a8b99 },
+    };
+
+    constexpr std::uint32_t guitarColour = 0xe0352b;      // the tones and their group, until the player says otherwise
+
+    juce::Colour stripColour (std::uint32_t rgb)
+    {
+        return rgb == divague::noColour ? theme::faint : theme::sectionColour (rgb);
+    }
+
+    // How far up its travel a fader sits at a level in dB, for the scale beside it.
+    float positionOfDb (float db) { return gainToFader (juce::Decibels::decibelsToGain (db)); }
+
+    constexpr int plateHeight = 36, readingHeight = 18, buttonHeight = 34, capHeight = 18;
 }
+
+// --- MixerStrip ----------------------------------------------------------------
+
+MixerStrip::MixerStrip()
+{
+    button.onClick = [this] { if (onButton) onButton(); };
+    addChildComponent (button);
+}
+
+void MixerStrip::setName (const juce::String& newName)
+{
+    if (title != newName)
+    {
+        title = newName;
+        repaint();
+    }
+}
+
+void MixerStrip::setTint (juce::Colour newColour)
+{
+    if (colour != newColour)
+    {
+        colour = newColour;
+        repaint();
+    }
+}
+
+void MixerStrip::setDimmed (bool shouldDim)
+{
+    if (dimmed != shouldDim)
+    {
+        dimmed = shouldDim;
+        repaint();
+    }
+}
+
+void MixerStrip::setValue (float newValue)
+{
+    newValue = juce::jlimit (0.0f, 1.0f, newValue);
+    if (std::abs (newValue - value) < 1.0e-5f)
+        return;
+    value = newValue;
+    repaint();
+}
+
+void MixerStrip::setButton (const juce::String& text, bool on)
+{
+    button.setButtonText (text);
+    button.setToggleState (on, juce::dontSendNotification);
+    button.setVisible (true);
+}
+
+juce::Rectangle<int> MixerStrip::plateArea() const
+{
+    return getLocalBounds().removeFromTop (plateHeight);
+}
+
+juce::Rectangle<float> MixerStrip::travel() const
+{
+    // Where the middle of the cap can be: between the name plate and the reading.
+    return getLocalBounds().toFloat()
+                           .withTrimmedTop ((float) plateHeight + 8.0f + capHeight * 0.5f)
+                           .withTrimmedBottom ((float) (buttonHeight + 6 + readingHeight) + 4.0f + capHeight * 0.5f);
+}
+
+void MixerStrip::resized()
+{
+    button.setBounds (getLocalBounds().removeFromBottom (buttonHeight).reduced (2, 0));
+}
+
+void MixerStrip::paint (juce::Graphics& g)
+{
+    const auto shown = dimmed ? colour.interpolatedWith (theme::surface, 0.72f) : colour;
+
+    // The name plate
+    const auto plate = plateArea().toFloat().reduced (2.0f, 0.5f);
+    g.setColour (shown);
+    g.fillRoundedRectangle (plate, 6.0f);
+    g.setColour (dimmed ? theme::dim : theme::textOn (shown));
+    g.setFont (theme::font (11.5f, true));
+    g.drawFittedText (title, plate.toNearestInt().reduced (3, 1), juce::Justification::centred, 2, 0.85f);
+
+    // The slot the fader runs in, with a scale beside it and a longer mark at unity
+    const auto run = travel();
+    const float centre = run.getCentreX();
+    const auto yFor = [&run] (float v) { return run.getBottom() - run.getHeight() * v; };
+
+    for (const float db : { 12.0f, 6.0f, 0.0f, -6.0f, -12.0f, -24.0f, -48.0f })
+    {
+        const float y = yFor (positionOfDb (db));
+        const float reach = db == 0.0f ? 15.0f : 10.0f;
+        g.setColour (db == 0.0f ? theme::dim : theme::line);
+        g.fillRect (juce::Rectangle<float> (centre - reach, y - 0.5f, reach * 2.0f, 1.0f));
+    }
+
+    const auto slot = juce::Rectangle<float> (centre - 3.0f, run.getY(), 6.0f, run.getHeight());
+    g.setColour (theme::raised);
+    g.fillRoundedRectangle (slot.expanded (0.0f, 3.0f), 3.0f);
+
+    const float at = yFor (value);
+    g.setColour (shown.withAlpha (dimmed ? 0.6f : 1.0f));
+    g.fillRoundedRectangle (slot.withTop (at).expanded (0.0f, 3.0f).withTop (at), 3.0f);
+
+    // The cap
+    const float capWidth = juce::jlimit (20.0f, 40.0f, (float) getWidth() - 16.0f);
+    const auto cap = juce::Rectangle<float> (capWidth, (float) capHeight).withCentre ({ centre, at });
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillRoundedRectangle (cap.translated (0.0f, 1.5f), 4.0f);
+    g.setColour (dimmed ? theme::dim : (dragging ? theme::active.brighter (0.2f) : theme::active));
+    g.fillRoundedRectangle (cap, 4.0f);
+    g.setColour (dimmed ? theme::faint : theme::background);
+    g.fillRect (juce::Rectangle<float> (cap.getX() + 4.0f, at - 0.75f, cap.getWidth() - 8.0f, 1.5f));
+
+    // The reading
+    const auto reading = getLocalBounds().withTrimmedBottom (buttonHeight + 6).removeFromBottom (readingHeight);
+    g.setFont (theme::font (11.0f));
+    g.setColour (dimmed ? theme::faint : theme::text.withAlpha (0.85f));
+    g.drawFittedText (faderText (value), reading, juce::Justification::centred, 1, 0.7f);
+}
+
+void MixerStrip::mouseDown (const juce::MouseEvent& e)
+{
+    if (plateArea().contains (e.getPosition()))
+        return;
+    dragStartValue = value;
+    dragging = true;
+    repaint();
+}
+
+void MixerStrip::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! dragging)
+        return;
+
+    // Relative to where the finger went down, so a touch never makes the level jump.
+    const float moved = (float) -e.getDistanceFromDragStartY() / juce::jmax (60.0f, travel().getHeight());
+    const float wanted = juce::jlimit (0.0f, 1.0f, dragStartValue + moved);
+    if (std::abs (wanted - value) < 1.0e-5f)
+        return;
+    value = wanted;
+    repaint();
+    if (onMove)
+        onMove (value);
+}
+
+void MixerStrip::mouseUp (const juce::MouseEvent& e)
+{
+    if (dragging)
+    {
+        dragging = false;
+        repaint();
+    }
+    else if (plateArea().contains (e.getPosition()) && plateArea().contains (e.getMouseDownPosition()) && onPlate)
+    {
+        onPlate();
+    }
+}
+
+void MixerStrip::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (plateArea().contains (e.getPosition()))
+        return;
+
+    // Back to unity.
+    value = 0.5f;
+    repaint();
+    if (onMove)
+        onMove (value);
+}
+
+// --- MixScreen -----------------------------------------------------------------
 
 MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse)
 {
-    for (auto* caption : { &tonesCaption, &backingCaption, &programCaption, &takeCaption, &recordCaption })
-        addAndMakeVisible (caption);
+    addAndMakeVisible (backingCaption);
+    addAndMakeVisible (guitarsCaption);
 
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
-        auto& button = toneButtons[(size_t) i];
-        button.onClick = [this, i] { chooseTone (i); };
-        addAndMakeVisible (button);
-
-        auto& fader = toneFaders[(size_t) i];
-        fader.setName ("Level");
-        fader.format = faderText;
-        fader.onChange = [this, i] (float v) { controller.setSlotFader (i, faderToGain (v)); };
-        addAndMakeVisible (fader);
-    }
-
-    boardsButton.getProperties().set (buttonStyle::quiet, true);
-    boardsButton.onClick = [this] { showBoards(); };
-    addAndMakeVisible (boardsButton);
-
-    modeSwitch.onChange = [this] (int index)
-    {
-        controller.setMode (index == 1 ? Controller::Mode::live : Controller::Mode::practice);
-    };
-    addAndMakeVisible (modeSwitch);
-
-    for (auto* button : { &programDown, &programUp })
-    {
-        button->getProperties().set (buttonStyle::quiet, true);
-        addAndMakeVisible (button);
-    }
-    const auto stepProgram = [this] (int step)
-    {
-        controller.editSongData ([step] (divague::SongUserData& data)
+        auto& strip = toneStrips[(size_t) i];
+        strip.onMove = [this, i] (float v) { controller.setSlotFader (i, faderToGain (v)); };
+        strip.onButton = [this, i] { controller.selectSlot (i); };      // to hear the tone being levelled
+        strip.onPlate = [this, i]
         {
-            // Below 1 means "none": the song answers to its place in the setlist.
-            data.programChange = juce::jlimit (0, 127, data.programChange + step);
+            if (i >= (int) controller.songData().slots.size())
+                return;
+            chooseColour (toneStrips[(size_t) i], controller.songData().slots[(size_t) i].colour, [this, i] (std::uint32_t chosen)
+            {
+                controller.editSongData ([i, chosen] (divague::SongUserData& data)
+                {
+                    if (i < (int) data.slots.size())
+                        data.slots[(size_t) i].colour = chosen;
+                });
+            });
+        };
+        addAndMakeVisible (strip);
+    }
+
+    groupStrip.setName ("Guitars");
+    groupStrip.onMove = [this] (float v) { controller.setGuitarFader (faderToGain (v)); };
+    groupStrip.onPlate = [this]
+    {
+        chooseColour (groupStrip, controller.songData().guitarColour, [this] (std::uint32_t chosen)
+        {
+            controller.editSongData ([chosen] (divague::SongUserData& data) { data.guitarColour = chosen; });
         });
     };
-    programDown.onClick = [stepProgram] { stepProgram (-1); };
-    programUp.onClick = [stepProgram] { stepProgram (1); };
-
-    takeRecord.getProperties().set (buttonStyle::danger, true);
-    takeRecord.onClick = [this] { controller.setTakeRecording (! controller.isTakeRecording()); };
-    takePlay.onClick = [this] { controller.setPlayingTake (! controller.isPlayingTake()); };
-    takeDelete.getProperties().set (buttonStyle::quiet, true);
-    takeDelete.onClick = [this]
-    {
-        ui::confirm ("Delete the reference take?", "The recording of your guitar for this song will be removed.", "Delete",
-                     [this] { controller.deleteTake(); });
-    };
-    for (auto* button : { &takeRecord, &takePlay, &takeDelete })
-        addAndMakeVisible (button);
-
-    gridSwitch.onChange = [this] (int index)
-    {
-        const double bar = controller.song().beatsPerBar();
-        controller.setRecordGrid (index == 0 ? 0.0 : index == 1 ? 0.25 : index == 2 ? 1.0 : bar);
-    };
-    addAndMakeVisible (gridSwitch);
-
-    clearAutomation.getProperties().set (buttonStyle::quiet, true);
-    clearAutomation.onClick = [this]
-    {
-        ui::confirm ("Clear recorded changes?", "Every recorded tone switch and control move of this song will be removed.", "Clear",
-                     [this] { controller.clearAutomation(); });
-    };
-    addAndMakeVisible (clearAutomation);
+    addAndMakeVisible (groupStrip);
 
     controller.addChangeListener (this);
     refresh();
@@ -109,272 +267,171 @@ void MixScreen::visibilityChanged()
         refresh();
 }
 
-void MixScreen::mouseUp (const juce::MouseEvent& e)
+void MixScreen::chooseColour (MixerStrip& strip, std::uint32_t current, std::function<void (std::uint32_t)> apply)
 {
-    // Tapping the program number lets it be typed, which beats pressing + forty times.
-    if (! programArea.contains (e.getPosition()) || ! controller.hasSong())
-        return;
-
-    const int own = controller.songData().programChange;
-    ui::askForText ("Program change for this song (1 to 127, or 0 for its place in the setlist)",
-                    own > 0 ? juce::String (own) : juce::String(), [this] (juce::String entered)
+    const auto swatch = [] (juce::Colour fill)
     {
-        const int program = juce::jlimit (0, 127, entered.getIntValue());
-        controller.editSongData ([program] (divague::SongUserData& data) { data.programChange = program; });
-    });
-}
+        juce::Path shape;
+        shape.addRoundedRectangle (0.0f, 0.0f, 16.0f, 16.0f, 4.0f);
+        auto drawable = std::make_unique<juce::DrawablePath>();
+        drawable->setPath (shape);
+        drawable->setFill (fill);
+        return drawable;
+    };
 
-void MixScreen::chooseTone (int slot)
-{
     juce::PopupMenu menu;
-    const auto& tones = controller.library().tones();
-    const auto* current = controller.slotTone (slot);
-
-    menu.addItem (1, "None", true, current == nullptr);
+    menu.addItem (1, "Automatic", true, current == divague::noColour);
     menu.addSeparator();
-    for (int i = 0; i < (int) tones.size(); ++i)
-        menu.addItem (i + 2, juce::String::fromUTF8 (tones[(size_t) i].name.c_str()), true,
-                      current != nullptr && current->id == tones[(size_t) i].id);
+    const int count = (int) std::size (palette);
+    for (int i = 0; i < count; ++i)
+        menu.addItem (i + 2, palette[i].name, true, current == palette[i].rgb, swatch (stripColour (palette[i].rgb)));
 
-    juce::Component::SafePointer<MixScreen> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (toneButtons[(size_t) slot]), [safe, slot] (int result)
+    const auto target = strip.localAreaToGlobal (strip.plateArea());
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (target), [apply = std::move (apply), count] (int result)
     {
-        if (safe == nullptr || result <= 0)
-            return;
-        const auto& all = safe->controller.library().tones();
-        safe->controller.assignTone (slot, result == 1 ? std::string() : all[(size_t) result - 2].id);
-    });
-}
-
-void MixScreen::showBoards()
-{
-    // A board is these four tones and their levels, kept for other songs.
-    const auto& boards = controller.library().boards();
-    juce::PopupMenu menu, remove;
-
-    menu.addSectionHeader ("Put a board in this song");
-    for (int i = 0; i < (int) boards.size(); ++i)
-    {
-        juce::StringArray names;
-        for (const auto& slot : boards[(size_t) i].slots)
-            if (const auto* tone = controller.library().findTone (slot.tone))
-                names.add (juce::String::fromUTF8 (tone->name.c_str()));
-        menu.addItem (100 + i, juce::String::fromUTF8 (boards[(size_t) i].name.c_str()) + "   " + names.joinIntoString (", "));
-        remove.addItem (1000 + i, juce::String::fromUTF8 (boards[(size_t) i].name.c_str()));
-    }
-    if (boards.empty())
-        menu.addItem (-1, "No boards yet", false);
-
-    menu.addSeparator();
-    menu.addItem (1, "Save these four as a board...");
-    if (! boards.empty())
-        menu.addSubMenu ("Delete a board", remove);
-
-    juce::Component::SafePointer<MixScreen> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (boardsButton), [safe] (int result)
-    {
-        if (safe == nullptr || result <= 0)
-            return;
-        const auto& all = safe->controller.library().boards();
-
         if (result == 1)
-        {
-            ui::askForText ("Name for this board", {}, [safe] (juce::String name)
-            {
-                if (safe != nullptr)
-                    safe->controller.saveBoard (name);
-            });
-        }
-        else if (result >= 1000 && result - 1000 < (int) all.size())
-        {
-            const std::string id = all[(size_t) result - 1000].id;
-            ui::confirm ("Delete the board \"" + juce::String::fromUTF8 (all[(size_t) result - 1000].name.c_str()) + "\"?",
-                         "Its tones stay in the library, and songs that use them are not changed.", "Delete", [safe, id]
-            {
-                if (safe != nullptr)
-                    safe->controller.deleteBoard (id);
-            });
-        }
-        else if (result >= 100 && result - 100 < (int) all.size())
-        {
-            safe->controller.loadBoard (all[(size_t) result - 100].id);
-        }
+            apply (divague::noColour);
+        else if (result >= 2 && result - 2 < count)
+            apply (palette[result - 2].rgb);
     });
 }
 
 void MixScreen::rebuildStems()
 {
-    stemFaders.clear();
-    stemMutes.clear();
-    const auto& stems = controller.song().stems;
+    stemStrips.clear();
+    const int count = (int) controller.song().stems.size();
 
-    for (int i = 0; i < (int) stems.size(); ++i)
+    for (int i = 0; i < count; ++i)
     {
-        auto* fader = stemFaders.add (new ValueBar (juce::String::fromUTF8 (stems[(size_t) i].name.c_str())));
-        fader->format = faderText;
-        fader->onChange = [this, i] (float v)
+        auto* strip = stemStrips.add (new MixerStrip());
+        strip->onMove = [this, i] (float v)
         {
             auto mix = controller.stemMix (i);
             mix.gain = faderToGain (v);
             controller.setStemMix (i, mix);
         };
-        addAndMakeVisible (fader);
-
-        auto* mute = stemMutes.add (new juce::TextButton ("Mute"));
-        mute->onClick = [this, i]
+        strip->onButton = [this, i]
         {
             auto mix = controller.stemMix (i);
             mix.mute = ! mix.mute;
             controller.setStemMix (i, mix);
             refresh();
         };
-        addAndMakeVisible (mute);
+        strip->onPlate = [this, i]
+        {
+            if (i >= stemStrips.size())
+                return;
+            chooseColour (*stemStrips[i], controller.stemMix (i).colour, [this, i] (std::uint32_t chosen)
+            {
+                auto mix = controller.stemMix (i);
+                mix.colour = chosen;
+                controller.setStemMix (i, mix);
+                refresh();
+            });
+        };
+        addAndMakeVisible (strip);
     }
     resized();
 }
 
 void MixScreen::refresh()
 {
-    if (shownSong != controller.song().id || stemFaders.size() != (int) controller.song().stems.size())
+    const auto& song = controller.song();
+    if (shownSong != song.id || stemStrips.size() != (int) song.stems.size())
     {
-        shownSong = controller.song().id;
+        shownSong = song.id;
         rebuildStems();
     }
 
-    const bool hasSong = controller.hasSong();
+    const bool live = controller.mode() == Controller::Mode::live;
+    for (int i = 0; i < stemStrips.size(); ++i)
+    {
+        const auto mix = controller.stemMix (i);
+        auto& strip = *stemStrips[i];
+        strip.setName (juce::String::fromUTF8 (song.stems[(size_t) i].name.c_str()));
+        strip.setTint (stripColour (controller.stemColour (i)));
+        if (! strip.isBeingDragged())
+            strip.setValue (gainToFader (mix.gain));
+        strip.setDimmed (mix.mute || live);
+        strip.setButton ("Mute", mix.mute);
+    }
 
+    const auto& data = controller.songData();
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
         const auto* tone = controller.slotTone (i);
-        toneButtons[(size_t) i].setButtonText (juce::String (slotLetters[i]) + "   "
-                                               + (tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String ("None")));
-        toneButtons[(size_t) i].setToggleState (i == controller.liveSlot() && tone != nullptr, juce::dontSendNotification);
-        if (! toneFaders[(size_t) i].isBeingDragged())
-            toneFaders[(size_t) i].setValue (gainToFader (controller.slotFader (i)));
-        toneFaders[(size_t) i].setDimmed (tone == nullptr);
+        const auto chosen = i < (int) data.slots.size() ? data.slots[(size_t) i].colour : divague::noColour;
+        auto& strip = toneStrips[(size_t) i];
+        strip.setName (tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String ("None"));
+        strip.setTint (stripColour (chosen != divague::noColour ? chosen : guitarColour));
+        if (! strip.isBeingDragged())
+            strip.setValue (gainToFader (controller.slotFader (i)));
+        strip.setDimmed (tone == nullptr);
+        strip.setButton (slotLetters[i], tone != nullptr && i == controller.liveSlot());
     }
 
-    const bool live = controller.mode() == Controller::Mode::live;
-    modeSwitch.setSelected (live ? 1 : 0);
-    for (int i = 0; i < stemFaders.size(); ++i)
-    {
-        const auto mix = controller.stemMix (i);
-        if (! stemFaders[i]->isBeingDragged())
-            stemFaders[i]->setValue (gainToFader (mix.gain));
-        stemFaders[i]->setDimmed (mix.mute || live);
-        stemMutes[i]->setToggleState (mix.mute, juce::dontSendNotification);
-    }
+    groupStrip.setTint (stripColour (data.guitarColour != divague::noColour ? data.guitarColour : guitarColour));
+    if (! groupStrip.isBeingDragged())
+        groupStrip.setValue (gainToFader (controller.guitarFader()));
 
-    backingNote = live ? "Live: only your guitar is sent out."
-                : ! hasSong ? "No song loaded."
-                : controller.song().stems.empty() ? "This song has no backing audio."
-                : controller.areStemsLoading() ? "Loading backing" : juce::String();
-
-    const int own = controller.songData().programChange;
-    const int index = controller.songIndex();
-    programText = ! hasSong ? juce::String ("No song loaded")
-                : own > 0 ? "Program " + juce::String (own)
-                : controller.programFor (index) > 0 ? "Program " + juce::String (index + 1) + " (its place in the setlist)"
-                : juce::String ("None: another song uses program " + juce::String (index + 1));
-    programDown.setEnabled (hasSong && own > 0);
-    programUp.setEnabled (hasSong && own < 127);
-
-    takeRecord.setEnabled (hasSong);
-    takeRecord.setToggleState (controller.isTakeRecording(), juce::dontSendNotification);
-    takeRecord.setButtonText (controller.isTakeRecording() ? "Recording" : "Record");
-    takePlay.setEnabled (controller.hasTake());
-    takePlay.setToggleState (controller.isPlayingTake(), juce::dontSendNotification);
-    takePlay.setButtonText (controller.isPlayingTake() ? "Listening" : "Listen");
-    takeDelete.setEnabled (controller.hasTake());
-
-    const double grid = controller.recordGrid();
-    gridSwitch.setSelected (grid <= 0.0 ? 0 : grid < 0.5 ? 1 : grid < 1.5 ? 2 : 3);
-    clearAutomation.setEnabled (hasSong && (! controller.songData().switches.empty() || ! controller.songData().lanes.empty()));
-
-    repaint();
+    const auto before = note;
+    note = live ? "Live: only your guitar is sent out."
+         : ! controller.hasSong() ? "No song loaded."
+         : song.stems.empty() ? "This song has no backing audio."
+         : controller.areStemsLoading() ? "Loading backing" : juce::String();
+    if (note != before)
+        repaint();
 }
 
 void MixScreen::paint (juce::Graphics& g)
 {
-    g.setFont (theme::font (14.0f));
-    g.setColour (theme::dim);
-    if (backingNote.isNotEmpty())
-        g.drawFittedText (backingNote, backingNoteArea, juce::Justification::centredLeft, 2);
+    // The guitars are a group: one panel holds the tones and the fader that moves them all.
+    g.setColour (theme::surface);
+    g.fillRoundedRectangle (groupArea.toFloat(), theme::corner);
 
-    g.setColour (theme::text);
-    g.setFont (theme::font (15.0f, true));
-    g.drawFittedText (programText, programArea, juce::Justification::centredLeft, 2);
+    if (note.isNotEmpty())
+    {
+        g.setFont (theme::font (13.0f));
+        g.setColour (theme::dim);
+        g.drawFittedText (note, noteArea, juce::Justification::centredLeft, 1, 0.8f);
+    }
 }
 
 void MixScreen::resized()
 {
     auto area = getLocalBounds();
-    const int columnGap = 20;
-    const int columnWidth = (area.getWidth() - 2 * columnGap) / 3;
-    const int caption = ui::cornerHeight;      // tall enough to clear the mute button's corner
+    const int stemCount = stemStrips.size();
+    const int groupCount = ToneRack::numSlots + 1;
+    const int stripGap = 6, sectionGap = 18, padding = 8, masterGap = 10;
 
-    // --- tones
-    auto column = area.removeFromLeft (columnWidth);
-    area.removeFromLeft (columnGap);
-    auto tonesHeader = column.removeFromTop (caption);
-    boardsButton.setBounds (tonesHeader.removeFromRight (92).withHeight (ui::muteHeight));
-    tonesCaption.setBounds (tonesHeader);
-    const int slotHeight = juce::jlimit (60, 92, (column.getHeight() - theme::gap * 3) / ToneRack::numSlots);
-    for (int i = 0; i < ToneRack::numSlots; ++i)
+    // Every strip is as wide as the others, and as wide as there is room for.
+    const int fixed = sectionGap + 2 * padding + masterGap + stripGap * (ToneRack::numSlots - 1) + stripGap * juce::jmax (0, stemCount - 1);
+    const int stripWidth = juce::jlimit (30, 84, (area.getWidth() - fixed) / (stemCount + groupCount));
+    const int groupWidth = 2 * padding + groupCount * stripWidth + stripGap * (ToneRack::numSlots - 1) + masterGap;
+
+    // The first row is the captions', and clears the mute button's corner.
+    auto header = area.removeFromTop (ui::cornerHeight);
+    auto group = area.removeFromRight (groupWidth);
+    area.removeFromRight (sectionGap);
+    guitarsCaption.setBounds (header.removeFromRight (groupWidth).withTrimmedLeft (padding).withTrimmedRight (ui::cornerWidth));
+    header.removeFromRight (sectionGap);
+    backingCaption.setBounds (header.removeFromLeft (70));
+    noteArea = header;
+
+    // The backing's strips stand level with the ones inside the guitars' panel.
+    area = area.reduced (0, padding);
+    for (int i = 0; i < stemCount; ++i)
     {
-        auto slot = column.removeFromTop (slotHeight);
-        column.removeFromTop (theme::gap);
-        const int half = (slot.getHeight() - 4) / 2;
-        toneButtons[(size_t) i].setBounds (slot.removeFromTop (half));
-        slot.removeFromTop (4);
-        toneFaders[(size_t) i].setBounds (slot.removeFromTop (half));
+        stemStrips[i]->setBounds (area.removeFromLeft (stripWidth));
+        area.removeFromLeft (stripGap);
     }
 
-    // --- backing
-    column = area.removeFromLeft (columnWidth);
-    area.removeFromLeft (columnGap);
-    backingCaption.setBounds (column.removeFromTop (caption));
-    modeSwitch.setBounds (column.removeFromTop (38));
-    column.removeFromTop (theme::gap);
-    backingNoteArea = column.removeFromTop (backingNote.isNotEmpty() ? 36 : 0);
-
-    const int count = stemFaders.size();
-    if (count > 0)
+    groupArea = group;
+    group = group.reduced (padding);
+    for (auto& strip : toneStrips)
     {
-        const int rowHeight = juce::jlimit (26, 44, (column.getHeight() - theme::gap * (count - 1)) / count);
-        for (int i = 0; i < count; ++i)
-        {
-            auto row = column.removeFromTop (rowHeight);
-            column.removeFromTop (juce::jmin (theme::gap, 6));
-            stemMutes[i]->setBounds (row.removeFromRight (58));
-            row.removeFromRight (6);
-            stemFaders[i]->setBounds (row);
-        }
+        strip.setBounds (group.removeFromLeft (stripWidth));
+        group.removeFromLeft (stripGap);
     }
-
-    // --- the song itself
-    column = area;
-    programCaption.setBounds (column.removeFromTop (caption));
-    auto programRow = column.removeFromTop (40);
-    programUp.setBounds (programRow.removeFromRight (40));
-    programRow.removeFromRight (6);
-    programDown.setBounds (programRow.removeFromRight (40));
-    programRow.removeFromRight (8);
-    programArea = programRow;
-    column.removeFromTop (theme::gap * 2);
-
-    takeCaption.setBounds (column.removeFromTop (22));
-    auto takeRow = column.removeFromTop (40);
-    const int third = (takeRow.getWidth() - 2 * theme::gap) / 3;
-    takeRecord.setBounds (takeRow.removeFromLeft (third));
-    takeRow.removeFromLeft (theme::gap);
-    takePlay.setBounds (takeRow.removeFromLeft (third));
-    takeRow.removeFromLeft (theme::gap);
-    takeDelete.setBounds (takeRow);
-    column.removeFromTop (theme::gap * 2);
-
-    recordCaption.setBounds (column.removeFromTop (22));
-    gridSwitch.setBounds (column.removeFromTop (38));
-    column.removeFromTop (theme::gap);
-    clearAutomation.setBounds (column.removeFromTop (38));
+    groupStrip.setBounds (group.removeFromRight (stripWidth));
 }

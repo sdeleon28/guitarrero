@@ -65,7 +65,7 @@ run: _configured
     cmake --build {{desktop_dir}} --target Divague
     open {{mac_app}}
 
-# Render one screen (play, mix, setlists, tones, tuner, settings) to a PNG without opening a window
+# Render one screen (play, mix, song, setlists, tones, tuner, settings) to a PNG without opening a window
 snapshot file="build/ui.png" screen="play": _configured
     cmake --build {{desktop_dir}} --target Divague
     {{mac_app}}/Contents/MacOS/Divague --snapshot {{file}} --screen {{screen}}

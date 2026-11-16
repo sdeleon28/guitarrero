@@ -28,6 +28,7 @@ target_sources(Divague PRIVATE
     Source/ui/PerformScreen.cpp
     Source/ui/SetlistsScreen.cpp
     Source/ui/SettingsScreen.cpp
+    Source/ui/SongScreen.cpp
     Source/ui/Theme.cpp
     Source/ui/ToneBuilder.cpp
     Source/ui/TonesScreen.cpp

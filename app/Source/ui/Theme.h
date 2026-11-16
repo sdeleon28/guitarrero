@@ -3,7 +3,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 /// The one look shared by every screen: neutral, flat and quiet, so that the
-/// only saturated colour on screen is the song's own section colours.
+/// only saturated colours on screen are the song's own: its sections, and the
+/// faders of its mixer.
 namespace theme
 {
     const juce::Colour background { 0xff0e0f11 };
