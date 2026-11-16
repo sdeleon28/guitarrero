@@ -672,7 +672,7 @@ TEST_CASE ("Graphic EQ: flat with its faders in the middle, and each fader moves
     CHECK_NEAR (levelDb (*chain, 300.0), in - 12.0, 0.1);
 }
 
-TEST_CASE ("Graphic EQ: the EQ before it is retired, and still plays in the tones that have one")
+TEST_CASE ("Graphic EQ: the EQ before it is retired")
 {
     const auto* old = findBlockType ("eq");
     REQUIRE (old != nullptr);
@@ -687,20 +687,113 @@ TEST_CASE ("Graphic EQ: the EQ before it is retired, and still plays in the tone
         CHECK (! (seenRetired && ! type->retired));
         seenRetired = seenRetired || type->retired;
     }
+}
 
-    // A tone saved with the old EQ, and one saved before chains, load with it and its settings.
+TEST_CASE ("Graphic EQ: a tone with the EQ before it loads with a graphic EQ set to the nearest curve")
+{
+    const double in = db (0.02 / std::sqrt (2.0));
+    const struct { const char* name; std::map<std::string, float> params; } settings[] = {
+        { "as it came", {} },
+        { "low cut at 80 Hz, high cut at 10 kHz", { { "lowCut", 0.4627f }, { "highCut", 0.699f } } },
+        { "low cut at 180 Hz, high cut at 9 kHz", { { "lowCut", 0.7334f }, { "highCut", 0.653f } } },
+        { "mids up 9 dB at 900 Hz", { { "mid", 0.875f } } },
+        { "mids out at 400 Hz", { { "mid", 0.0f }, { "midFreq", 0.2314f } } },
+        { "mids up 12 dB at 3 kHz", { { "mid", 1.0f }, { "midFreq", 0.904f } } },
+        { "everything at once", { { "lowCut", 1.0f }, { "highCut", 0.0f }, { "mid", 0.8f } } },
+    };
+
+    for (const auto& setting : settings)
+    {
+        // As a library holds it: nothing but the old EQ, so the two curves can be measured alone.
+        Tone old;
+        old.id = "old";
+        old.chain.push_back ({ "eq", "eq", {}, true, setting.params, {} });
+
+        Tone now;
+        REQUIRE (parseTone (toJson (old), now));
+        REQUIRE (now.chain.size() == 1);
+        CHECK (now.chain[0].type == "geq");
+        CHECK (now.chain[0].id == "eq");            // what switched the old one still finds this one
+        CHECK (now.chain[0].on);
+        CHECK (now.chain[0].params.count ("lowCut") == 0);
+        CHECK (now.chain[0].params.count ("level") == 0);     // left at 0 dB
+        for (const auto& [id, value] : now.chain[0].params)
+        {
+            CHECK (findBlockType ("geq")->findParam (id) >= 0);
+            const double halves = (-12.0 + 24.0 * value) * 2.0;
+            CHECK_NEAR (halves, std::round (halves), 1e-3);    // faders land on half decibels
+        }
+
+        // Where the old curve can be heard, the new one stays close: within a decibel on
+        // average, and never further off than a peak that falls between two faders.
+        const auto was = buildChain (old), is = buildChain (now);
+        double worst = 0.0, sum = 0.0;
+        int count = 0;
+        for (double hz : { 40.0, 60.0, 80.0, 120.0, 180.0, 250.0, 400.0, 600.0, 900.0, 1400.0, 2000.0, 3000.0, 4500.0, 7000.0, 10000.0, 14000.0 })
+        {
+            const double before = levelDb (*was, hz) - in, after = levelDb (*is, hz) - in;
+            if (before < -15.0)
+            {
+                test::report (after < -8.0, "what was cut away stays cut", __FILE__, __LINE__, setting.name);
+                continue;
+            }
+            worst = std::max (worst, std::fabs (before - after));
+            sum += std::fabs (before - after);
+            ++count;
+        }
+        test::report (sum / count < 1.0, "close on average", __FILE__, __LINE__, setting.name);
+        test::report (worst < 5.0, "close everywhere", __FILE__, __LINE__, setting.name);
+
+        // Saved and read again, it is what it was.
+        Tone again;
+        REQUIRE (parseTone (toJson (now), again));
+        CHECK (again.chain[0].type == "geq");
+        CHECK (again.chain[0].params == now.chain[0].params);
+    }
+}
+
+TEST_CASE ("Graphic EQ: what an old EQ carried with it survives the change")
+{
+    // Its place in the chain, its switch, and the mod strip on its mid control.
     Tone saved;
-    REQUIRE (parseTone (R"({ "format": 2, "id": "old", "chain": [ { "id": "amp", "type": "amp", "choice": "clean-glass" },
-                             { "id": "eq", "type": "eq", "params": { "lowCut": 1.0 } } ] })", saved));
-    REQUIRE (saved.findBlock ("eq") != nullptr);
-    CHECK (saved.findBlock ("eq")->type == "eq");
-    const double low = levelDb (*buildChain (toneOf ({ "amp" })), 60.0);
-    CHECK (levelDb (*buildChain (saved), 60.0) < low - 20.0);
+    REQUIRE (parseTone (R"({ "format": 2, "id": "old", "mod": { "control": "eq.mid", "from": 0.25, "to": 0.9 },
+                             "chain": [ { "id": "amp", "type": "amp", "choice": "clean-glass" },
+                                        { "id": "eq", "type": "eq", "on": false, "params": { "mid": 0.7, "midFreq": 0.77 } },
+                                        { "id": "reverb", "type": "reverb" } ] })", saved));
+    REQUIRE (saved.chain.size() == 3);
+    CHECK (saved.chain[1].id == "eq");
+    CHECK (saved.chain[1].type == "geq");
+    CHECK (! saved.chain[1].on);
+    CHECK (saved.mod.control == "eq.k2");           // the fader nearest 2 kHz, where the mid control sat
+    CHECK_NEAR (saved.mod.from, 0.25, 1e-6);
+    CHECK_NEAR (saved.mod.to, 0.9, 1e-6);
+    CHECK (buildChain (saved)->numBlocks() == 3);
 
+    // The mod strip on a control with no fader to stand in for it lets go.
+    Tone cut;
+    REQUIRE (parseTone (R"({ "format": 2, "id": "cut", "mod": { "control": "eq.lowCut", "from": 0, "to": 1 },
+                             "chain": [ { "id": "eq", "type": "eq" } ] })", cut));
+    CHECK (! cut.mod.isSet());
+
+    // One on another block is left alone.
+    Tone other;
+    REQUIRE (parseTone (R"({ "format": 2, "id": "other", "mod": { "control": "amp.gain", "from": 0, "to": 1 },
+                             "chain": [ { "id": "amp", "type": "amp", "choice": "clean-glass" }, { "id": "eq", "type": "eq" } ] })", other));
+    CHECK (other.mod.control == "amp.gain");
+
+    // A tone from before chains had the old EQ in its fixed chain, switched off unless it said otherwise.
     Tone older;
-    REQUIRE (parseTone (R"({ "format": 1, "id": "older", "amp": "clean-glass", "params": { "eqOn": 1, "eqMid": 0.9 } })", older));
+    REQUIRE (parseTone (R"({ "format": 1, "id": "older", "amp": "clean-glass", "params": { "eqOn": 1, "eqMid": 1.0 } })", older));
     REQUIRE (older.findBlock ("eq") != nullptr);
-    CHECK_NEAR (older.get ("eq.mid"), 0.9, 1e-6);
+    CHECK (older.findBlock ("eq")->type == "geq");
+    CHECK (older.findBlock ("eq")->on);
+    CHECK (older.get ("eq.k1") > 0.8f);             // the mids it pushed, at 900 Hz, are pushed still
+
+    Tone plain;
+    REQUIRE (parseTone (R"({ "format": 1, "id": "plain", "amp": "clean-glass" })", plain));
+    REQUIRE (plain.findBlock ("eq") != nullptr);
+    CHECK (plain.findBlock ("eq")->type == "geq");
+    CHECK (! plain.findBlock ("eq")->on);
 }
 
 TEST_CASE ("Old EQ: flat at its factory settings, cuts lows and highs, moves the mids")

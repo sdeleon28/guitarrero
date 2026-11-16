@@ -2,6 +2,9 @@
 
 // The kinds of block that exist. Each is defined in its own file in this folder.
 
+#include <map>
+#include <string>
+
 #include "divague/Block.h"
 
 namespace divague::blocks
@@ -17,4 +20,11 @@ namespace divague::blocks
     const BlockType& delay();
     const BlockType& reverb();
     const BlockType& volume();
+
+    /// The graphic EQ's settings whose curve comes closest to that of the EQ before it
+    /// with the given settings (controls left out being at their defaults).
+    std::map<std::string, float> graphicEqMatching (const std::map<std::string, float>& oldEqParams);
+
+    /// The graphic EQ's fader nearest to where the old EQ's mid control sat, as a control id.
+    std::string graphicEqFaderNearMid (const std::map<std::string, float>& oldEqParams);
 }

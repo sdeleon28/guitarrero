@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "JsonUtil.h"
+#include "blocks/Blocks.h"
 
 namespace divague
 {
@@ -64,6 +65,27 @@ namespace
         tone.findBlock ("volume")->on = true;
         tone.findBlock ("gate")->params["threshold"] = 0.4f;     // the old default
         return tone;
+    }
+
+    /// The EQ that came before the graphic one is no longer made: a tone that has one gets a
+    /// graphic EQ in its place, set to the nearest curve. The block keeps its id, so that
+    /// whatever switches it on and off still finds it.
+    void replaceOldEq (Tone& tone)
+    {
+        for (auto& block : tone.chain)
+        {
+            if (block.type != "eq")
+                continue;
+
+            // Of the old controls only the mid has a fader that does the same job.
+            std::string blockId, paramId;
+            if (splitKey (tone.mod.control, blockId, paramId) && blockId == block.id)
+                tone.mod = paramId == "mid" ? ModControl { makeKey (block.id, blocks::graphicEqFaderNearMid (block.params)), tone.mod.from, tone.mod.to }
+                                            : ModControl();
+
+            block.params = blocks::graphicEqMatching (block.params);
+            block.type = "geq";
+        }
     }
 
     void readLegacy (const Json& doc, Tone& tone)
@@ -313,6 +335,7 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
         // Saved before chains existed.
         t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "amp", "cab", "params", "instrument", "style", "mod" });
         readLegacy (doc, t);
+        replaceOldEq (t);
         tone = std::move (t);
         return true;
     }
@@ -339,6 +362,7 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
     }
 
     t.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "chain", "instrument", "style", "mod" });
+    replaceOldEq (t);
     tone = std::move (t);
     return true;
 }

@@ -190,13 +190,15 @@ TEST_CASE ("Tone: a tone saved before chains becomes the chain the fixed signal 
     CHECK (tone.id == "lead");
     CHECK (tone.name == "Lead");
 
-    std::vector<std::string> order;
+    // Old automation is converted to these ids. The EQ of the time is a graphic EQ now, under the id it had.
+    std::vector<std::string> ids, types;
     for (const auto& block : tone.chain)
     {
-        order.push_back (block.type);
-        CHECK (block.id == block.type);     // old automation is converted to these ids
+        ids.push_back (block.id);
+        types.push_back (block.type);
     }
-    CHECK (order == std::vector<std::string> ({ "gate", "comp", "boost", "amp", "cab", "eq", "stutter", "delay", "reverb", "volume" }));
+    CHECK (ids == std::vector<std::string> ({ "gate", "comp", "boost", "amp", "cab", "eq", "stutter", "delay", "reverb", "volume" }));
+    CHECK (types == std::vector<std::string> ({ "gate", "comp", "boost", "amp", "cab", "geq", "stutter", "delay", "reverb", "volume" }));
 
     CHECK (tone.findBlock ("amp")->choice == "boogie-mark");
     CHECK (tone.findBlock ("cab")->choice == "bogren-rhythm");
@@ -217,7 +219,7 @@ TEST_CASE ("Tone: a tone saved before chains becomes the chain the fixed signal 
     CHECK_NEAR (tone.get ("comp.on"), 1.0, 1e-6);
     CHECK_NEAR (tone.get ("comp.amount"), 0.8, 1e-6);
     CHECK_NEAR (tone.get ("eq.on"), 0.0, 1e-6);
-    CHECK_NEAR (tone.get ("eq.mid"), 0.2, 1e-6);
+    CHECK (tone.get ("eq.k1") < 0.3f);                          // the mids it pulled down at 900 Hz, on the fader nearest
     CHECK_NEAR (tone.get ("stutter.rate"), 0.2, 1e-6);
 
     // Saved again it is a chain file, and reads back the same.
@@ -241,7 +243,7 @@ TEST_CASE ("Tone: an old tone with its gate at zero has the gate switched off")
     CHECK (tone.name == "y");
 }
 
-TEST_CASE ("Tone: every old control has a new key that exists in a converted tone")
+TEST_CASE ("Tone: every old control has a new key that exists in a converted tone, but for the old EQ's")
 {
     const char* const oldIds[] = {
         "gate", "boostOn", "boostDrive", "boostTone", "boostLevel", "gain", "bass", "mid", "treble", "presence", "master",
@@ -258,8 +260,10 @@ TEST_CASE ("Tone: every old control has a new key that exists in a converted ton
     {
         const std::string key = legacyKey (oldId);
         CHECK (! key.empty());
+        // The old EQ's switch carries over to the graphic EQ; its three controls have no one fader each.
+        const bool oldEqControl = key.rfind ("eq.", 0) == 0 && key != "eq.on";
         int block = 0, param = 0;
-        test::report (chain->resolve (key, block, param), oldId, __FILE__, __LINE__, "-> " + key);
+        test::report (chain->resolve (key, block, param) != oldEqControl, oldId, __FILE__, __LINE__, "-> " + key);
     }
 
     CHECK (legacyKey ("inputTrim").empty());        // a device setting, never part of a tone

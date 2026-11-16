@@ -134,6 +134,90 @@ namespace
     }
 }
 
+namespace
+{
+    const char* const faderIds[numBands] = { "hz31", "hz62", "hz125", "hz250", "hz500", "k1", "k2", "k4", "k8", "k16" };
+
+    float oldSetting (const std::map<std::string, float>& params, const char* id, float fallback)
+    {
+        const auto found = params.find (id);
+        return found != params.end() ? std::clamp (found->second, 0.0f, 1.0f) : fallback;
+    }
+}
+
+std::map<std::string, float> graphicEqMatching (const std::map<std::string, float>& old)
+{
+    // The curve to follow, in dB over the range a guitar rig is heard in. What a cut removes
+    // entirely is out of ten faders' reach, and chasing it would bend the part that is heard.
+    constexpr double fs = 48000.0;
+    constexpr int points = 72;
+    constexpr double deepest = -18.0;
+
+    Biquad low, band, high;
+    low.setHighPass (fs, lowCutHz (oldSetting (old, "lowCut", 0.25f)));
+    band.setPeak (fs, midHz (oldSetting (old, "midFreq", 0.5f)), 1.0, -12.0 + 24.0 * oldSetting (old, "mid", 0.5f));
+    high.setLowPass (fs, std::min (0.45 * fs, (double) highCutHz (oldSetting (old, "highCut", 1.0f))));
+
+    const auto decibels = [] (double magnitude) { return 20.0 * std::log10 (std::max (magnitude, 1.0e-6)); };
+    double hz[points], target[points];
+    for (int i = 0; i < points; ++i)
+    {
+        hz[i] = 25.0 * std::pow (16000.0 / 25.0, (double) i / (double) (points - 1));
+        target[i] = std::max (deepest, decibels (low.magnitudeAt (fs, hz[i]) * band.magnitudeAt (fs, hz[i]) * high.magnitudeAt (fs, hz[i])));
+    }
+
+    // What each fader does, one at a time; faders in series add up in dB.
+    double shape[numBands][points], part[numBands][points] = {};
+    const auto curveOf = [&] (int b, double db, double* out)
+    {
+        Biquad peak;
+        peak.setPeak (fs, bandHz[b], bandQ, db);
+        for (int i = 0; i < points; ++i)
+            out[i] = decibels (peak.magnitudeAt (fs, hz[i]));
+    };
+    for (int b = 0; b < numBands; ++b)
+    {
+        curveOf (b, 6.0, shape[b]);
+        for (double& s : shape[b])
+            s /= 6.0;
+    }
+
+    // Least squares, a fader at a time, each taking up what the others have left over.
+    double db[numBands] = {};
+    for (int sweep = 0; sweep < 24; ++sweep)
+    {
+        for (int b = 0; b < numBands; ++b)
+        {
+            double along = 0.0, size = 0.0;
+            for (int i = 0; i < points; ++i)
+            {
+                double now = 0.0;
+                for (int other = 0; other < numBands; ++other)
+                    now += part[other][i];
+                along += shape[b][i] * (target[i] - now);
+                size += shape[b][i] * shape[b][i];
+            }
+            db[b] = std::clamp (db[b] + along / size, -12.0, 12.0);
+            curveOf (b, db[b], part[b]);
+        }
+    }
+
+    std::map<std::string, float> faders;
+    for (int b = 0; b < numBands; ++b)
+        faders[faderIds[b]] = (float) ((std::round (db[b] * 2.0) / 2.0 + 12.0) / 24.0);     // to the half dB
+    return faders;
+}
+
+std::string graphicEqFaderNearMid (const std::map<std::string, float>& old)
+{
+    const double mid = midHz (oldSetting (old, "midFreq", 0.5f));
+    int nearest = 0;
+    for (int b = 1; b < numBands; ++b)
+        if (std::fabs (std::log (bandHz[b] / mid)) < std::fabs (std::log (bandHz[nearest] / mid)))
+            nearest = b;
+    return faderIds[nearest];
+}
+
 const BlockType& graphicEqualiser()
 {
     static const BlockType type = {
