@@ -24,33 +24,50 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
 
     project = core.parse_export(data, fallback_name=markers_path.stem)
     spans, has_songs = core.group_markers(project.markers, project.name)
-    say(f"{project.name}: {project.bpm:g} bpm, "
+    say(f"{project.name}: "
         + (f"{len(spans)} songs" if has_songs else "no { } songs, treating the project as one song"))
+    used_ids: set[str] = set()
+    song_ids = [core.unique_slug(span.title, used_ids) for span in spans]
 
     with tempfile.TemporaryDirectory(prefix="divague-prep-") as workdir:
-        sources = []
+        timeline, song_files = [], None
         if stems_dir is not None:
             from . import audio  # numpy/soundfile only when there is audio to cut
             files = audio.list_audio_files(stems_dir)
-            if not files:
+            folders = audio.list_folders(stems_dir)
+            if files and folders:
+                raise PrepError(f"{stems_dir} holds both audio files and folders: give either bounces "
+                                "of the whole timeline or one folder of stems per song")
+            if folders:
+                song_files = _song_files(folders, spans, song_ids, has_songs)
+            elif files:
+                timeline = audio.open_sources(files, Path(workdir), say)
+            else:
                 raise PrepError(f"no audio files in {stems_dir}")
-            sources = audio.open_sources(files, Path(workdir), say)
 
-        used_ids: set[str] = set()
-        song_ids = []
-        for span in spans:
-            song_id = core.unique_slug(span.title, used_ids)
-            length_beats, stems = _cut(span, project.bpm, sources, say)
-            if stems_dir is None:
-                # Markers only: update the structure, keep the audio of an earlier import.
-                stems, entries = None, library.existing_stems(library_dir, song_id)
+        for span, song_id in zip(spans, song_ids):
+            bpm, stems = project.bpm, None
+            if song_files is None:
+                length_beats, cut = _cut(span, project.bpm, timeline, say)
+                stems = cut if stems_dir is not None else None
+            else:
+                length_beats = span.end_beat - span.start_beat
+                if song_id in song_files:
+                    bpm, stems = _whole(span, length_beats, song_files[song_id], Path(workdir), say)
+                else:
+                    say(f"    no folder for '{span.title}': structure only")
+            if stems is None:
+                # No new audio: update the structure, keep the audio of an earlier import
+                # and the tempo it was imported at.
+                entries = library.existing_stems(library_dir, song_id)
+                if entries:
+                    bpm = library.existing_bpm(library_dir, song_id) or bpm
             else:
                 entries = [stem.entry() for stem in stems]
-            song = core.build_song(song_id, span.title, project.bpm, project.time_signature,
+            song = core.build_song(song_id, span.title, bpm, project.time_signature,
                                    length_beats, core.span_sections(span, length_beats), entries)
             changed = library.write_song(library_dir, song, stems)
-            song_ids.append(song_id)
-            say(f"  {song_id}: {length_beats:g} beats, {len(song['sections'])} sections, "
+            say(f"  {song_id}: {bpm:g} bpm, {length_beats:g} beats, {len(song['sections'])} sections, "
                 f"{len(entries)} stems" + (" kept" if stems is None and entries else "")
                 + ("" if changed else " (unchanged)"))
 
@@ -69,13 +86,66 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
     return {"songs": song_ids, "setlist": setlist_id}
 
 
+def _song_files(folders: list[Path], spans, song_ids: list[str], has_songs: bool) -> dict[str, list[Path]]:
+    """{song id: its stem files} for a stems folder that holds one folder per song."""
+    from . import audio
+    if not has_songs:
+        raise PrepError("a folder of stems per song needs the songs marked with { } in the project")
+    titles = {song_id: span.title for song_id, span in zip(song_ids, spans)}
+    by_name = {folder.name: folder for folder in folders}
+    song_files = {}
+    for song_id, name in core.match_song_folders(list(by_name), titles).items():
+        song_files[song_id] = audio.list_audio_files(by_name[name])
+        if not song_files[song_id]:
+            raise PrepError(f"no audio files in {by_name[name]}")
+    return song_files
+
+
+def _stems(sources, start: int, count: int, title: str, say) -> list[library.StemAudio]:
+    """The non-silent stems of a song: `count` frames from `start` of every source."""
+    from . import audio
+    stems, used_files = [], set()
+    for source in sources:
+        data = audio.read_frames(source, start, count)
+        if audio.peak_dbfs(data) < core.SILENCE_DBFS:
+            say(f"    skipping {source.path.name} (silent in '{title}')")
+            continue
+        name = core.stem_display_name(source.path.stem)
+        stems.append(library.StemAudio(name, core.infer_role(source.path.name),
+                                       core.unique_slug(name, used_files, "stem") + ".flac",
+                                       data, source.samplerate, source.subtype))
+    return stems
+
+
+def _whole(span: core.SongSpan, length_beats: float, files: list[Path], workdir: Path,
+           say) -> tuple[float, list[library.StemAudio]]:
+    """Tempo and stems of a song bounced by itself, from its { marker to its } marker.
+
+    The project's tempo changes from song to song and the export carries only
+    one, so a song's tempo is the one at which its audio lasts its beats.
+    """
+    from . import audio
+    sources = audio.open_sources(files, workdir, say)
+    samplerate = sources[0].samplerate  # open_sources made them all the same
+    frames = max(s.frames for s in sources)
+    if any(s.frames != frames for s in sources):
+        say(f"    stems of '{span.title}' differ in length; padding to {frames / samplerate:.2f} s")
+    seconds = frames / samplerate
+    bpm = core.tempo_from_length(length_beats, seconds) if seconds > 0 else 0.0
+    low, high = core.PLAUSIBLE_BPM
+    if not low <= bpm <= high:
+        raise PrepError(f"'{span.title}' is {length_beats:g} beats long and its stems last "
+                        f"{seconds:.2f} s, which would make it {bpm:g} bpm: bounce each song "
+                        "from its { marker to its } marker")
+    return bpm, _stems(sources, 0, frames, span.title, say)
+
+
 def _cut(span: core.SongSpan, bpm: float, sources, say) -> tuple[float, list[library.StemAudio]]:
     """Length in beats of a song and its non-silent stems cut from the project bounces."""
     if not sources:
         end_beat = span.end_beat if span.end_beat is not None else span.last_marker_beat()
         return end_beat - span.start_beat, []
 
-    from . import audio
     samplerate = sources[0].samplerate  # open_sources made them all the same
     if span.end_beat is not None:
         start, count = core.frame_range(span.start_beat, span.end_beat, bpm, samplerate)
@@ -84,15 +154,4 @@ def _cut(span: core.SongSpan, bpm: float, sources, say) -> tuple[float, list[lib
         start = core.beats_to_frames(span.start_beat, bpm, samplerate)
         count = max(0, max(s.frames for s in sources) - start)
         length_beats = core.seconds_to_beats(count / samplerate, bpm)
-
-    stems, used_files = [], set()
-    for source in sources:
-        data = audio.read_frames(source, start, count)
-        if audio.peak_dbfs(data) < core.SILENCE_DBFS:
-            say(f"    skipping {source.path.name} (silent in '{span.title}')")
-            continue
-        name = core.stem_display_name(source.path.stem)
-        stems.append(library.StemAudio(name, core.infer_role(source.path.name),
-                                       core.unique_slug(name, used_files, "stem") + ".flac",
-                                       data, samplerate, source.subtype))
-    return length_beats, stems
+    return length_beats, _stems(sources, start, count, span.title, say)

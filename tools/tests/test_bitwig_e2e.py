@@ -155,6 +155,102 @@ def test_markers_only_reimport_keeps_existing_audio(tmp_path, library, stems_dir
     assert (library / "songs" / "cancion-n-1" / "drums.flac").is_file()
 
 
+@pytest.fixture
+def song_folders(tmp_path):
+    """A folder per song, each bounced at its own tempo from its { marker to its } marker."""
+    folder = tmp_path / "per-song"
+    # Eight beats in 6 s: 80 bpm. The bass bounce stops early.
+    write_audio(folder / "CANCION N 1" / "Drums.wav", tone(6, 220))
+    write_audio(folder / "CANCION N 1" / "Bass DI.wav", tone(5, 110))
+    write_audio(folder / "CANCION N 1" / "Silent Keys.wav", np.zeros(6 * RATE, dtype="float32"))
+    # Eight beats in 3 s: 160 bpm.
+    write_audio(folder / "self esteem" / "Drums.wav", tone(3, 440))
+    (folder / "self esteem" / "notes.txt").write_text("not audio")
+    (folder / ".hidden").mkdir()
+    return folder
+
+
+def test_a_folder_per_song_takes_each_tempo_from_its_audio(tmp_path, library, song_folders, capsys):
+    run_two_songs(tmp_path, library, song_folders)
+
+    first = read_json(library / "songs" / "cancion-n-1" / "song.json")
+    assert (first["bpm"], first["lengthBeats"], first["audioOffsetSeconds"]) == (80.0, 8.0, 0.0)
+    assert [(s["name"], s["beat"]) for s in first["sections"]] == [("Canción Nº 1", 0.0), ("Estrib 1", 4.0)]
+    assert first["stems"] == [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac"},
+                              {"name": "Drums", "role": "drums", "file": "drums.flac"}]
+    second = read_json(library / "songs" / "self-esteem" / "song.json")
+    assert (second["bpm"], second["lengthBeats"]) == (160.0, 8.0)
+    assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac"}]
+
+    # Each song holds its own bounce whole, from its first frame; a short stem is padded.
+    for song_id, seconds, frequency in (("cancion-n-1", 6, 220), ("self-esteem", 3, 440)):
+        drums, rate = sf.read(str(library / "songs" / song_id / "drums.flac"))
+        assert (rate, len(drums)) == (RATE, seconds * RATE)
+        assert dominant_frequency(drums, RATE) == pytest.approx(frequency, abs=1)
+    bass, _ = sf.read(str(library / "songs" / "cancion-n-1" / "bass-di.flac"))
+    assert len(bass) == 6 * RATE and np.abs(bass[5 * RATE:]).max() == 0
+
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["cancion-n-1", "self-esteem"]
+    out = capsys.readouterr().out
+    assert "Silent Keys.wav" in out and "80 bpm" in out and "160 bpm" in out
+
+
+def test_a_song_without_a_folder_keeps_its_audio_and_tempo(tmp_path, library, song_folders, capsys):
+    run_two_songs(tmp_path, library, song_folders)
+    shutil.rmtree(song_folders / "self esteem")
+    for stale in ("Bass DI.wav", "Silent Keys.wav"):
+        (song_folders / "CANCION N 1" / stale).unlink()
+    write_audio(song_folders / "CANCION N 1" / "Drums.wav", tone(4, 220))
+    capsys.readouterr()
+    run_two_songs(tmp_path, library, song_folders)
+
+    assert read_json(library / "songs" / "cancion-n-1" / "song.json")["bpm"] == 120.0
+    second = read_json(library / "songs" / "self-esteem" / "song.json")
+    assert second["bpm"] == 160.0 and [s["file"] for s in second["stems"]] == ["drums.flac"]
+    assert sf.info(str(library / "songs" / "self-esteem" / "drums.flac")).frames == 3 * RATE
+    assert "no folder for 'Self Esteem'" in capsys.readouterr().out
+
+
+def test_markers_only_reimport_keeps_the_tempo_of_the_audio(tmp_path, library, song_folders):
+    run_two_songs(tmp_path, library, song_folders)
+    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+    assert main(["bitwig", str(markers), "--library", str(library)]) == 0  # the export says 120 bpm
+    assert read_json(library / "songs" / "cancion-n-1" / "song.json")["bpm"] == 80.0
+    assert read_json(library / "songs" / "self-esteem" / "song.json")["bpm"] == 160.0
+
+
+def test_song_folders_that_cannot_be_used_are_refused_before_anything_is_written(
+        tmp_path, library, song_folders, capsys):
+    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+    command = ["bitwig", str(markers), "--stems", str(song_folders), "--library", str(library)]
+
+    (song_folders / "Selv Esteem").mkdir()
+    assert main(command) == 1
+    assert "'Selv Esteem' matches no song" in capsys.readouterr().err
+    (song_folders / "Selv Esteem").rmdir()
+
+    write_audio(song_folders / "Whole Timeline.wav", tone(1, 220))
+    assert main(command) == 1
+    assert "both audio files and folders" in capsys.readouterr().err
+    (song_folders / "Whole Timeline.wav").unlink()
+
+    plain = write_markers(tmp_path / "plain.json", [{"beat": 4.0, "name": "Verse"}], project="Jam")
+    assert main(["bitwig", str(plain), "--stems", str(song_folders), "--library", str(library)]) == 1
+    assert "{ }" in capsys.readouterr().err
+
+    (song_folders / "self esteem" / "Drums.wav").unlink()
+    assert main(command) == 1
+    assert "no audio files in" in capsys.readouterr().err
+    assert not library.exists()
+
+
+def test_a_bounce_that_does_not_span_its_song_is_refused(tmp_path, library, song_folders, capsys):
+    write_audio(song_folders / "self esteem" / "Drums.wav", tone(0.5, 440))  # 960 bpm
+    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+    assert main(["bitwig", str(markers), "--stems", str(song_folders), "--library", str(library)]) == 1
+    assert "from its { marker to its } marker" in capsys.readouterr().err
+
+
 def test_colliding_titles_get_distinct_ids(tmp_path, library):
     markers = write_markers(tmp_path / "a.json", [
         {"beat": 0, "name": "{ Jam"}, {"beat": 8, "name": "}"},

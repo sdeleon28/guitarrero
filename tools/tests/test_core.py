@@ -55,6 +55,13 @@ def test_frame_ranges_of_adjacent_songs_tile_the_timeline():
         assert start + count == next_start
 
 
+def test_tempo_from_length():
+    assert core.tempo_from_length(8, 4) == 120.0
+    # 220 beats bounced at 85.00004 bpm and 48 kHz: the last frame does not land on the beat.
+    frames = round(220 * 60 / 85.00004250002125 * 48000)
+    assert core.tempo_from_length(220, frames / 48000) == 85.0
+
+
 def test_beats_per_bar_and_time_signature():
     assert core.beats_per_bar([4, 4]) == 4
     assert core.beats_per_bar([6, 8]) == 3
@@ -157,6 +164,22 @@ def test_group_without_complete_pair_drops_brace_markers():
 def test_group_no_markers():
     spans, has_songs = core.group_markers([], "Empty")
     assert not has_songs and spans[0].markers == [] and spans[0].last_marker_beat() == 0.0
+
+
+def test_match_song_folders_by_slug():
+    titles = {"01-ta-incendiao": "01-TA-INCENDIAO", "10-extrano": "10-EXTRAÑO", "jam-2": "JAM!"}
+    assert core.match_song_folders(["10 extraño", "01-TA-INCENDIAO"], titles) == {
+        "10-extrano": "10 extraño", "01-ta-incendiao": "01-TA-INCENDIAO"}
+    assert core.match_song_folders(["Jam 2"], titles) == {"jam-2": "Jam 2"}  # the second of two Jams
+    assert core.match_song_folders([], titles) == {}
+
+
+def test_match_song_folders_rejects_strays_and_duplicates():
+    titles = {"luna": "Luna", "flissa": "Flissa"}
+    with pytest.raises(PrepError, match="'Lunas' matches no song.*Luna, Flissa"):
+        core.match_song_folders(["Lunas"], titles)
+    with pytest.raises(PrepError, match="'luna' and 'LUNA' are both for 'Luna'"):
+        core.match_song_folders(["luna", "LUNA"], titles)
 
 
 # ---------------------------------------------------------------- sections and song.json

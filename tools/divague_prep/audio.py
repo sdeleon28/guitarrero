@@ -39,6 +39,11 @@ def list_audio_files(directory: Path) -> list[Path]:
                   key=lambda p: p.name.lower())
 
 
+def list_folders(directory: Path) -> list[Path]:
+    return sorted((p for p in Path(directory).iterdir() if p.is_dir() and not p.name.startswith(".")),
+                  key=lambda p: p.name.lower())
+
+
 def _ffmpeg_to_wav(source: Path, target: Path, samplerate: int | None = None) -> None:
     if shutil.which("ffmpeg") is None:
         raise PrepError(f"ffmpeg is needed to read or resample {source.name} but is not on PATH "

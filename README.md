@@ -62,14 +62,26 @@ which the Mac app, the prep tool and GroupCtl share.
 
 1. **From Bitwig.** GroupCtl writes the open project's markers, tempo and time
    signature to `~/Music/Divague/bitwig/<project>.json` whenever they change.
-   Bounce the project's stems to a folder, then:
+   Bounce each song's stems from its `{` marker to its `}` marker into a
+   folder named after the song, all of them inside one folder, then:
 
        just prep bitwig ~/Music/Divague/bitwig/MySet.json --stems ~/bounces/MySet
 
+       ~/bounces/MySet/
+         01-TA-INCENDIAO/   drums.wav  bass.wav  vox.wav
+         03-FLISSA/         drums.wav  bass.wav  keys.wav
+
    A project using GroupCtl's `{ Song` ... `}` markers becomes one song per pair
    plus a setlist in project order; a project without them becomes a single
-   song. Markers become sections and keep their colours. Leave `--stems` out
-   to bring in the structure alone.
+   song. Markers become sections and keep their colours. Each song takes its
+   tempo from the length of its own bounce, so the project may change tempo
+   from one song to the next. A song with no folder is brought in as structure
+   alone and keeps the audio it already had; leave `--stems` out to do that
+   for every song.
+
+   A project with a single tempo can instead be bounced once, from the start
+   of the timeline, with the stems directly in the folder: each is cut to
+   every song.
 2. **From stems you already have:** `just prep stems <folder> --title "Song" --bpm 120`
 3. **From a finished mix,** split into stems with demucs:
    `just prep split song.wav --title "Song"`

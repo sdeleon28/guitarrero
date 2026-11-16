@@ -22,6 +22,9 @@ AUDIO_EXTENSIONS = frozenset(
 # Peak below this within a song's range means the stem is not written.
 SILENCE_DBFS = -70.0
 
+# A tempo worked out from the length of a song's audio has to fall in here to be believed.
+PLAUSIBLE_BPM = (30.0, 400.0)
+
 ID_RE = re.compile(r"[a-z0-9-]+")
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 _BEAT_DECIMALS = 6
@@ -83,6 +86,11 @@ def frame_range(start_beat: float, end_beat: float, bpm: float, samplerate: int)
     """(first frame, frame count) of a beat range in audio that starts at beat 0."""
     start = beats_to_frames(start_beat, bpm, samplerate)
     return start, max(0, beats_to_frames(end_beat, bpm, samplerate) - start)
+
+
+def tempo_from_length(length_beats: float, seconds: float) -> float:
+    """Tempo of audio that lasts exactly `length_beats`, to a thousandth of a bpm."""
+    return round(length_beats * 60.0 / seconds, 3)
 
 
 def beats_per_bar(time_signature) -> float:
@@ -226,6 +234,26 @@ def group_markers(markers: list[Marker], project_name: str) -> tuple[list[SongSp
         if not span.title:
             span.title = f"{project_name} {number}"
     return spans, True
+
+
+def match_song_folders(folder_names: list[str], titles: dict[str, str]) -> dict[str, str]:
+    """Which folder holds the stems of which song: {song id: folder name}.
+
+    `titles` maps song id to title. A folder belongs to the song whose id is
+    the slug of the folder's name, so case, accents and punctuation are free.
+    A folder that is no song's, or two folders for one song, is an error.
+    """
+    matched: dict[str, str] = {}
+    for name in folder_names:
+        song_id = slugify(name)
+        if song_id not in titles:
+            raise PrepError(f"the stems folder '{name}' matches no song; name each folder after "
+                            f"its song: {', '.join(titles.values())}")
+        if song_id in matched:
+            raise PrepError(f"the stems folders '{matched[song_id]}' and '{name}' are both "
+                            f"for '{titles[song_id]}'")
+        matched[song_id] = name
+    return matched
 
 
 # ---------------------------------------------------------------- song.json
