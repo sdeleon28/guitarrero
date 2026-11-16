@@ -24,7 +24,11 @@ class StemAudio:
     subtype: str = "PCM_24"
 
     def entry(self) -> dict:
-        return {"name": self.name, "role": self.role, "file": self.file}
+        entry = {"name": self.name, "role": self.role, "file": self.file}
+        colour = core.stem_colour(self.name)
+        if colour is not None:
+            entry["color"] = colour
+        return entry
 
 
 def songs_dir(library: Path) -> Path:

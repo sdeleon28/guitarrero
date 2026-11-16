@@ -125,6 +125,27 @@ _ROLE_KEYWORDS = (
 )
 
 
+# The colour a stem's fader gets in the mixer, by what its name contains, whatever its case.
+# The first that matches wins. The app's mixer offers the same colours (app/Source/ui/MixScreen.cpp).
+STEM_COLOURS = (
+    ("bass", "#2f6fe6"),        # blue
+    ("vox", "#00e0d6"),         # cyan
+    ("click", "#f0d000"),       # yellow
+    ("keys", "#7ab8ff"),        # light blue
+    ("glaze", "#e63cc8"),       # magenta
+    ("maqueta", "#f2f2f2"),     # white
+    ("fx", "#008a96"),          # dark cyan
+    ("gtr", "#e0352b"),         # red
+    ("guitar", "#e0352b"),
+)
+
+
+def stem_colour(name: str) -> str | None:
+    """The colour for a stem called `name`, or None when its name says nothing."""
+    lowered = name.lower()
+    return next((colour for word, colour in STEM_COLOURS if word in lowered), None)
+
+
 def _words(name: str) -> list[str]:
     spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)  # LeadVox -> Lead Vox
     return [w for w in re.split(r"[^a-z]+", spaced.lower()) if w]

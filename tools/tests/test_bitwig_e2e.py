@@ -70,7 +70,7 @@ def test_two_songs(tmp_path, library, stems_dir, capsys):
         "timeSignature": [4, 4], "lengthBeats": 8.0, "audioOffsetSeconds": 0.0,
         "sections": [{"name": "Canción Nº 1", "beat": 0.0, "color": "#d92e24"},
                      {"name": "Estrib 1", "beat": 4.0, "color": "#5761c6"}],
-        "stems": [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac"},
+        "stems": [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac", "color": "#2f6fe6"},
                   {"name": "Drums", "role": "drums", "file": "drums.flac"}],
     }
     second = read_json(library / "songs" / "self-esteem" / "song.json")
@@ -79,7 +79,7 @@ def test_two_songs(tmp_path, library, stems_dir, capsys):
     assert second["sections"][0]["color"] == "#3aa655"
     # Bass and keys are silent in the second song; the guitar only exists there.
     assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac"},
-                               {"name": "Lead Gtr", "role": "guitar", "file": "lead-gtr.flac"}]
+                               {"name": "Lead Gtr", "role": "guitar", "file": "lead-gtr.flac", "color": "#e0352b"}]
 
     for song in (first, second):
         folder = library / "songs" / song["id"]
@@ -178,7 +178,7 @@ def test_a_folder_per_song_takes_each_tempo_from_its_tempo_file(tmp_path, librar
     first = read_json(library / "songs" / "cancion-n-1" / "song.json")
     assert (first["bpm"], first["lengthBeats"], first["audioOffsetSeconds"]) == (80.0, 8.0, 0.0)
     assert [(s["name"], s["beat"]) for s in first["sections"]] == [("Canción Nº 1", 0.0), ("Estrib 1", 4.0)]
-    assert first["stems"] == [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac"},
+    assert first["stems"] == [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac", "color": "#2f6fe6"},
                               {"name": "Drums", "role": "drums", "file": "drums.flac"}]
     second = read_json(library / "songs" / "self-esteem" / "song.json")
     assert (second["bpm"], second["lengthBeats"]) == (160.0, 8.0)
@@ -403,7 +403,7 @@ def test_formats_soundfile_cannot_read_go_through_ffmpeg(tmp_path, library):
     markers = write_markers(tmp_path / "a.json", [{"beat": 0, "name": "{ One"}, {"beat": 4, "name": "}"}])
     assert main(["bitwig", str(markers), "--stems", str(stems), "--library", str(library)]) == 0
     song = read_json(library / "songs" / "one" / "song.json")
-    assert song["stems"] == [{"name": "Guitar", "role": "guitar", "file": "guitar.flac"}]
+    assert song["stems"] == [{"name": "Guitar", "role": "guitar", "file": "guitar.flac", "color": "#e0352b"}]
     assert sf.info(str(library / "songs" / "one" / "guitar.flac")).frames == 2 * RATE
 
 

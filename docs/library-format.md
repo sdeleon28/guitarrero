@@ -40,7 +40,7 @@ libraries.
   ],
   "stems": [
     { "name": "Drums",  "role": "drums",  "file": "drums.flac" },
-    { "name": "Guitar", "role": "guitar", "file": "guitar.flac" }
+    { "name": "Guitar", "role": "guitar", "file": "guitar.flac", "color": "#e0352b" }
   ]
 }
 ```
@@ -56,6 +56,14 @@ libraries.
 - `role` is one of `drums`, `bass`, `vocals`, `guitar`, `keys`, `click`,
   `other`, `mix`. Live guitar mode mutes everything; practice mode mutes
   nothing by default. `stems` may be empty (structure only).
+- A stem's `color` (optional) is the colour of its fader in the mixer. The prep
+  tool gives one to a stem whose name contains, in any case, one of these, the
+  first that matches winning: `bass` blue `#2f6fe6`, `vox` cyan `#00e0d6`,
+  `click` yellow `#f0d000`, `keys` light blue `#7ab8ff`, `glaze` magenta
+  `#e63cc8`, `maqueta` white `#f2f2f2`, `fx` dark cyan `#008a96`, `gtr` or
+  `guitar` red `#e0352b`. A stem without one is drawn in the mixer's neutral
+  grey. The colour can be changed in the app, which keeps its choice in
+  `user.json`.
 - Audio is FLAC (16 or 24 bit) or WAV, mono or stereo, any sample rate.
 - Unknown keys must be ignored by readers.
 

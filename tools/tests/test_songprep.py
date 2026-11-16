@@ -40,8 +40,8 @@ def test_stems_with_bpm_and_sections(tmp_path, library, stems_dir, capsys):
         "timeSignature": [3, 4], "lengthBeats": 16.0, "audioOffsetSeconds": 0.0,
         "sections": [{"name": "Intro", "beat": 0.0, "color": "#d92e24"},
                      {"name": "Tema", "beat": 8.0, "color": core.PALETTE[1]}],
-        "stems": [{"name": "Bass", "role": "bass", "file": "bass.flac"},
-                  {"name": "Click", "role": "click", "file": "click.flac"},
+        "stems": [{"name": "Bass", "role": "bass", "file": "bass.flac", "color": "#2f6fe6"},
+                  {"name": "Click", "role": "click", "file": "click.flac", "color": "#f0d000"},
                   {"name": "Drums", "role": "drums", "file": "drums.flac"}],
     }
     assert sorted(p.name for p in folder.iterdir()) == ["bass.flac", "click.flac", "drums.flac", "song.json"]

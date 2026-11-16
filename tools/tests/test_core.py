@@ -90,6 +90,17 @@ def test_infer_role(filename, role):
     assert role in core.ROLES
 
 
+@pytest.mark.parametrize("name, colour", [
+    ("BASS", "#2f6fe6"), ("Sub Bass", "#2f6fe6"), ("VOX-LEAD", "#00e0d6"), ("backing vox", "#00e0d6"),
+    ("CLICK", "#f0d000"), ("KEYS", "#7ab8ff"), ("GLAZE", "#e63cc8"), ("Maqueta", "#f2f2f2"),
+    ("FX", "#008a96"), ("sfx hits", "#008a96"), ("GTR L", "#e0352b"), ("Guitar Solo", "#e0352b"),
+    ("VOX FX", "#00e0d6"),            # the first of the list that matches
+    ("Drums", None), ("", None),
+])
+def test_stem_colour_by_what_the_name_contains(name, colour):
+    assert core.stem_colour(name) == colour
+
+
 def test_stem_names_and_audio_filenames():
     assert core.stem_display_name("lead_vox") == "Lead Vox"
     assert core.stem_display_name("Bass DI") == "Bass DI"
