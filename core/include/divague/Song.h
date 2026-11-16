@@ -15,12 +15,16 @@ struct Section
     std::uint32_t colour = 0x808080; // 0xRRGGBB
 };
 
+/// The colour of something that was not given one.
+constexpr std::uint32_t noColour = 0xff000000;
+
 /// One audio file of a song's backing.
 struct Stem
 {
     std::string name;
     std::string role;             // drums, bass, vocals, guitar, keys, click, other, mix
     std::string file;             // relative to the song's folder
+    std::uint32_t colour = noColour; // 0xRRGGBB of its fader in the mixer, when the import gave it one
 };
 
 /// An imported song: tempo, structure and backing audio. See docs/library-format.md.

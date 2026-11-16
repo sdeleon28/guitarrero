@@ -865,6 +865,18 @@ TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone"
     CHECK_NEAR (controller.session().stems().stemGain (1), 0.0, 1e-6);
     CHECK (controller.stemMix (1).mute);
 
+    // A fader is the colour its stem was imported with until the player picks another.
+    CHECK (controller.stemColour (0) == divague::noColour);
+    CHECK (controller.stemColour (1) == 0x2f6fe6);
+    CHECK (controller.stemColour (7) == divague::noColour);
+    mix.colour = 0xe63cc8;
+    controller.setStemMix (1, mix);
+    CHECK (controller.stemColour (1) == 0xe63cc8);
+    CHECK (controller.stemMix (1).mute);
+    mix.colour = divague::noColour;
+    controller.setStemMix (1, mix);
+    CHECK (controller.stemColour (1) == 0x2f6fe6);
+
     controller.setMode (Controller::Mode::live);
     CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
 
@@ -1227,7 +1239,9 @@ TEST_CASE ("Controller: a board saved in one song is recalled in another")
     controller.selectSong (1);
     CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
     controller.selectSlot (3);
+    controller.editSongData ([] (divague::SongUserData& data) { data.slots[1].colour = 0x00e0d6; });
     controller.loadBoard (id);
+    CHECK (controller.songData().slots[1].colour == 0x00e0d6);     // the board brings tones and levels, not colours
     CHECK (controller.slotTone (0)->id == "reggae-rhythm");
     CHECK (controller.slotTone (1)->id == "reggae-lead");
     CHECK (controller.slotTone (2)->id == "glass-clean");

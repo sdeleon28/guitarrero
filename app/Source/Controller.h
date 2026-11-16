@@ -181,6 +181,10 @@ public:
     divague::StemMix stemMix (int stemIndex) const;
     void setStemMix (int stemIndex, divague::StemMix mix);
 
+    /// The colour of a stem's fader: the player's choice, else the one the song
+    /// came with, else divague::noColour.
+    std::uint32_t stemColour (int stemIndex) const;
+
     // --- program change -----------------------------------------------------------
 
     /// Launches the song a program change asks for, or stops on program 0.

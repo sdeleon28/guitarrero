@@ -58,11 +58,11 @@ TEST_CASE ("SongData: a user.json is read in full")
     REQUIRE (parseSongUserData (R"({
         "format": 1,
         "programChange": 3,
-        "slots": [ { "tone": "rhythm-5150", "fader": 0.8 }, { "tone": "lead", "fader": 1.0 } ],
-        "guitars": { "fader": 0.7 },
+        "slots": [ { "tone": "rhythm-5150", "fader": 0.8, "color": "#e0352b" }, { "tone": "lead", "fader": 1.0 } ],
+        "guitars": { "fader": 0.7, "color": "#f0d000" },
         "switches": [ { "beat": 64.0, "slot": 1 }, { "beat": 0.0, "slot": 0 }, { "beat": 96.0, "slot": 0 } ],
         "automation": [ { "slot": 1, "param": "delay.mix", "points": [ [72.0, 0.4], [64.0, 0.0] ] } ],
-        "stems": { "drums.flac": { "gain": 0.8, "mute": false }, "guitar.flac": { "mute": true } }
+        "stems": { "drums.flac": { "gain": 0.8, "mute": false, "color": "#2f6fe6" }, "guitar.flac": { "mute": true } }
     })", data));
 
     CHECK (data.programChange == 3);
@@ -71,6 +71,14 @@ TEST_CASE ("SongData: a user.json is read in full")
     CHECK_NEAR (data.slots[0].fader, 0.8, 1e-6);
     CHECK (data.slots[1].tone == "lead");
     CHECK_NEAR (data.guitarFader, 0.7, 1e-6);
+
+    // The colours the player gave the mixer's faders; the rest keep the ones they come with.
+    CHECK (data.slots[0].colour == 0xe0352b);
+    CHECK (data.slots[1].colour == noColour);
+    CHECK (data.guitarColour == 0xf0d000);
+    CHECK (data.stemMix ("drums.flac").colour == 0x2f6fe6);
+    CHECK (data.stemMix ("guitar.flac").colour == noColour);
+    CHECK (data.stemMix ("never-saved.flac").colour == noColour);
 
     // Sorted, and the opening "slot 0" switch says nothing so it is gone.
     CHECK_SWITCHES (data.switches, { { 64.0, 1 }, { 96.0, 0 } });
@@ -112,9 +120,12 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     data.programChange = 12;
     data.slots = { { "a", 0.5f }, { "", 1.0f }, { "c", 2.0f } };
     data.guitarFader = 1.5f;
+    data.slots[2].colour = 0x00e0d6;
+    data.guitarColour = 0x000000;                   // black is a colour like any other
     data.switches = { { 16.0, 2 }, { 32.5, 0 } };
     data.lanes = { { 0, "volume.level", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverb.on", { { 16.0, 1.0f } } } };
     data.stems["drums.flac"] = { 0.25f, true };
+    data.stems["keys.flac"].colour = 0x7ab8ff;
 
     SongUserData again;
     REQUIRE (parseSongUserData (toJson (data), again));
@@ -123,6 +134,12 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     CHECK (again.slots[1].tone.empty());
     CHECK_NEAR (again.slots[2].fader, 2.0, 1e-6);
     CHECK_NEAR (again.guitarFader, 1.5, 1e-6);
+    CHECK (again.slots[0].colour == noColour);
+    CHECK (again.slots[2].colour == 0x00e0d6);
+    CHECK (again.guitarColour == 0x000000);
+    CHECK (again.stemMix ("drums.flac").colour == noColour);
+    CHECK (again.stemMix ("keys.flac").colour == 0x7ab8ff);
+    CHECK_NEAR (again.stemMix ("keys.flac").gain, 1.0, 1e-6);
     CHECK_SWITCHES (again.switches, { { 16.0, 2 }, { 32.5, 0 } });
     REQUIRE (again.lanes.size() == 2);
     CHECK (again.lanes[1].param == "reverb.on");
@@ -136,8 +153,8 @@ TEST_CASE ("SongData: bad values are dropped or brought into range")
     SongUserData data;
     REQUIRE (parseSongUserData (R"({
         "programChange": 900,
-        "slots": [ {"tone":"a","fader":-2}, "junk", {"tone":"c"}, {"tone":"d"}, {"tone":"e"}, {"tone":"f"} ],
-        "guitars": { "fader": 99 },
+        "slots": [ {"tone":"a","fader":-2,"color":"red"}, "junk", {"tone":"c"}, {"tone":"d"}, {"tone":"e"}, {"tone":"f"} ],
+        "guitars": { "fader": 99, "color": 7 },
         "switches": [ { "beat": 8, "slot": 9 }, { "beat": -4, "slot": 1 }, { "slot": 2 }, "junk", { "beat": 4, "slot": 2 } ],
         "automation": [
             { "slot": 7, "param": "gain", "points": [[0, 0.5]] },
@@ -146,7 +163,7 @@ TEST_CASE ("SongData: bad values are dropped or brought into range")
             { "slot": 0, "param": "gain", "points": [[4, 7.0], [2, -1.0], ["x", 1], [1]] },
             { "slot": 0, "param": "gain", "points": [[0, 0.1]] }
         ],
-        "stems": { "a.flac": { "gain": 99 }, "b.flac": "junk" }
+        "stems": { "a.flac": { "gain": 99, "color": "#12345" }, "b.flac": "junk" }
     })", data));
 
     CHECK (data.programChange == 0);
@@ -154,6 +171,9 @@ TEST_CASE ("SongData: bad values are dropped or brought into range")
     CHECK_NEAR (data.slots[0].fader, 0.0, 1e-6);
     CHECK (data.slots[1].tone.empty());
     CHECK_NEAR (data.guitarFader, 4.0, 1e-6);
+    CHECK (data.slots[0].colour == noColour);
+    CHECK (data.guitarColour == noColour);
+    CHECK (data.stemMix ("a.flac").colour == noColour);
     CHECK_SWITCHES (data.switches, { { 0.0, 1 }, { 4.0, 2 } });
 
     REQUIRE (data.lanes.size() == 1); // the first usable gain lane; the duplicate is ignored

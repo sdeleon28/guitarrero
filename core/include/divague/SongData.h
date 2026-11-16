@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "Song.h"
 #include "SongGrid.h"
 #include "Tone.h"
 
@@ -12,8 +13,9 @@ namespace divague
 {
 
 /// Everything the app adds to an imported song (songs/<id>/user.json): which
-/// tones it uses, when they switch, parameter automation, the practice mix and
-/// the program change that launches it. See docs/library-format.md.
+/// tones it uses, when they switch, parameter automation, the practice mix, the
+/// colours of the mixer's faders and the program change that launches it. See
+/// docs/library-format.md.
 ///
 /// Automation written before tones became chains named controls differently
 /// ("delayMix"); it is converted to keys ("delay.mix") when read.
@@ -24,6 +26,7 @@ struct SlotAssignment
 {
     std::string tone;      // id of a tone in the library; empty for an unused slot
     float fader = 1.0f;    // linear mix level, not automatable
+    std::uint32_t colour = noColour;   // of its fader in the mixer, when the player chose one
 };
 
 /// From this beat on, this slot is live.
@@ -51,6 +54,7 @@ struct StemMix
 {
     float gain = 1.0f;
     bool mute = false;
+    std::uint32_t colour = noColour;   // of its fader, when the player chose one over the song's own
 };
 
 struct SongUserData
@@ -58,6 +62,7 @@ struct SongUserData
     int programChange = 0;                       // 1..127, or 0 for none
     std::vector<SlotAssignment> slots;           // at most maxSongSlots
     float guitarFader = 1.0f;                    // the level of the tones as a group, on top of each slot's own
+    std::uint32_t guitarColour = noColour;       // of the group's fader, when the player chose one
     std::vector<ToneSwitch> switches;            // sorted by beat
     std::vector<AutomationLane> lanes;
     std::map<std::string, StemMix> stems;        // keyed by stem file

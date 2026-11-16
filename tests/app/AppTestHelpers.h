@@ -73,7 +73,7 @@ inline void addSong (const juce::File& root, const std::string& id, const std::s
     song.lengthBeats = lengthBeats;
     song.sections = { { "Verse", 0.0, 0x5761c6 }, { "Chorus", lengthBeats / 2.0, 0xe8a016 } };
     if (withStems)
-        song.stems = { { "Drums", "drums", "drums.wav" }, { "Bass", "bass", "bass.wav" } };
+        song.stems = { { "Drums", "drums", "drums.wav" }, { "Bass", "bass", "bass.wav", 0x2f6fe6 } };
 
     const auto folder = root.getChildFile ("songs").getChildFile (juce::String (id));
     folder.createDirectory();

@@ -105,6 +105,7 @@ bool parseSong (const std::string& text, Song& song, std::string* errorMessage)
             stem.file = jsonutil::stringOr (item, "file");
             stem.name = jsonutil::stringOr (item, "name", stem.file);
             stem.role = jsonutil::stringOr (item, "role", "other");
+            stem.colour = parseColour (jsonutil::stringOr (item, "color"), noColour);
             // A stem lives next to song.json; anything that could point elsewhere is dropped.
             if (stem.file.empty() || stem.file.find ('/') != std::string::npos || stem.file.find ('\\') != std::string::npos
                 || stem.file.front() == '.')
@@ -135,7 +136,12 @@ std::string toJson (const Song& song)
 
     Json stems = Json::array();
     for (const auto& stem : song.stems)
-        stems.push_back ({ { "name", stem.name }, { "role", stem.role }, { "file", stem.file } });
+    {
+        Json item = { { "name", stem.name }, { "role", stem.role }, { "file", stem.file } };
+        if (stem.colour != noColour)
+            item["color"] = colourToString (stem.colour);
+        stems.push_back (std::move (item));
+    }
     doc["stems"] = std::move (stems);
 
     return jsonutil::write (doc);

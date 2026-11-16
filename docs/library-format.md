@@ -84,14 +84,14 @@ keeps its tones and automation.
   "programChange": 3,
   "slots": [
     { "tone": "rhythm-5150", "fader": 0.8 },
-    { "tone": "lead", "fader": 1.0 }
+    { "tone": "lead", "fader": 1.0, "color": "#f0d000" }
   ],
-  "guitars": { "fader": 0.9 },
+  "guitars": { "fader": 0.9, "color": "#e0352b" },
   "switches": [ { "beat": 0.0, "slot": 0 }, { "beat": 64.0, "slot": 1 } ],
   "automation": [
     { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
   ],
-  "stems": { "drums.flac": { "gain": 0.8, "mute": false } }
+  "stems": { "drums.flac": { "gain": 0.8, "mute": false, "color": "#2f6fe6" } }
 }
 ```
 
@@ -110,6 +110,9 @@ keeps its tones and automation.
   whose block the tone no longer has is kept but not played. Lanes written
   before chains existed (`delayMix`) are converted when read.
 - `stems` holds the practice mix, keyed by stem file.
+- `color`, on a slot, on `guitars` or on a stem, is the colour the player gave
+  that fader in the mixer. Left out, a stem's fader is the colour its
+  `song.json` gives it and the tones' faders are red.
 
 ## tones/<id>.json
 

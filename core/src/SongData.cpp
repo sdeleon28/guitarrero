@@ -54,13 +54,17 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
             {
                 slot.tone = jsonutil::stringOr (item, "tone");
                 slot.fader = std::clamp ((float) jsonutil::numberOr (item, "fader", 1.0), 0.0f, 4.0f);
+                slot.colour = parseColour (jsonutil::stringOr (item, "color"), noColour);
             }
             d.slots.push_back (std::move (slot));
         }
     }
 
     if (const auto guitars = doc.find ("guitars"); guitars != doc.end() && guitars->is_object())
+    {
         d.guitarFader = std::clamp ((float) jsonutil::numberOr (*guitars, "fader", 1.0), 0.0f, 4.0f);
+        d.guitarColour = parseColour (jsonutil::stringOr (*guitars, "color"), noColour);
+    }
 
     if (const auto switches = doc.find ("switches"); switches != doc.end() && switches->is_array())
         for (const auto& item : *switches)
@@ -105,6 +109,7 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
             StemMix mix;
             mix.gain = std::clamp ((float) jsonutil::numberOr (item, "gain", 1.0), 0.0f, 4.0f);
             mix.mute = jsonutil::boolOr (item, "mute", false);
+            mix.colour = parseColour (jsonutil::stringOr (item, "color"), noColour);
             d.stems[file] = mix;
         }
     }
@@ -123,11 +128,21 @@ std::string toJson (const SongUserData& data)
 
     Json slots = Json::array();
     for (const auto& slot : data.slots)
-        slots.push_back ({ { "tone", slot.tone }, { "fader", slot.fader } });
+    {
+        Json item = { { "tone", slot.tone }, { "fader", slot.fader } };
+        if (slot.colour != noColour)
+            item["color"] = colourToString (slot.colour);
+        slots.push_back (std::move (item));
+    }
     doc["slots"] = std::move (slots);
 
-    if (data.guitarFader != 1.0f)
-        doc["guitars"] = { { "fader", data.guitarFader } };
+    if (data.guitarFader != 1.0f || data.guitarColour != noColour)
+    {
+        Json guitars = { { "fader", data.guitarFader } };
+        if (data.guitarColour != noColour)
+            guitars["color"] = colourToString (data.guitarColour);
+        doc["guitars"] = std::move (guitars);
+    }
 
     Json switches = Json::array();
     for (const auto& s : data.switches)
@@ -148,7 +163,11 @@ std::string toJson (const SongUserData& data)
 
     Json stems = Json::object();
     for (const auto& [file, mix] : data.stems)
+    {
         stems[file] = { { "gain", mix.gain }, { "mute", mix.mute } };
+        if (mix.colour != noColour)
+            stems[file]["color"] = colourToString (mix.colour);
+    }
     doc["stems"] = std::move (stems);
 
     return jsonutil::write (doc);

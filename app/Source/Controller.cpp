@@ -623,7 +623,14 @@ void Controller::loadBoard (const std::string& boardId)
         return;
 
     const auto slots = board->slots;
-    editSongData ([&slots] (divague::SongUserData& data) { data.slots = slots; });
+    editSongData ([&slots] (divague::SongUserData& data)
+    {
+        // A fader's colour belongs to the song's mixer, not to the board.
+        const auto before = data.slots;
+        data.slots = slots;
+        for (size_t i = 0; i < data.slots.size() && i < before.size(); ++i)
+            data.slots[i].colour = before[i].colour;
+    });
 
     // The live slot may now be empty, or hold something else entirely: start on the board's first tone.
     for (int i = 0; i < slotCount(); ++i)
@@ -965,6 +972,14 @@ void Controller::setStemMix (int stemIndex, divague::StemMix mix)
     host.session().stems().setStemGain (stemIndex, mix.mute ? 0.0f : mix.gain);
     dataDirty = true;
     saveSongDataSoon();
+}
+
+std::uint32_t Controller::stemColour (int stemIndex) const
+{
+    if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
+        return divague::noColour;
+    const auto chosen = stemMix (stemIndex).colour;
+    return chosen != divague::noColour ? chosen : currentSong.stems[(size_t) stemIndex].colour;
 }
 
 void Controller::applyStemMix()

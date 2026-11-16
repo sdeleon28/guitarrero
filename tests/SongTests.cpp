@@ -18,7 +18,7 @@ static const char* const comeOutAndPlay = R"({
   ],
   "stems": [
     { "name": "Drums",  "role": "drums",  "file": "drums.flac" },
-    { "name": "Guitar", "role": "guitar", "file": "guitar.flac" }
+    { "name": "Guitar", "role": "guitar", "file": "guitar.flac", "color": "#E0352B" }
   ],
   "somethingFromTheFuture": true
 })";
@@ -47,6 +47,8 @@ TEST_CASE ("Song: a song.json is read in full")
     CHECK (song.stems[0].name == "Drums");
     CHECK (song.stems[1].role == "guitar");
     CHECK (song.stems[1].file == "guitar.flac");
+    CHECK (song.stems[1].colour == 0xe0352b);
+    CHECK (song.stems[0].colour == noColour);           // the import had no colour for it
 }
 
 TEST_CASE ("Song: writing and reading back gives the same song")
@@ -65,6 +67,9 @@ TEST_CASE ("Song: writing and reading back gives the same song")
     CHECK (second.sections[1].colour == first.sections[1].colour);
     REQUIRE (second.stems.size() == first.stems.size());
     CHECK (second.stems[0].file == first.stems[0].file);
+    CHECK (second.stems[0].colour == noColour);
+    CHECK (second.stems[1].colour == 0xe0352b);
+    CHECK (toJson (first).find ("#e0352b") != std::string::npos);
 }
 
 TEST_CASE ("Song: unusable documents are rejected with a reason")
@@ -131,6 +136,7 @@ TEST_CASE ("Song: stems that point outside the song folder are dropped")
     CHECK (song.stems[0].file == "ok.flac");
     CHECK (song.stems[0].name == "ok.flac");
     CHECK (song.stems[0].role == "other");
+    CHECK (song.stems[0].colour == noColour);
 }
 
 TEST_CASE ("Song: bars follow the time signature")
