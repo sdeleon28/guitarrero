@@ -253,8 +253,45 @@ AudioHost::Status AudioHost::getStatus() const
     return s;
 }
 
+juce::String AudioHost::currentRoute (juce::AudioIODevice* device) const
+{
+   #if JUCE_IOS
+    juce::ignoreUnused (device);
+    return juce::String (routing::describeRoute());
+   #else
+    if (device == nullptr)
+        return {};
+    return device->getName() + " | " + device->getInputChannelNames().joinIntoString (", ")
+           + " > " + device->getOutputChannelNames().joinIntoString (", ");
+   #endif
+}
+
+void AudioHost::routeIs (const juce::String& route)
+{
+    if (route.isEmpty())
+        return;
+
+    const juce::ScopedLock sl (routeLock);
+    if (route != lastRoute)
+    {
+        // Whatever the audio goes through now, it is not what the player unmuted.
+        lastRoute = route;
+        muted.store (true);
+    }
+}
+
+void AudioHost::audioDeviceError (const juce::String&)
+{
+    // iOS says so the moment the route changes, before the device restarts on the new one:
+    // an unplugged interface must not get to play the phone's microphone through its speaker.
+   #if JUCE_IOS
+    routeIs (currentRoute (nullptr));
+   #endif
+}
+
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
+    routeIs (currentRoute (device));
     audioSession.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
     latencyMeter.prepare (device->getCurrentSampleRate());
     pitchTuner.prepare (device->getCurrentSampleRate());

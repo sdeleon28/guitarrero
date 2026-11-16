@@ -78,6 +78,13 @@ public:
     void setMuted (bool shouldMute) noexcept { muted.store (shouldMute); }
     bool isMuted() const noexcept { return muted.load(); }
 
+    /// Tells the host what the audio is going through now: the devices and ports
+    /// in use, by name. When that is not what it was, as when the interface is
+    /// unplugged and the system falls back on a microphone and the speakers,
+    /// the host mutes. Called by the host itself whenever the device restarts
+    /// or reports trouble.
+    void routeIs (const juce::String& route);
+
     void setBufferSize (int samples);
     int getBufferSize() const;
 
@@ -104,11 +111,13 @@ private:
                                            int numSamples, const juce::AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart (juce::AudioIODevice*) override;
     void audioDeviceStopped() override {}
+    void audioDeviceError (const juce::String& message) override;
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void timerCallback() override;
 
     juce::String loadAssets();
     void openMidiInputs();
+    juce::String currentRoute (juce::AudioIODevice*) const;
 
     divague::Resources bundled;
     divague::Session audioSession;
@@ -120,5 +129,7 @@ private:
     std::atomic<int> activeInputs { 0 };
     std::vector<float> scratchLeft, scratchRight, silence;
     float muteGain = 0.0f;
+    juce::CriticalSection routeLock;
+    juce::String lastRoute;
     bool assetsLoaded = false;
 };

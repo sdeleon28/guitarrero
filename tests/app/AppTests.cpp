@@ -649,6 +649,35 @@ TEST_CASE ("Controller: auditioning a tone borrows the live slot and gives it ba
     CHECK (controller.slotTone (0)->id != lead);     // the song was never changed
 }
 
+TEST_CASE ("AudioHost: mutes when the audio stops going through what the player unmuted")
+{
+    Rig rig;
+    auto& host = *rig.host;
+    CHECK (host.isMuted());                         // as always at the start
+
+    host.routeIs ("XR18 > XR18");
+    host.setMuted (false);
+
+    // The device restarting on the same route, as when the buffer size changes, leaves things alone.
+    host.routeIs ("XR18 > XR18");
+    host.routeIs ({});
+    CHECK (! host.isMuted());
+
+    // The interface is unplugged, and the phone falls back on its own microphone and speaker.
+    host.routeIs ("iPhone Microphone > Speaker");
+    CHECK (host.isMuted());
+
+    // Plugging it back in is a change too: only the player unmutes.
+    host.setMuted (false);
+    host.routeIs ("XR18 > XR18");
+    CHECK (host.isMuted());
+
+    // So is the output alone changing.
+    host.setMuted (false);
+    host.routeIs ("XR18 > Headphones");
+    CHECK (host.isMuted());
+}
+
 TEST_CASE ("Controller: a program change launches its song from the MIDI thread")
 {
     Rig rig;
