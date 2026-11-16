@@ -117,6 +117,10 @@ def existing_stems(library: Path, song_id: str) -> list[dict]:
             if isinstance(s, dict) and isinstance(s.get("file"), str) and (folder / s["file"]).is_file()]
 
 
+def has_song(library: Path, song_id: str) -> bool:
+    return (songs_dir(library) / song_id / "song.json").is_file()
+
+
 def existing_bpm(library: Path, song_id: str) -> float | None:
     """Tempo of a song already in the library."""
     song = _read_json(songs_dir(library) / song_id / "song.json")

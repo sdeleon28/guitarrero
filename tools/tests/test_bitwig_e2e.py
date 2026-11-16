@@ -208,21 +208,32 @@ def test_a_tempo_that_does_not_fit_the_length_of_the_stems_is_pointed_out(
     assert "'Canción Nº 1' lasts" not in out
 
 
-def test_a_song_without_a_folder_keeps_its_audio_and_tempo(tmp_path, library, song_folders, capsys):
-    run_two_songs(tmp_path, library, song_folders)
+def test_a_song_without_a_folder_is_skipped(tmp_path, library, song_folders, capsys):
     shutil.rmtree(song_folders / "self esteem")
-    for stale in ("Bass DI.wav", "Silent Keys.wav"):
-        (song_folders / "CANCION N 1" / stale).unlink()
-    write_audio(song_folders / "CANCION N 1" / "Drums.wav", tone(4, 220))
-    (song_folders / "CANCION N 1" / "tempo.txt").write_text("120")
-    capsys.readouterr()
     run_two_songs(tmp_path, library, song_folders)
 
-    assert read_json(library / "songs" / "cancion-n-1" / "song.json")["bpm"] == 120.0
-    second = read_json(library / "songs" / "self-esteem" / "song.json")
-    assert second["bpm"] == 160.0 and [s["file"] for s in second["stems"]] == ["drums.flac"]
-    assert sf.info(str(library / "songs" / "self-esteem" / "drums.flac")).frames == int(3.25 * RATE)
-    assert "no folder for 'Self Esteem'" in capsys.readouterr().out
+    assert [p.name for p in (library / "songs").iterdir()] == ["cancion-n-1"]
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["cancion-n-1"]
+    out = capsys.readouterr().out
+    assert "self-esteem: skipped, no folder of stems for 'Self Esteem'" in out
+    assert "setlist setlist-niceto: 1 songs" in out
+
+
+def test_a_skipped_song_already_in_the_library_is_left_as_it_is(tmp_path, library, song_folders):
+    run_two_songs(tmp_path, library, song_folders)
+    before = snapshot(library / "songs" / "self-esteem")
+    shutil.rmtree(song_folders / "self esteem")
+    (song_folders / "CANCION N 1" / "tempo.txt").write_text("84")
+    renamed = [dict(m, name="Puente") if m["name"] in ("Estrib 1", "Solo") else m for m in TWO_SONGS]
+    markers = write_markers(tmp_path / "Setlist Niceto.json", renamed)
+    assert main(["bitwig", str(markers), "--stems", str(song_folders), "--library", str(library),
+                 "--replace-setlist"]) == 0
+
+    first = read_json(library / "songs" / "cancion-n-1" / "song.json")
+    assert first["bpm"] == 84.0 and first["sections"][1]["name"] == "Puente"
+    assert snapshot(library / "songs" / "self-esteem") == before
+    # It is still a song of this project, so a setlist written now has it in its place.
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["cancion-n-1", "self-esteem"]
 
 
 def test_markers_only_reimport_keeps_the_tempo_of_the_audio(tmp_path, library, song_folders):

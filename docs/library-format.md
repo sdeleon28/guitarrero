@@ -213,7 +213,10 @@ therefore reads the stems in one of two layouts:
   whole, so they may ring out past the `}` marker. `tempo.txt` holds the song's
   tempo in beats per minute and nothing else (`85`, `92.5`; a decimal comma and
   a trailing `bpm` are accepted) and `bpm` is not used. The tempo has to be
-  constant within the song.
+  constant within the song. A song of the export that has no folder is
+  skipped: nothing is written for it, what the library already holds of it
+  stays as it is, and a setlist written by that run lists it only if the
+  library has it.
 - With bounces of the whole timeline, each is cut to every song at `bpm`,
   which only suits a project with a single tempo.
 

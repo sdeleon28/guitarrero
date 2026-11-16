@@ -12,7 +12,8 @@ from .core import PrepError
 
 def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
         setlist_name: str | None = None, replace_setlist: bool = False, say=print) -> dict:
-    """Returns {'songs': [song ids in timeline order], 'setlist': id or None}."""
+    """Returns {'songs': [ids of the project's songs in the library, in timeline order],
+    'setlist': id or None}."""
     markers_path = Path(markers_path)
     try:
         with open(markers_path, encoding="utf-8") as handle:
@@ -45,18 +46,23 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
             else:
                 raise PrepError(f"no audio files in {stems_dir}")
 
+        in_library = []
         for span, song_id in zip(spans, song_ids):
             bpm, stems = project.bpm, None
             if song_files is None:
                 length_beats, cut = _cut(span, project.bpm, timeline, say)
                 stems = cut if stems_dir is not None else None
-            else:
+            elif song_id in song_files:
                 length_beats = span.end_beat - span.start_beat
-                if song_id in song_files:
-                    bpm, files = song_files[song_id]
-                    stems = _whole(span, length_beats, bpm, files, Path(workdir), say)
-                else:
-                    say(f"    no folder for '{span.title}': structure only")
+                bpm, files = song_files[song_id]
+                stems = _whole(span, length_beats, bpm, files, Path(workdir), say)
+            else:
+                # Not bounced (yet): whatever the library holds of this song stays as it is.
+                say(f"  {song_id}: skipped, no folder of stems for '{span.title}'")
+                if library.has_song(library_dir, song_id):
+                    in_library.append(song_id)
+                continue
+            in_library.append(song_id)
             if stems is None:
                 # No new audio: update the structure, keep the audio of an earlier import
                 # and the tempo it was imported at.
@@ -76,15 +82,15 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
     if has_songs:
         name = setlist_name or project.name
         setlist_id = core.slugify(name) or "setlist"
-        outcome = library.write_setlist(library_dir, core.build_setlist(setlist_id, name, song_ids),
+        outcome = library.write_setlist(library_dir, core.build_setlist(setlist_id, name, in_library),
                                         replace_setlist)
         if outcome == "kept":
             say(f"  setlist {setlist_id} already exists; left untouched "
                 "(pass --replace-setlist to overwrite it)")
         else:
-            say(f"  setlist {setlist_id}: {len(song_ids)} songs"
+            say(f"  setlist {setlist_id}: {len(in_library)} songs"
                 + ("" if outcome == "written" else " (unchanged)"))
-    return {"songs": song_ids, "setlist": setlist_id}
+    return {"songs": in_library, "setlist": setlist_id}
 
 
 def _song_files(folders: list[Path], spans, song_ids: list[str],

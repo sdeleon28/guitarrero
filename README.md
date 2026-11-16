@@ -76,9 +76,10 @@ which the Mac app, the prep tool and GroupCtl share.
    plus a setlist in project order; a project without them becomes a single
    song. Markers become sections and keep their colours. Each song has its own
    `tempo.txt`, holding just a number such as `92.5`, so the project may change
-   tempo from one song to the next. A song with no folder is brought in as structure
-   alone and keeps the audio it already had; leave `--stems` out to do that
-   for every song.
+   tempo from one song to the next. A song with no folder is skipped: bounce a few
+   songs at a time and run the command again as more are ready. Leave
+   `--stems` out to bring in the structure of every song alone, keeping the
+   audio and tempo each already had.
 
    A project with a single tempo can instead be bounced once, from the start
    of the timeline, with the stems directly in the folder: each is cut to
