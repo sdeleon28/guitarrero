@@ -461,7 +461,16 @@ void Controller::setSlotFader (int slot, float gain)
         return;
     // Straight to the rack for a smooth move; the song is saved shortly after.
     currentData.slots[(size_t) slot].fader = gain;
-    host.session().rack().setFader (slot, gain);
+    host.session().rack().setFader (slot, gain * currentData.guitarFader);
+    dataDirty = true;
+    saveSongDataSoon();
+}
+
+void Controller::setGuitarFader (float gain)
+{
+    currentData.guitarFader = gain;
+    for (int i = 0; i < (int) currentData.slots.size() && i < slotCount(); ++i)
+        host.session().rack().setFader (i, currentData.slots[(size_t) i].fader * gain);
     dataDirty = true;
     saveSongDataSoon();
 }

@@ -57,6 +57,7 @@ struct SongUserData
 {
     int programChange = 0;                       // 1..127, or 0 for none
     std::vector<SlotAssignment> slots;           // at most maxSongSlots
+    float guitarFader = 1.0f;                    // the level of the tones as a group, on top of each slot's own
     std::vector<ToneSwitch> switches;            // sorted by beat
     std::vector<AutomationLane> lanes;
     std::map<std::string, StemMix> stems;        // keyed by stem file

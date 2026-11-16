@@ -59,6 +59,9 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
+    if (const auto guitars = doc.find ("guitars"); guitars != doc.end() && guitars->is_object())
+        d.guitarFader = std::clamp ((float) jsonutil::numberOr (*guitars, "fader", 1.0), 0.0f, 4.0f);
+
     if (const auto switches = doc.find ("switches"); switches != doc.end() && switches->is_array())
         for (const auto& item : *switches)
             if (item.is_object() && item.contains ("beat") && item["beat"].is_number())
@@ -106,7 +109,7 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
-    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "switches", "automation", "stems" });
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "switches", "automation", "stems" });
     data = std::move (d);
     return true;
 }
@@ -122,6 +125,9 @@ std::string toJson (const SongUserData& data)
     for (const auto& slot : data.slots)
         slots.push_back ({ { "tone", slot.tone }, { "fader", slot.fader } });
     doc["slots"] = std::move (slots);
+
+    if (data.guitarFader != 1.0f)
+        doc["guitars"] = { { "fader", data.guitarFader } };
 
     Json switches = Json::array();
     for (const auto& s : data.switches)

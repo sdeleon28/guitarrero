@@ -59,6 +59,7 @@ TEST_CASE ("SongData: a user.json is read in full")
         "format": 1,
         "programChange": 3,
         "slots": [ { "tone": "rhythm-5150", "fader": 0.8 }, { "tone": "lead", "fader": 1.0 } ],
+        "guitars": { "fader": 0.7 },
         "switches": [ { "beat": 64.0, "slot": 1 }, { "beat": 0.0, "slot": 0 }, { "beat": 96.0, "slot": 0 } ],
         "automation": [ { "slot": 1, "param": "delay.mix", "points": [ [72.0, 0.4], [64.0, 0.0] ] } ],
         "stems": { "drums.flac": { "gain": 0.8, "mute": false }, "guitar.flac": { "mute": true } }
@@ -69,6 +70,7 @@ TEST_CASE ("SongData: a user.json is read in full")
     CHECK (data.slots[0].tone == "rhythm-5150");
     CHECK_NEAR (data.slots[0].fader, 0.8, 1e-6);
     CHECK (data.slots[1].tone == "lead");
+    CHECK_NEAR (data.guitarFader, 0.7, 1e-6);
 
     // Sorted, and the opening "slot 0" switch says nothing so it is gone.
     CHECK_SWITCHES (data.switches, { { 64.0, 1 }, { 96.0, 0 } });
@@ -97,6 +99,8 @@ TEST_CASE ("SongData: an empty document is an empty song")
     REQUIRE (parseSongUserData ("{}", data));
     CHECK (data.programChange == 0);
     CHECK (data.slots.empty());
+    CHECK_NEAR (data.guitarFader, 1.0, 1e-6);
+    CHECK (toJson (data).find ("guitars") == std::string::npos);    // nothing to say about a group left at unity
     CHECK (data.switches.empty());
     CHECK (data.lanes.empty());
     CHECK (data.stems.empty());
@@ -107,6 +111,7 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     SongUserData data;
     data.programChange = 12;
     data.slots = { { "a", 0.5f }, { "", 1.0f }, { "c", 2.0f } };
+    data.guitarFader = 1.5f;
     data.switches = { { 16.0, 2 }, { 32.5, 0 } };
     data.lanes = { { 0, "volume.level", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverb.on", { { 16.0, 1.0f } } } };
     data.stems["drums.flac"] = { 0.25f, true };
@@ -117,6 +122,7 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     REQUIRE (again.slots.size() == 3);
     CHECK (again.slots[1].tone.empty());
     CHECK_NEAR (again.slots[2].fader, 2.0, 1e-6);
+    CHECK_NEAR (again.guitarFader, 1.5, 1e-6);
     CHECK_SWITCHES (again.switches, { { 16.0, 2 }, { 32.5, 0 } });
     REQUIRE (again.lanes.size() == 2);
     CHECK (again.lanes[1].param == "reverb.on");
@@ -131,6 +137,7 @@ TEST_CASE ("SongData: bad values are dropped or brought into range")
     REQUIRE (parseSongUserData (R"({
         "programChange": 900,
         "slots": [ {"tone":"a","fader":-2}, "junk", {"tone":"c"}, {"tone":"d"}, {"tone":"e"}, {"tone":"f"} ],
+        "guitars": { "fader": 99 },
         "switches": [ { "beat": 8, "slot": 9 }, { "beat": -4, "slot": 1 }, { "slot": 2 }, "junk", { "beat": 4, "slot": 2 } ],
         "automation": [
             { "slot": 7, "param": "gain", "points": [[0, 0.5]] },
@@ -146,6 +153,7 @@ TEST_CASE ("SongData: bad values are dropped or brought into range")
     REQUIRE (data.slots.size() == 4);
     CHECK_NEAR (data.slots[0].fader, 0.0, 1e-6);
     CHECK (data.slots[1].tone.empty());
+    CHECK_NEAR (data.guitarFader, 4.0, 1e-6);
     CHECK_SWITCHES (data.switches, { { 0.0, 1 }, { 4.0, 2 } });
 
     REQUIRE (data.lanes.size() == 1); // the first usable gain lane; the duplicate is ignored

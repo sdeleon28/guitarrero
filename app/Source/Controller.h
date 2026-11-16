@@ -89,6 +89,10 @@ public:
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
 
+    /// The level of the song's tones as a group, on top of each slot's own.
+    float guitarFader() const noexcept { return currentData.guitarFader; }
+    void setGuitarFader (float gain);
+
     /// The running chain of a slot, or nullptr for an empty slot.
     std::shared_ptr<divague::Chain> slotChain (int slot) const;
 

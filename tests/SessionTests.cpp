@@ -140,6 +140,7 @@ TEST_CASE ("Session: preparing a song builds its tones and looks its automation 
 {
     SongUserData data = withSlots ({ "clean", "does-not-exist", "driven" });
     data.slots[2].fader = 0.5f;
+    data.guitarFader = 0.5f;
     data.switches = { { 16.0, 2 }, { 8.0, 1 } };
     data.lanes.push_back ({ 0, "volume.level", { { 4.0, 0.9f } } });
     data.lanes.push_back ({ 0, "delay.on", { { 4.0, 1.0f } } });
@@ -160,8 +161,8 @@ TEST_CASE ("Session: preparing a song builds its tones and looks its automation 
     REQUIRE (prepared->chains[2] != nullptr);
     CHECK (prepared->chains[3] == nullptr);
     CHECK (prepared->chains[2]->findBlock ("boost") >= 0);              // the driven tone's own chain
-    CHECK_NEAR (prepared->faders[2], 0.5, 1e-6);
-    CHECK_NEAR (prepared->faders[0], 1.0, 1e-6);
+    CHECK_NEAR (prepared->faders[2], 0.25, 1e-6);   // its own level and the group's
+    CHECK_NEAR (prepared->faders[0], 0.5, 1e-6);
 
     REQUIRE (prepared->automation != nullptr);
     REQUIRE (prepared->automation->switches.size() == 2);

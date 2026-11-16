@@ -598,6 +598,20 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
     CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
 
+    // The group fader moves every tone, each keeping its own level under it.
+    CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
+    controller.setGuitarFader (0.5f);
+    CHECK_NEAR (controller.guitarFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().rack().fader (1), 0.25, 1e-6);
+    CHECK_NEAR (controller.session().rack().fader (0), 0.5, 1e-6);
+    controller.setSlotFader (1, 1.0f);
+    CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
+    controller.assignTone (2, lead);                 // the song goes to the session again: the group still holds
+    CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
+    controller.setGuitarFader (1.0f);
+    controller.setSlotFader (1, 0.5f);
+
     // Give the tone another amp and an extra block while it sits in the slot: the slot gets a new chain.
     const auto before = controller.slotChain (1);
     controller.editTone (lead, [] (divague::Tone& t)

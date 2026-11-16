@@ -86,6 +86,7 @@ keeps its tones and automation.
     { "tone": "rhythm-5150", "fader": 0.8 },
     { "tone": "lead", "fader": 1.0 }
   ],
+  "guitars": { "fader": 0.9 },
   "switches": [ { "beat": 0.0, "slot": 0 }, { "beat": 64.0, "slot": 1 } ],
   "automation": [
     { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
@@ -98,6 +99,8 @@ keeps its tones and automation.
   its position in the active setlist (first song = 1). Program change 0 stops.
 - `slots` are the song's tones, at most four, each naming a tone from the
   library. `fader` is the slot's mix level and is not automatable.
+- `guitars` is the tones as a group: its `fader` is a level on top of each
+  slot's own, 1.0 when left out.
 - `switches` say which slot is live from a beat onwards. Before the first
   switch slot 0 is live.
 - `automation` holds one lane per slot and control. `param` is the control's
