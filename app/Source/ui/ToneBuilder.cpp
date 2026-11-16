@@ -59,7 +59,16 @@ public:
             auto* bar = bars.add (new ValueBar (spec.name));
             const std::string key = divague::makeKey (blockId, spec.id);
             const auto reading = spec.text;
-            bar->format = [reading] (float v) { return juce::String (reading (v)); };
+            if (type->faders)
+            {
+                // A fader is narrow: the reading goes without its unit.
+                bar->setVertical (true);
+                bar->format = [reading] (float v) { return juce::String (reading (v)).upToFirstOccurrenceOf (" ", false, false); };
+            }
+            else
+            {
+                bar->format = [reading] (float v) { return juce::String (reading (v)); };
+            }
             bar->setDefaultValue (spec.defaultValue);
             bar->onChange = [this, key] (float v) { owner.host.setValue (key, v); };
             bar->onMenu = [this, key, bar] { showControlMenu (key, *bar); };
@@ -135,6 +144,21 @@ public:
         const int count = bars.size();
         if (count == 0)
             return;
+
+        if (type->faders)
+        {
+            // Side by side like the faders of a graphic EQ, as tall as there is room for.
+            const int gap = count > 6 ? 4 : theme::gap;
+            const int width = juce::jmin (58, (area.getWidth() - gap * (count - 1)) / count);
+            const int height = juce::jmin (area.getHeight(), 340);
+            int x = area.getCentreX() - (width * count + gap * (count - 1)) / 2;
+            for (auto* bar : bars)
+            {
+                bar->setBounds (x, area.getY(), width, height);
+                x += width + gap;
+            }
+            return;
+        }
 
         const int columns = count > 3 ? 2 : 1;
         const int rows = (count + columns - 1) / columns;
@@ -234,7 +258,8 @@ private:
 ToneBuilder::ToneBuilder (ToneHost& hostToUse) : host (hostToUse)
 {
     for (const auto* type : divague::blockCatalogue())
-        chips.push_back ({ type, {} });
+        if (! type->retired)
+            chips.push_back ({ type, {} });
 
     modButton.getProperties().set (buttonStyle::quiet, true);
     modButton.onClick = [this] { chooseMod(); };

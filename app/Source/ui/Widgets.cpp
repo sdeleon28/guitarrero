@@ -49,8 +49,71 @@ void ValueBar::setMarked (bool shouldMark)
     }
 }
 
+void ValueBar::setVertical (bool shouldBeVertical)
+{
+    if (vertical != shouldBeVertical)
+    {
+        vertical = shouldBeVertical;
+        repaint();
+    }
+}
+
+juce::Rectangle<float> ValueBar::faderTravel() const
+{
+    // Between the reading at the top and the name at the bottom.
+    return getLocalBounds().toFloat().reduced (0.5f).withTrimmedTop (22.0f).withTrimmedBottom (24.0f);
+}
+
+void ValueBar::paintFader (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    const float radius = juce::jmin (theme::corner, bounds.getWidth() * 0.5f);
+    const auto travel = faderTravel();
+    const auto yFor = [&travel] (float v) { return travel.getBottom() - travel.getHeight() * v; };
+
+    g.setColour (theme::raised);
+    g.fillRoundedRectangle (bounds, radius);
+
+    // Filled from where the fader rests to where it is, so a flat EQ is an empty row.
+    const float rest = yFor (defaultValue), at = yFor (value);
+    g.setColour (dimmed ? theme::line : (dragging ? theme::faint.brighter (0.25f) : theme::faint));
+    g.fillRect (juce::Rectangle<float> (bounds.getX(), juce::jmin (rest, at), bounds.getWidth(), std::abs (rest - at)));
+    g.setColour (theme::line);
+    g.fillRect (juce::Rectangle<float> (bounds.getX(), rest - 0.5f, bounds.getWidth(), 1.0f));
+    g.setColour (dimmed ? theme::dim : theme::text);
+    g.fillRoundedRectangle (juce::Rectangle<float> (bounds.getX() + 3.0f, at - 2.0f, bounds.getWidth() - 6.0f, 4.0f), 2.0f);
+
+    const auto inner = getLocalBounds().reduced (1, 0);
+    g.setFont (theme::font (10.5f));
+    g.setColour (dimmed ? theme::faint : theme::text.withAlpha (0.85f));
+    g.drawFittedText (format ? format (value) : juce::String(), inner.withHeight (20).withY (2), juce::Justification::centred, 1, 0.6f);
+
+    g.setFont (theme::font (11.5f, true));
+    g.setColour (dimmed ? theme::dim : theme::text);
+    g.drawFittedText (title, inner.withTop (getHeight() - 22).withHeight (20), juce::Justification::centred, 1, 0.6f);
+
+    if (badge.isNotEmpty())
+    {
+        g.setFont (theme::font (9.0f, true));
+        g.setColour (theme::text.withAlpha (0.7f));
+        g.drawFittedText (badge, inner.withTop (getHeight() - 34).withHeight (12), juce::Justification::centred, 1, 0.6f);
+    }
+
+    if (marked)
+    {
+        g.setColour (theme::record);
+        g.fillEllipse (bounds.getRight() - 7.0f, bounds.getY() + 3.0f, 4.0f, 4.0f);
+    }
+}
+
 void ValueBar::paint (juce::Graphics& g)
 {
+    if (vertical)
+    {
+        paintFader (g);
+        return;
+    }
+
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
     const float radius = juce::jmin (theme::corner, bounds.getHeight() * 0.5f);
 
@@ -116,11 +179,12 @@ void ValueBar::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging)
         return;
-    if (std::abs (e.getDistanceFromDragStartX()) > 3)
+    const int distance = vertical ? -e.getDistanceFromDragStartY() : e.getDistanceFromDragStartX();
+    if (std::abs (distance) > 3)
         moved = true;
 
     // Relative to where the finger went down, so a touch never makes the value jump.
-    const float travel = (float) e.getDistanceFromDragStartX() / (float) juce::jmax (60, getWidth());
+    const float travel = (float) distance / (vertical ? juce::jmax (60.0f, faderTravel().getHeight()) : (float) juce::jmax (60, getWidth()));
     const float wanted = juce::jlimit (0.0f, 1.0f, dragStartValue + travel);
     if (std::abs (wanted - value) < 1.0e-5f)
         return;

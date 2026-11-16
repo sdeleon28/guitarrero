@@ -101,11 +101,12 @@ const std::vector<const BlockType*>& blockCatalogue()
         &blocks::boost(),
         &blocks::amp(),
         &blocks::cabinet(),
-        &blocks::equaliser(),
+        &blocks::graphicEqualiser(),
         &blocks::stutter(),
         &blocks::delay(),
         &blocks::reverb(),
         &blocks::volume(),
+        &blocks::equaliser(),
     };
     return types;
 }

@@ -96,6 +96,7 @@ TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
         { "amp", { "gain", "bass", "mid", "treble", "presence", "master" } },
         { "cab", {} },
         { "eq", { "lowCut", "mid", "midFreq", "highCut" } },
+        { "geq", { "hz31", "hz62", "hz125", "hz250", "hz500", "k1", "k2", "k4", "k8", "k16", "level" } },
         { "stutter", { "rate", "depth" } },
         { "delay", { "time", "feedback", "mix" } },
         { "reverb", { "decay", "mix" } },
@@ -617,7 +618,92 @@ TEST_CASE ("Compressor: loud signals are turned down more than quiet ones")
     CHECK (levelDb (*chain, 220.0, 0.005f) > quietLevel + 8.0);
 }
 
-TEST_CASE ("EQ: flat at its factory settings, cuts lows and highs, moves the mids")
+TEST_CASE ("Graphic EQ: flat with its faders in the middle, and each fader moves its own octave")
+{
+    const auto* type = findBlockType ("geq");
+    REQUIRE (type != nullptr);
+    CHECK (type->faders);
+    CHECK (! type->retired);
+    CHECK (std::string (type->name) == "EQ");
+    CHECK (type->params.front().text (0.0f) == "-12.0 dB");
+    CHECK (type->params.front().text (1.0f) == "+12.0 dB");
+
+    const struct { const char* id; double hz; } bands[] = {
+        { "hz31", 31.25 }, { "hz62", 62.5 }, { "hz125", 125.0 }, { "hz250", 250.0 }, { "hz500", 500.0 },
+        { "k1", 1000.0 }, { "k2", 2000.0 }, { "k4", 4000.0 }, { "k8", 8000.0 }, { "k16", 16000.0 },
+    };
+
+    // Nothing but the EQ, so that what goes in is what should come out.
+    const auto chain = buildChain (toneOf ({ "geq" }));
+    const double in = db (0.02 / std::sqrt (2.0));
+    for (const auto& band : bands)
+        CHECK_NEAR (levelDb (*chain, band.hz), in, 0.05);
+
+    for (const auto& band : bands)
+    {
+        const std::string key = std::string ("geq.") + band.id;
+
+        chain->set (key, 1.0f);
+        levelDb (*chain, band.hz);
+        CHECK_NEAR (levelDb (*chain, band.hz), in + 12.0, 0.5);
+        // Two octaves off, in whichever direction there is room, it is nearly out of the way.
+        const double away = band.hz >= 4000.0 ? band.hz / 4.0 : band.hz * 4.0;
+        CHECK_NEAR (levelDb (*chain, away), in, 1.5);
+
+        chain->set (key, 0.0f);
+        levelDb (*chain, band.hz);
+        CHECK_NEAR (levelDb (*chain, band.hz), in - 12.0, 0.5);
+
+        chain->set (key, 0.75f);
+        levelDb (*chain, band.hz);
+        CHECK_NEAR (levelDb (*chain, band.hz), in + 6.0, 0.5);
+
+        chain->set (key, 0.5f);
+        levelDb (*chain, band.hz);
+    }
+    CHECK_NEAR (levelDb (*chain, 1000.0), in, 0.05);
+
+    // The level fader moves everything.
+    chain->set ("geq.level", 1.0f);
+    levelDb (*chain, 300.0);
+    CHECK_NEAR (levelDb (*chain, 300.0), in + 12.0, 0.1);
+    chain->set ("geq.level", 0.0f);
+    levelDb (*chain, 300.0);
+    CHECK_NEAR (levelDb (*chain, 300.0), in - 12.0, 0.1);
+}
+
+TEST_CASE ("Graphic EQ: the EQ before it is retired, and still plays in the tones that have one")
+{
+    const auto* old = findBlockType ("eq");
+    REQUIRE (old != nullptr);
+    CHECK (old->retired);
+    CHECK (! old->faders);
+    CHECK (std::string (old->name) != findBlockType ("geq")->name);
+
+    // Retired kinds come after everything the palette offers.
+    bool seenRetired = false;
+    for (const auto* type : blockCatalogue())
+    {
+        CHECK (! (seenRetired && ! type->retired));
+        seenRetired = seenRetired || type->retired;
+    }
+
+    // A tone saved with the old EQ, and one saved before chains, load with it and its settings.
+    Tone saved;
+    REQUIRE (parseTone (R"({ "format": 2, "id": "old", "chain": [ { "id": "amp", "type": "amp", "choice": "clean-glass" },
+                             { "id": "eq", "type": "eq", "params": { "lowCut": 1.0 } } ] })", saved));
+    REQUIRE (saved.findBlock ("eq") != nullptr);
+    CHECK (saved.findBlock ("eq")->type == "eq");
+    const double low = levelDb (*buildChain (toneOf ({ "amp" })), 60.0);
+    CHECK (levelDb (*buildChain (saved), 60.0) < low - 20.0);
+
+    Tone older;
+    REQUIRE (parseTone (R"({ "format": 1, "id": "older", "amp": "clean-glass", "params": { "eqOn": 1, "eqMid": 0.9 } })", older));
+    REQUIRE (older.findBlock ("eq") != nullptr);
+    CHECK_NEAR (older.get ("eq.mid"), 0.9, 1e-6);
+}
+
+TEST_CASE ("Old EQ: flat at its factory settings, cuts lows and highs, moves the mids")
 {
     const double low = levelDb (*buildChain (toneOf ({ "amp" })), 60.0);
     const double mid = levelDb (*buildChain (toneOf ({ "amp" })), 894.0);

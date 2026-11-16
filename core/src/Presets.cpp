@@ -9,9 +9,8 @@ namespace divague
 
 namespace
 {
-    // Control positions for frequencies, matching the blocks' own mappings.
-    float eqLowCutAt (double hz)   { return (float) (std::log (hz / 20.0) / std::log (20.0)); }
-    float eqHighCutAt (double hz)  { return (float) std::log10 (hz / 2000.0); }
+    /// Where a fader of the graphic EQ sits for a level in dB.
+    float fader (double db) { return (float) ((db + 12.0) / 24.0); }
 
     /// Writes a preset in a few lines: blocks in order, the settings that differ from the factory ones, the mod control.
     class Make
@@ -66,7 +65,7 @@ namespace
             .block ("boost").set ("boost.drive", 0.08f).set ("boost.tone", 0.6f).set ("boost.level", 0.5f)
             .block ("amp", "modern-raw").set ("amp.master", 0.71f).set ("amp.gain", 0.62f).set ("amp.bass", 0.45f).set ("amp.treble", 0.55f).set ("amp.presence", 0.55f)
             .block ("cab", "mesa-os-4x12")
-            .block ("eq").set ("eq.lowCut", eqLowCutAt (80.0)).set ("eq.highCut", eqHighCutAt (10000.0))
+            .block ("geq").set ("geq.hz31", fader (-12.0)).set ("geq.hz62", fader (-3.0)).set ("geq.k16", fader (-6.0))
             .mod ("amp.gain", 0.42f, 0.72f));
 
         tones.push_back (Make ("Metalcore Lead", "Metalcore")
@@ -173,7 +172,7 @@ namespace
             .block ("comp").set ("comp.amount", 0.6f).set ("comp.level", 0.62f)
             .block ("amp", "clean-twin").set ("amp.master", 1.0f).set ("amp.gain", 0.55f).set ("amp.bass", 0.3f).set ("amp.mid", 0.55f).set ("amp.treble", 0.62f)
             .block ("cab", "bogren-clean")
-            .block ("eq").set ("eq.lowCut", eqLowCutAt (180.0)).set ("eq.highCut", eqHighCutAt (9000.0))
+            .block ("geq").set ("geq.hz31", fader (-12.0)).set ("geq.hz62", fader (-12.0)).set ("geq.hz125", fader (-6.0)).set ("geq.k16", fader (-6.0))
             .block ("reverb").set ("reverb.decay", 0.25f).set ("reverb.mix", 0.12f)
             .mod ("reverb.mix", 0.0f, 0.45f));
 

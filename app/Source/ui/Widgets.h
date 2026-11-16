@@ -39,6 +39,10 @@ public:
     /// Draws a small marker, for a control that is being automated.
     void setMarked (bool shouldMark);
 
+    /// Stands the bar up as a fader: dragged up and down, filled from where it
+    /// rests (its default value), with its name below and its reading above.
+    void setVertical (bool shouldBeVertical);
+
     bool isBeingDragged() const noexcept { return dragging; }
 
     void paint (juce::Graphics&) override;
@@ -48,9 +52,12 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
+    void paintFader (juce::Graphics&);
+    juce::Rectangle<float> faderTravel() const;
+
     juce::String title, badge;
     float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f;
-    bool dragging = false, dimmed = false, marked = false, moved = false;
+    bool dragging = false, dimmed = false, marked = false, moved = false, vertical = false;
     juce::uint32 pressedAt = 0;
 };
 

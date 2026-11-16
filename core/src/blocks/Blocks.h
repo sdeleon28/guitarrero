@@ -11,7 +11,8 @@ namespace divague::blocks
     const BlockType& boost();
     const BlockType& amp();
     const BlockType& cabinet();
-    const BlockType& equaliser();
+    const BlockType& graphicEqualiser();
+    const BlockType& equaliser();       // retired: the three-move EQ that tones made before the graphic one have
     const BlockType& stutter();
     const BlockType& delay();
     const BlockType& reverb();

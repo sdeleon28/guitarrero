@@ -127,12 +127,15 @@ struct BlockType
     const char* choiceName;             // "Amp", "Cabinet"; null for a block without variants
     std::vector<ChoiceOption> choices;
     std::unique_ptr<Block> (*create) (const Resources& resources, const std::string& choice);
+    bool faders = false;                // the controls are levels that belong side by side, as on a graphic EQ
+    bool retired = false;               // still plays in the tones that have one, but is no longer offered
 
     int findParam (std::string_view paramId) const noexcept;
     const ChoiceOption* findChoice (std::string_view choiceId) const noexcept;
 };
 
-/// Every kind of block, in the order the palette shows them.
+/// Every kind of block, in the order the palette shows them. Retired kinds
+/// come last and are left out of the palette.
 const std::vector<const BlockType*>& blockCatalogue();
 
 /// The kind with an id, or nullptr for one this version does not know.
