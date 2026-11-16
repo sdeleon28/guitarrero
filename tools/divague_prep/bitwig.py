@@ -53,7 +53,8 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
             else:
                 length_beats = span.end_beat - span.start_beat
                 if song_id in song_files:
-                    bpm, stems = _whole(span, length_beats, song_files[song_id], Path(workdir), say)
+                    bpm, files = song_files[song_id]
+                    stems = _whole(span, length_beats, bpm, files, Path(workdir), say)
                 else:
                     say(f"    no folder for '{span.title}': structure only")
             if stems is None:
@@ -86,8 +87,9 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
     return {"songs": song_ids, "setlist": setlist_id}
 
 
-def _song_files(folders: list[Path], spans, song_ids: list[str], has_songs: bool) -> dict[str, list[Path]]:
-    """{song id: its stem files} for a stems folder that holds one folder per song."""
+def _song_files(folders: list[Path], spans, song_ids: list[str],
+                has_songs: bool) -> dict[str, tuple[float, list[Path]]]:
+    """{song id: (its tempo, its stem files)} for a stems folder that holds one folder per song."""
     from . import audio
     if not has_songs:
         raise PrepError("a folder of stems per song needs the songs marked with { } in the project")
@@ -95,10 +97,25 @@ def _song_files(folders: list[Path], spans, song_ids: list[str], has_songs: bool
     by_name = {folder.name: folder for folder in folders}
     song_files = {}
     for song_id, name in core.match_song_folders(list(by_name), titles).items():
-        song_files[song_id] = audio.list_audio_files(by_name[name])
-        if not song_files[song_id]:
+        files = audio.list_audio_files(by_name[name])
+        if not files:
             raise PrepError(f"no audio files in {by_name[name]}")
+        song_files[song_id] = (_read_tempo(by_name[name] / core.TEMPO_FILE), files)
     return song_files
+
+
+def _read_tempo(path: Path) -> float:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        raise PrepError(f"{path.parent} has no {path.name}: write the song's tempo in one, "
+                        "as a number of beats per minute") from None
+    except (OSError, ValueError) as error:
+        raise PrepError(f"cannot read {path}: {error}") from None
+    bpm = core.parse_tempo(text)
+    if bpm is None:
+        raise PrepError(f"{path} does not hold a tempo: it should hold just a number, such as 92.5")
+    return bpm
 
 
 def _stems(sources, start: int, count: int, title: str, say) -> list[library.StemAudio]:
@@ -117,27 +134,20 @@ def _stems(sources, start: int, count: int, title: str, say) -> list[library.Ste
     return stems
 
 
-def _whole(span: core.SongSpan, length_beats: float, files: list[Path], workdir: Path,
-           say) -> tuple[float, list[library.StemAudio]]:
-    """Tempo and stems of a song bounced by itself, from its { marker to its } marker.
-
-    The project's tempo changes from song to song and the export carries only
-    one, so a song's tempo is the one at which its audio lasts its beats.
-    """
+def _whole(span: core.SongSpan, length_beats: float, bpm: float, files: list[Path], workdir: Path,
+           say) -> list[library.StemAudio]:
+    """Stems of a song bounced by itself from its { marker, kept whole."""
     from . import audio
     sources = audio.open_sources(files, workdir, say)
     samplerate = sources[0].samplerate  # open_sources made them all the same
     frames = max(s.frames for s in sources)
     if any(s.frames != frames for s in sources):
         say(f"    stems of '{span.title}' differ in length; padding to {frames / samplerate:.2f} s")
-    seconds = frames / samplerate
-    bpm = core.tempo_from_length(length_beats, seconds) if seconds > 0 else 0.0
-    low, high = core.PLAUSIBLE_BPM
-    if not low <= bpm <= high:
-        raise PrepError(f"'{span.title}' is {length_beats:g} beats long and its stems last "
-                        f"{seconds:.2f} s, which would make it {bpm:g} bpm: bounce each song "
-                        "from its { marker to its } marker")
-    return bpm, _stems(sources, 0, frames, span.title, say)
+    seconds, expected = frames / samplerate, core.beats_to_seconds(length_beats, bpm)
+    if abs(seconds - expected) > 0.1 * expected:
+        say(f"    warning: '{span.title}' lasts {expected:.0f} s at {bpm:g} bpm but its stems last "
+            f"{seconds:.0f} s; check its {core.TEMPO_FILE} and where the bounce starts and ends")
+    return _stems(sources, 0, frames, span.title, say)
 
 
 def _cut(span: core.SongSpan, bpm: float, sources, say) -> tuple[float, list[library.StemAudio]]:

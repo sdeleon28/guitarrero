@@ -22,8 +22,8 @@ AUDIO_EXTENSIONS = frozenset(
 # Peak below this within a song's range means the stem is not written.
 SILENCE_DBFS = -70.0
 
-# A tempo worked out from the length of a song's audio has to fall in here to be believed.
-PLAUSIBLE_BPM = (30.0, 400.0)
+# The file in a song's folder of stems that says its tempo.
+TEMPO_FILE = "tempo.txt"
 
 ID_RE = re.compile(r"[a-z0-9-]+")
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
@@ -88,9 +88,11 @@ def frame_range(start_beat: float, end_beat: float, bpm: float, samplerate: int)
     return start, max(0, beats_to_frames(end_beat, bpm, samplerate) - start)
 
 
-def tempo_from_length(length_beats: float, seconds: float) -> float:
-    """Tempo of audio that lasts exactly `length_beats`, to a thousandth of a bpm."""
-    return round(length_beats * 60.0 / seconds, 3)
+def parse_tempo(text: str) -> float | None:
+    """The tempo a tempo.txt holds ('85', '92.5', '92,5 bpm'), or None if it holds none."""
+    match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(?:bpm)?\s*", text, re.IGNORECASE)
+    bpm = float(match[1].replace(",", ".")) if match else 0.0
+    return bpm if bpm > 0 else None
 
 
 def beats_per_bar(time_signature) -> float:

@@ -55,11 +55,12 @@ def test_frame_ranges_of_adjacent_songs_tile_the_timeline():
         assert start + count == next_start
 
 
-def test_tempo_from_length():
-    assert core.tempo_from_length(8, 4) == 120.0
-    # 220 beats bounced at 85.00004 bpm and 48 kHz: the last frame does not land on the beat.
-    frames = round(220 * 60 / 85.00004250002125 * 48000)
-    assert core.tempo_from_length(220, frames / 48000) == 85.0
+@pytest.mark.parametrize("text, bpm", [
+    ("85", 85.0), ("92.5\n", 92.5), ("  92,5 BPM \n", 92.5), ("142bpm", 142.0),
+    ("", None), ("fast", None), ("0", None), ("-85", None), ("85 92", None), ("85 bpm in 4/4", None),
+])
+def test_parse_tempo(text, bpm):
+    assert core.parse_tempo(text) == bpm
 
 
 def test_beats_per_bar_and_time_signature():

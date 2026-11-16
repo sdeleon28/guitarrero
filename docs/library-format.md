@@ -203,14 +203,17 @@ its markers, titled after the project; its length runs to the end of the audio
 little about a project whose tempo changes from song to song. The prep tool
 therefore reads the stems in one of two layouts:
 
-    <stems>/<song>/<stem>.wav    one folder per song, bounced from its { marker to its } marker
+    <stems>/<song>/<stem>.wav    one folder per song, bounced from its { marker
+    <stems>/<song>/tempo.txt     that song's tempo
     <stems>/<stem>.wav           the whole timeline, bounced from its start
 
 - With a folder per song, a folder belongs to the song whose id is the slug of
   the folder's name (`01 ta incendiao` and `01-TA-INCENDIAO` are the same
-  song). Frame 0 of every stem is the song's `{` marker, and the song's tempo
-  is the one at which its longest stem lasts the beats between the two
-  markers; `bpm` is not used. The tempo has to be constant within the song.
+  song). Frame 0 of every stem is the song's `{` marker; the stems are kept
+  whole, so they may ring out past the `}` marker. `tempo.txt` holds the song's
+  tempo in beats per minute and nothing else (`85`, `92.5`; a decimal comma and
+  a trailing `bpm` are accepted) and `bpm` is not used. The tempo has to be
+  constant within the song.
 - With bounces of the whole timeline, each is cut to every song at `bpm`,
   which only suits a project with a single tempo.
 
