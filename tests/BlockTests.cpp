@@ -734,6 +734,44 @@ TEST_CASE ("Soften: takes the attack off every note and leaves the rest of it al
     CHECK (hear (tone, first).afterTen > soft.afterTen + 1.0);
 }
 
+TEST_CASE ("Soften: the swell takes a note length, at the tempo of the song")
+{
+    const auto& time = findBlockType ("soften")->params[1];
+    CHECK (time.steps == 7);
+    CHECK (time.text (time.defaultValue) == "1/256");
+    CHECK (time.text (0.0f) == "1/512");
+    CHECK (time.text (1.0f) == "1/8");
+
+    // How long a note that starts at full level takes to come up to half of it, in milliseconds.
+    const auto halfWay = [] (const char* note, double bpm)
+    {
+        Tone tone = toneOf ({ "soften" });
+        const auto& spec = findBlockType ("soften")->params[1];
+        for (int i = 0; i < spec.steps; ++i)
+            if (spec.text (stepValue (i, spec.steps)) == note)
+                tone.set ("soften.time", stepValue (i, spec.steps));
+        tone.set ("soften.amount", 1.0f);
+        std::vector<float> in (4800, 0.0f), l, r;
+        const auto played = sine (440.0, sr, 96000, 0.2f);
+        in.insert (in.end(), played.begin(), played.end());
+        runChain (*buildChain (tone), in, l, r, bpm > 0.0 ? bpm / (60.0 * sr) : 0.0);
+        for (int i = 4800; i < (int) l.size(); ++i)
+            if (std::fabs (l[(size_t) i]) >= 0.1f)
+                return (double) (i - 4800) / sr * 1000.0;
+        return 1.0e9;
+    };
+
+    // The slow envelope closes on the note exponentially: half way after ln 2 of its time.
+    const double half = std::log (2.0);
+    CHECK_NEAR (halfWay ("1/16", 120.0), 125.0 * half, 4.0);
+    CHECK_NEAR (halfWay ("1/16", 60.0), 250.0 * half, 6.0);
+    CHECK_NEAR (halfWay ("1/8", 95.5), 30000.0 / 95.5 * half, 6.0);
+    CHECK_NEAR (halfWay ("1/64", 120.0), 31.25 * half, 2.0);
+
+    // With no tempo to follow it is 90 bpm: a sixteenth of 167 ms.
+    CHECK_NEAR (halfWay ("1/16", 0.0), 15000.0 / 90.0 * half, 5.0);
+}
+
 TEST_CASE ("Soften: a note that rings is left as it is, down to the low strings")
 {
     Tone tone = toneOf ({ "soften" });
