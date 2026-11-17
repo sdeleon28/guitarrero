@@ -43,6 +43,10 @@ public:
     /// rests (its default value), with its name below and its reading above.
     void setVertical (bool shouldBeVertical);
 
+    /// Makes the bar a picker: one cell for each of a few choices, evenly spaced over
+    /// 0..1 and named by format, of which the one tapped or dragged onto is chosen.
+    void setSteps (int numChoices);
+
     bool isBeingDragged() const noexcept { return dragging; }
 
     void paint (juce::Graphics&) override;
@@ -53,11 +57,16 @@ public:
 
 private:
     void paintFader (juce::Graphics&);
+    void paintPicker (juce::Graphics&);
     juce::Rectangle<float> faderTravel() const;
+    juce::Rectangle<float> pickerCells() const;
+    float nameHeight() const;
+    void pick (juce::Point<float> position);
 
     juce::String title, badge;
     float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f;
     bool dragging = false, dimmed = false, marked = false, moved = false, vertical = false;
+    int steps = 0;
     juce::uint32 pressedAt = 0;
 };
 

@@ -69,6 +69,7 @@ public:
             {
                 bar->format = [reading] (float v) { return juce::String (reading (v)); };
             }
+            bar->setSteps (spec.steps);
             bar->setDefaultValue (spec.defaultValue);
             bar->onChange = [this, key] (float v) { owner.host.setValue (key, v); };
             bar->onMenu = [this, key, bar] { showControlMenu (key, *bar); };

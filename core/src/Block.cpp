@@ -73,6 +73,20 @@ float Block::value (int index) const noexcept
     return std::clamp (values[(size_t) index].load (std::memory_order_relaxed), 0.0f, 1.0f);
 }
 
+// --- stepped controls ---------------------------------------------------------------
+
+int stepOf (float value, int steps) noexcept
+{
+    if (steps < 2)
+        return 0;
+    return std::clamp ((int) std::lround (std::clamp (value, 0.0f, 1.0f) * (float) (steps - 1)), 0, steps - 1);
+}
+
+float stepValue (int step, int steps) noexcept
+{
+    return steps < 2 ? 0.0f : (float) std::clamp (step, 0, steps - 1) / (float) (steps - 1);
+}
+
 // --- BlockType and catalogue -----------------------------------------------------
 
 int BlockType::findParam (std::string_view paramId) const noexcept

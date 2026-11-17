@@ -980,6 +980,43 @@ TEST_CASE ("Old EQ: flat at its factory settings, cuts lows and highs, moves the
     CHECK (levelDb (*chain, 894.0) < mid - 8.0);
 }
 
+TEST_CASE ("Blocks: a control that is one of a few choices says how many, and names each")
+{
+    CHECK (stepOf (0.0f, 6) == 0);
+    CHECK (stepOf (0.29f, 6) == 1);
+    CHECK (stepOf (0.31f, 6) == 2);
+    CHECK (stepOf (1.0f, 6) == 5);
+    CHECK (stepOf (3.0f, 6) == 5);
+    CHECK (stepOf (-1.0f, 6) == 0);
+    CHECK (stepOf (0.7f, 0) == 0);
+    CHECK_NEAR (stepValue (2, 6), 0.4, 1e-6);
+    CHECK_NEAR (stepValue (9, 6), 1.0, 1e-6);
+
+    // Every choice of every such control reads differently, and its default is one of them.
+    int stepped = 0;
+    for (const auto* type : blockCatalogue())
+        for (const auto& spec : type->params)
+        {
+            if (spec.steps == 0)
+                continue;
+            ++stepped;
+            CHECK (spec.steps >= 2);
+            std::set<std::string> names;
+            for (int i = 0; i < spec.steps; ++i)
+                names.insert (spec.text (stepValue (i, spec.steps)));
+            CHECK ((int) names.size() == spec.steps);
+            CHECK (names.count ("") == 0);
+            CHECK_NEAR (stepValue (stepOf (spec.defaultValue, spec.steps), spec.steps), spec.defaultValue, 1e-3);
+        }
+    CHECK (stepped >= 1);
+
+    const auto& rate = findBlockType ("stutter")->params[0];
+    CHECK (rate.steps == 6);
+    CHECK (rate.text (0.0f) == "1/4");
+    CHECK (rate.text (0.4f) == "1/8T");
+    CHECK (rate.text (1.0f) == "1/32");
+}
+
 TEST_CASE ("Stutter: chops in time with the beat it is given")
 {
     CHECK_NEAR (stutterStepBeats (0.0f), 1.0, 1e-9);

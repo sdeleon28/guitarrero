@@ -58,6 +58,94 @@ void ValueBar::setVertical (bool shouldBeVertical)
     }
 }
 
+void ValueBar::setSteps (int numChoices)
+{
+    numChoices = numChoices > 1 ? numChoices : 0;
+    if (steps != numChoices)
+    {
+        steps = numChoices;
+        repaint();
+    }
+}
+
+float ValueBar::nameHeight() const
+{
+    return juce::jlimit (12.0f, 15.0f, (float) getHeight() * 0.36f);
+}
+
+juce::Rectangle<float> ValueBar::pickerCells() const
+{
+    // To the right of the name, and of its tag when it has one.
+    float left = 12.0f + (float) juce::GlyphArrangement::getStringWidthInt (theme::font (nameHeight(), true), title) + 12.0f;
+    if (badge.isNotEmpty())
+        left += (float) juce::GlyphArrangement::getStringWidthInt (theme::font (11.0f, true), badge) + 20.0f;
+    auto area = getLocalBounds().toFloat().reduced (3.5f);
+    return area.withTrimmedLeft (juce::jmin (left, area.getWidth() * 0.4f));
+}
+
+void ValueBar::pick (juce::Point<float> position)
+{
+    const auto cells = pickerCells();
+    const int step = juce::jlimit (0, steps - 1, (int) std::floor ((position.x - cells.getX()) / juce::jmax (1.0f, cells.getWidth()) * (float) steps));
+    const float wanted = (float) step / (float) (steps - 1);
+    if (std::abs (wanted - value) < 1.0e-5f)
+        return;
+    value = wanted;
+    repaint();
+    if (onChange)
+        onChange (value);
+}
+
+void ValueBar::paintPicker (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    const float radius = juce::jmin (theme::corner, bounds.getHeight() * 0.5f);
+    g.setColour (theme::raised);
+    g.fillRoundedRectangle (bounds, radius);
+
+    const auto inner = getLocalBounds().reduced (12, 0);
+    const float height = nameHeight();
+    g.setFont (theme::font (height, true));
+    g.setColour (dimmed ? theme::dim : theme::text);
+    g.drawText (title, inner, juce::Justification::centredLeft);
+
+    if (badge.isNotEmpty())
+    {
+        const int nameWidth = juce::GlyphArrangement::getStringWidthInt (theme::font (height, true), title);
+        const int tagWidth = juce::GlyphArrangement::getStringWidthInt (theme::font (11.0f, true), badge) + 12;
+        const auto tag = inner.withX (inner.getX() + nameWidth + 8).withWidth (tagWidth).withSizeKeepingCentre (tagWidth, juce::jmin (20, getHeight() - 8));
+        g.setColour (theme::background.withAlpha (0.55f));
+        g.fillRoundedRectangle (tag.toFloat(), 6.0f);
+        g.setColour (theme::text.withAlpha (0.9f));
+        g.setFont (theme::font (11.0f, true));
+        g.drawText (badge, tag, juce::Justification::centred);
+    }
+
+    // One cell for each choice, the chosen one lit.
+    const auto cells = pickerCells();
+    const float each = cells.getWidth() / (float) steps;
+    const int chosen = juce::jlimit (0, steps - 1, juce::roundToInt (value * (float) (steps - 1)));
+    const float textHeight = juce::jlimit (9.5f, height, each * 0.3f);
+    for (int i = 0; i < steps; ++i)
+    {
+        const auto cell = juce::Rectangle<float> (cells.getX() + each * (float) i, cells.getY(), each, cells.getHeight()).reduced (1.0f, 0.0f);
+        if (i == chosen)
+        {
+            g.setColour (dimmed ? theme::line : (dragging ? theme::faint.brighter (0.25f) : theme::faint));
+            g.fillRoundedRectangle (cell, juce::jmin (radius - 2.0f, cell.getHeight() * 0.5f));
+        }
+        g.setFont (theme::font (textHeight, i == chosen));
+        g.setColour (i == chosen ? (dimmed ? theme::dim : theme::text) : (dimmed ? theme::faint : theme::dim));
+        g.drawFittedText (format ? format ((float) i / (float) (steps - 1)) : juce::String (i + 1), cell.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+    }
+
+    if (marked)
+    {
+        g.setColour (theme::record);
+        g.fillEllipse (bounds.getRight() - 9.0f, bounds.getY() + 5.0f, 4.0f, 4.0f);
+    }
+}
+
 juce::Rectangle<float> ValueBar::faderTravel() const
 {
     // Between the reading at the top and the name at the bottom.
@@ -111,6 +199,11 @@ void ValueBar::paint (juce::Graphics& g)
     if (vertical)
     {
         paintFader (g);
+        return;
+    }
+    if (steps > 0)
+    {
+        paintPicker (g);
         return;
     }
 
@@ -183,6 +276,14 @@ void ValueBar::mouseDrag (const juce::MouseEvent& e)
     if (std::abs (distance) > 3)
         moved = true;
 
+    // A picker takes the choice under the finger once it has started to move.
+    if (steps > 0)
+    {
+        if (moved)
+            pick (e.position);
+        return;
+    }
+
     // Relative to where the finger went down, so a touch never makes the value jump.
     const float travel = (float) distance / (vertical ? juce::jmax (60.0f, faderTravel().getHeight()) : (float) juce::jmax (60, getWidth()));
     const float wanted = juce::jlimit (0.0f, 1.0f, dragStartValue + travel);
@@ -194,22 +295,30 @@ void ValueBar::mouseDrag (const juce::MouseEvent& e)
         onChange (value);
 }
 
-void ValueBar::mouseUp (const juce::MouseEvent&)
+void ValueBar::mouseUp (const juce::MouseEvent& e)
 {
     if (! dragging)
         return;
+
+    // A tap on a picker chooses the cell it landed on; a long press is still the menu's.
+    const bool longPress = juce::Time::getMillisecondCounter() - pressedAt > 550;
+    if (steps > 0 && ! moved && ! (longPress && onMenu))
+        pick (e.position);
+
     dragging = false;
     if (onDragEnd)
         onDragEnd();
     repaint();
 
     // A long press that went nowhere asks for the control's menu.
-    if (! moved && onMenu && juce::Time::getMillisecondCounter() - pressedAt > 550)
+    if (! moved && onMenu && longPress)
         onMenu();
 }
 
 void ValueBar::mouseDoubleClick (const juce::MouseEvent&)
 {
+    if (steps > 0)
+        return;     // on a picker a second tap is a second choice
     value = defaultValue;
     repaint();
     if (onDragStart) onDragStart();

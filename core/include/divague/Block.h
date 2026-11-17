@@ -29,8 +29,15 @@ struct ParamSpec
     const char* id;                     // stable, stored in tones and automation: never change one
     const char* name;                   // shown to the player
     float defaultValue;
-    std::string (*text) (float value);  // how the position reads: "6.4", "320 ms", "+3.0 dB"
+    std::string (*text) (float value);  // how the position reads: "6.4", "1/8", "+3.0 dB"
+    int steps = 0;                      // for a control that is one of a few choices, such as a note length: how many, evenly spaced over 0..1
 };
+
+/// Which of a stepped control's choices a value stands at, counted from 0.
+int stepOf (float value, int steps) noexcept;
+
+/// The value of a stepped control's choice.
+float stepValue (int step, int steps) noexcept;
 
 /// A variant of a block, such as which amp an amp block is.
 struct ChoiceOption

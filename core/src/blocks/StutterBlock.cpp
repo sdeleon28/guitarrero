@@ -12,8 +12,7 @@ namespace divague
 double stutterStepBeats (float rate) noexcept
 {
     static const double steps[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-    const int index = std::clamp ((int) std::lround (std::clamp (rate, 0.0f, 1.0f) * 5.0f), 0, 5);
-    return steps[index];
+    return steps[stepOf (rate, 6)];
 }
 
 namespace blocks
@@ -69,9 +68,9 @@ const BlockType& stutter()
         "stutter", "Stutter", "Modulation",
         { { "rate", "Rate", 0.6f, [] (float v) -> std::string
             {
-                static const char* const names[] = { "1/4", "1/8", "1/8 triplet", "1/16", "1/16 triplet", "1/32" };
-                return names[std::clamp ((int) std::lround (v * 5.0f), 0, 5)];
-            } },
+                static const char* const names[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+                return names[stepOf (v, 6)];
+            }, 6 },
           { "depth", "Depth", 1.0f, readings::percent } },
         nullptr, {},
         [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Chopper>(); },
