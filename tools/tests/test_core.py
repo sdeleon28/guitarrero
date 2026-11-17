@@ -63,12 +63,14 @@ def test_parse_tempo(text, bpm):
     assert core.parse_tempo(text) == bpm
 
 
-@pytest.mark.parametrize("text, program", [
-    ("3", 3), ("  12\n", 12), ("1", 1), ("127", 127), ("007", 7),
-    ("", None), ("0", None), ("128", None), ("-3", None), ("3.5", None), ("three", None), ("3 4", None),
+@pytest.mark.parametrize("title, program", [
+    ("01-TA-INCENDIAO", 1), ("09-DESTELLO", 9), ("10 Extraño", 10), (" 3_luna", 3), ("12. Volcán", 12),
+    ("127", 127), ("7", 7),
+    ("Destello", None), ("Destello 9", None), ("", None), ("00-INTRO", None), ("128-LARGO", None),
+    ("2001 Odisea", None), ("1st Song", None), ("92.5 FM", None), ("-3 Menos", None),
 ])
-def test_parse_program_change(text, program):
-    assert core.parse_program_change(text) == program
+def test_title_program_change(title, program):
+    assert core.title_program_change(title) == program
 
 
 def test_beats_per_bar_and_time_signature():

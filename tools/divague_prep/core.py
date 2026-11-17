@@ -25,9 +25,6 @@ SILENCE_DBFS = -70.0
 # The file in a song's folder of stems that says its tempo.
 TEMPO_FILE = "tempo.txt"
 
-# The file there that says which program change launches the song, for a song that has one.
-PROGRAM_CHANGE_FILE = "program-change.txt"
-
 ID_RE = re.compile(r"[a-z0-9-]+")
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 _BEAT_DECIMALS = 6
@@ -98,9 +95,11 @@ def parse_tempo(text: str) -> float | None:
     return bpm if bpm > 0 else None
 
 
-def parse_program_change(text: str) -> int | None:
-    """The program change a program-change.txt holds ('3', ' 127\n'), or None if it holds none."""
-    match = re.fullmatch(r"\s*(\d+)\s*", text)
+def title_program_change(title: str) -> int | None:
+    """The program change that launches a song, which is the number its title starts with:
+    1 for '01-TA-INCENDIAO', 9 for '09 Destello'. None for a title that starts with no number,
+    or with one that is not a program change (1 to 127)."""
+    match = re.match(r"\s*(\d+)(?![0-9A-Za-z]|[.,]\d)", title)
     program = int(match[1]) if match else 0
     return program if 1 <= program <= 127 else None
 

@@ -36,13 +36,14 @@ def build_parser() -> argparse.ArgumentParser:
         "bitwig", parents=[common], help="songs and a setlist from a Bitwig markers export",
         description="Read a Bitwig markers export written by GroupCtl. Markers named '{ Title' and "
                     "'}' delimit songs and the markers between them are sections; a project with no "
-                    "{ } pair is a single song titled after the project.")
+                    "{ } pair is a single song titled after the project. A song whose title starts "
+                    "with a number, such as '01-TA-INCENDIAO', is launched by the program change of "
+                    "that number.")
     bitwig.add_argument("markers", metavar="MARKERS_JSON", type=Path)
     bitwig.add_argument("--stems", metavar="DIR", type=Path,
                         help="folder holding one folder of stems per song, each named after its "
                              "song, bounced from the song's { marker and holding a tempo.txt with "
-                             "the song's tempo and, if a program change launches the song, a "
-                             "program-change.txt with its number; or, for a project with a single tempo, stems "
+                             "the song's tempo; or, for a project with a single tempo, stems "
                              "bounced from the start of the timeline, which are cut to every song")
     bitwig.add_argument("--setlist", metavar="NAME", help="setlist name (default: the project name)")
     bitwig.add_argument("--replace-setlist", action="store_true",

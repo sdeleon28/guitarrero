@@ -244,27 +244,20 @@ def test_markers_only_reimport_keeps_the_tempo_of_the_audio(tmp_path, library, s
     assert read_json(library / "songs" / "self-esteem" / "song.json")["bpm"] == 160.0
 
 
-def test_a_folder_per_song_takes_its_program_change_from_its_program_change_file(
-        tmp_path, library, song_folders, capsys):
-    (song_folders / "self esteem" / "program-change.txt").write_text("12\n")
-    run_two_songs(tmp_path, library, song_folders)
-    assert read_json(library / "songs" / "self-esteem" / "song.json")["programChange"] == 12
-    assert "programChange" not in read_json(library / "songs" / "cancion-n-1" / "song.json")
-    assert "self-esteem: 160 bpm, program change 12, 8 beats" in capsys.readouterr().out
-
-    # Bringing in the structure alone, or skipping the song, keeps the program change it came with.
-    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+def test_a_song_is_launched_by_the_program_change_its_title_starts_with(tmp_path, library, capsys):
+    markers = write_markers(tmp_path / "rocio.json", [
+        {"beat": 0.0, "name": "{ 01-TA-INCENDIAO"}, {"beat": 8.0, "name": "}"},
+        {"beat": 8.0, "name": "{ 09-DESTELLO"}, {"beat": 16.0, "name": "}"},
+        {"beat": 16.0, "name": "{ Bises"}, {"beat": 24.0, "name": "}"},
+    ], project="rocio")
     assert main(["bitwig", str(markers), "--library", str(library)]) == 0
-    assert read_json(library / "songs" / "self-esteem" / "song.json")["programChange"] == 12
-    assert "programChange" not in read_json(library / "songs" / "cancion-n-1" / "song.json")
 
-    # The folder has the last word: another number changes it, no file takes it away.
-    (song_folders / "self esteem" / "program-change.txt").write_text("5")
-    run_two_songs(tmp_path, library, song_folders)
-    assert read_json(library / "songs" / "self-esteem" / "song.json")["programChange"] == 5
-    (song_folders / "self esteem" / "program-change.txt").unlink()
-    run_two_songs(tmp_path, library, song_folders)
-    assert "programChange" not in read_json(library / "songs" / "self-esteem" / "song.json")
+    assert read_json(library / "songs" / "01-ta-incendiao" / "song.json")["programChange"] == 1
+    assert read_json(library / "songs" / "09-destello" / "song.json")["programChange"] == 9
+    assert "programChange" not in read_json(library / "songs" / "bises" / "song.json")
+    out = capsys.readouterr().out
+    assert "09-destello: 120 bpm, program change 9, 8 beats" in out
+    assert "bises: 120 bpm, 8 beats" in out
 
 
 def test_song_folders_that_cannot_be_used_are_refused_before_anything_is_written(
@@ -293,14 +286,6 @@ def test_song_folders_that_cannot_be_used_are_refused_before_anything_is_written
     tempo.unlink()
     assert main(command) == 1
     assert "self esteem has no tempo.txt" in capsys.readouterr().err
-    tempo.write_text("160")
-
-    program = song_folders / "self esteem" / "program-change.txt"
-    for unusable in ("128", "0", "third", ""):
-        program.write_text(unusable)
-        assert main(command) == 1
-        assert "program-change.txt does not hold a program change" in capsys.readouterr().err
-    program.unlink()
 
     (song_folders / "self esteem" / "Drums.wav").unlink()
     assert main(command) == 1

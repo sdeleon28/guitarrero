@@ -52,11 +52,9 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
             if song_files is None:
                 length_beats, cut = _cut(span, project.bpm, timeline, say)
                 stems = cut if stems_dir is not None else None
-                # Only a song's own folder says its program change: without one, it keeps its own.
-                program = library.existing_program_change(library_dir, song_id)
             elif song_id in song_files:
                 length_beats = span.end_beat - span.start_beat
-                bpm, program, files = song_files[song_id]
+                bpm, files = song_files[song_id]
                 stems = _whole(span, length_beats, bpm, files, Path(workdir), say)
             else:
                 # Not bounced (yet): whatever the library holds of this song stays as it is.
@@ -73,6 +71,7 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
                     bpm = library.existing_bpm(library_dir, song_id) or bpm
             else:
                 entries = [stem.entry() for stem in stems]
+            program = core.title_program_change(span.title)
             song = core.build_song(song_id, span.title, bpm, project.time_signature,
                                    length_beats, core.span_sections(span, length_beats), entries,
                                    program_change=program)
@@ -98,9 +97,8 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
 
 
 def _song_files(folders: list[Path], spans, song_ids: list[str],
-                has_songs: bool) -> dict[str, tuple[float, int | None, list[Path]]]:
-    """{song id: (its tempo, its program change if it has one, its stem files)} for a stems folder
-    that holds one folder per song."""
+                has_songs: bool) -> dict[str, tuple[float, list[Path]]]:
+    """{song id: (its tempo, its stem files)} for a stems folder that holds one folder per song."""
     from . import audio
     if not has_songs:
         raise PrepError("a folder of stems per song needs the songs marked with { } in the project")
@@ -111,8 +109,7 @@ def _song_files(folders: list[Path], spans, song_ids: list[str],
         files = audio.list_audio_files(by_name[name])
         if not files:
             raise PrepError(f"no audio files in {by_name[name]}")
-        song_files[song_id] = (_read_tempo(by_name[name] / core.TEMPO_FILE),
-                               _read_program_change(by_name[name] / core.PROGRAM_CHANGE_FILE), files)
+        song_files[song_id] = (_read_tempo(by_name[name] / core.TEMPO_FILE), files)
     return song_files
 
 
@@ -128,21 +125,6 @@ def _read_tempo(path: Path) -> float:
     if bpm is None:
         raise PrepError(f"{path} does not hold a tempo: it should hold just a number, such as 92.5")
     return bpm
-
-
-def _read_program_change(path: Path) -> int | None:
-    """The program change a song's folder gives it; None when the folder has no file for it."""
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError) as error:
-        raise PrepError(f"cannot read {path}: {error}") from None
-    program = core.parse_program_change(text)
-    if program is None:
-        raise PrepError(f"{path} does not hold a program change: it should hold just a number "
-                        "from 1 to 127")
-    return program
 
 
 def _stems(sources, start: int, count: int, title: str, say) -> list[library.StemAudio]:

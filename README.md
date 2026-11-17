@@ -70,26 +70,25 @@ which the Mac app, the prep tool and GroupCtl share.
 1. **From Bitwig.** GroupCtl writes the open project's markers, tempo and time
    signature to `~/Music/Divague/bitwig/<project>.json` whenever they change.
    Bounce each song's stems, starting at its `{` marker, into a folder named
-   after the song, and write the song's tempo in a `tempo.txt` beside them
-   and, if the band's rig launches the song with a program change, its number
-   in a `program-change.txt`. With all those folders inside one folder:
+   after the song, and write the song's tempo in a `tempo.txt` beside them.
+   With all those folders inside one folder:
 
        just prep bitwig ~/Music/Divague/bitwig/MySet.json --stems ~/bounces/MySet
 
        ~/bounces/MySet/
-         01-TA-INCENDIAO/   tempo.txt  program-change.txt  drums.wav  bass.wav  vox.wav
-         03-FLISSA/         tempo.txt  program-change.txt  drums.wav  bass.wav  keys.wav
+         01-TA-INCENDIAO/   tempo.txt  drums.wav  bass.wav  vox.wav
+         03-FLISSA/         tempo.txt  drums.wav  bass.wav  keys.wav
 
    A project using GroupCtl's `{ Song` ... `}` markers becomes one song per pair
    plus a setlist in project order; a project without them becomes a single
    song. Markers become sections and keep their colours. Each song has its own
    `tempo.txt`, holding just a number such as `92.5`, so the project may change
-   tempo from one song to the next. A `program-change.txt` holds just the
-   number, 1 to 127, of the program change that launches the song; the app
-   uses it unless the song is given another there. A song with no folder is
-   skipped: bounce a few songs at a time and run the command again as more are
-   ready. Leave `--stems` out to bring in the structure of every song alone,
-   keeping the audio, tempo and program change each already had.
+   tempo from one song to the next. A song whose title starts with a number
+   is launched by the program change of that number, `01-TA-INCENDIAO` by 1
+   and `03-FLISSA` by 3, unless it is given another in the app. A song with no
+   folder is skipped: bounce a few songs at a time and run the command again
+   as more are ready. Leave `--stems` out to bring in the structure of every
+   song alone, keeping the audio and tempo each already had.
 
    A project with a single tempo can instead be bounced once, from the start
    of the timeline, with the stems directly in the folder: each is cut to
