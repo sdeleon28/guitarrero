@@ -167,7 +167,7 @@ private:
     {
     public:
         MainWindow (Controller& controller, SyncService& sync, const juce::String& error)
-            : DocumentWindow ("Divague", theme::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+            : DocumentWindow ("Divague", theme::background, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent (controller, sync, error), true);
@@ -175,13 +175,27 @@ private:
            #if JUCE_IOS || JUCE_ANDROID
             setFullScreen (true);
            #else
+            // Resizable up to any screen, so the green button and Ctrl-Cmd-F take it full screen.
             setResizable (true, false);
-            setResizeLimits (760, 380, 1800, 1000);
+            setResizeLimits (760, 380, 16000, 16000);
             centreWithSize (getWidth(), getHeight());
            #endif
 
             setVisible (true);
         }
+
+       #if JUCE_MAC
+        bool keyPressed (const juce::KeyPress& key) override
+        {
+            if (key == juce::KeyPress ('f', juce::ModifierKeys::commandModifier | juce::ModifierKeys::ctrlModifier, 0))
+            {
+                if (auto* peer = getPeer())
+                    peer->setFullScreen (! peer->isFullScreen());
+                return true;
+            }
+            return DocumentWindow::keyPressed (key);
+        }
+       #endif
 
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
