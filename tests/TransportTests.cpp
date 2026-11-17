@@ -55,6 +55,15 @@ TEST_CASE ("Transport: nothing plays until asked")
     CHECK_NEAR (transport.position(), 0.0, 1e-9);
 }
 
+TEST_CASE ("Transport: with no song the tempo is 90 bpm")
+{
+    Transport transport;
+    transport.prepare (48000.0);
+    transport.beginBlock();
+    CHECK_NEAR (transport.bpm(), 90.0, 1e-9);
+    CHECK_NEAR (transport.audioBeatsPerSample(), 90.0 / (60.0 * 48000.0), 1e-15);
+}
+
 TEST_CASE ("Transport: the playhead moves at the song's tempo")
 {
     Transport transport;

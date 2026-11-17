@@ -65,6 +65,10 @@ public:
     /// moves, so tempo-matched blocks stay in time.
     void setBeat (double beat, double beatsPerSample) noexcept;
 
+    /// Changes how fast the beat moves and lets it run on from where it is, for
+    /// when there is a tempo but nothing is playing.
+    void setTempo (double beatsPerSample) noexcept;
+
     /// Mono in, stereo out. Any block size is accepted.
     void process (const float* input, float* outLeft, float* outRight, int numSamples) noexcept;
 

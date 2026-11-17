@@ -58,7 +58,7 @@ void ToneRack::prepare (double sampleRate, int /*maxBlockSize*/)
     trimSmooth.setTimeConstant (sampleRate, 0.02);
     trimSmooth.reset (dbToGain (-18.0f + 36.0f * inputTrim.load()));
     if (beatStep <= 0.0)
-        beatStep = 120.0 / (60.0 * sampleRate);
+        beatStep = defaultTempo / (60.0 * sampleRate);
 
     const int live = requestedSlot.load();
     for (int i = 0; i < numSlots; ++i)
@@ -148,6 +148,11 @@ void ToneRack::automate (int slot, int block, int param, float value) noexcept
 void ToneRack::setBeat (double beat, double beatsPerSample) noexcept
 {
     beatNow = beat;
+    beatStep = beatsPerSample;
+}
+
+void ToneRack::setTempo (double beatsPerSample) noexcept
+{
     beatStep = beatsPerSample;
 }
 

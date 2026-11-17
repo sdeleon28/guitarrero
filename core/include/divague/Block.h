@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Tempo.h"
+
 namespace divague
 {
 
@@ -41,7 +43,13 @@ struct ChoiceOption
 struct ProcessContext
 {
     double beat = 0.0;                  // position of the first sample
-    double beatsPerSample = 0.0;
+    double beatsPerSample = 0.0;        // 0 when nothing sets a tempo
+
+    /// How long a beat lasts, at the default tempo when none is set.
+    double secondsPerBeat (double sampleRate) const noexcept
+    {
+        return beatsPerSample > 0.0 ? 1.0 / (beatsPerSample * sampleRate) : 60.0 / defaultTempo;
+    }
 };
 
 /// Amp captures and cabinet impulse responses, by catalogue id. Filled once at

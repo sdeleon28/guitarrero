@@ -46,7 +46,7 @@ void Transport::apply (const Command& command) noexcept
     switch (command.type)
     {
         case Command::Type::setSong:
-            tempo = command.a > 0.0 ? command.a : 120.0;
+            tempo = command.a > 0.0 ? command.a : defaultTempo;
             barBeats = command.b > 0.0 ? command.b : 4.0;
             lengthBeats = std::max (0.0, command.c);
             playing = false;

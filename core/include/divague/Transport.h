@@ -5,6 +5,7 @@
 
 #include "CommandQueue.h"
 #include "SongGrid.h"
+#include "Tempo.h"
 
 namespace divague
 {
@@ -104,7 +105,7 @@ private:
 
     // Audio thread state
     double sampleRate = 48000.0;
-    double tempo = 120.0, barBeats = 4.0, lengthBeats = 0.0;
+    double tempo = defaultTempo, barBeats = 4.0, lengthBeats = 0.0;
     double pos = 0.0;
     bool playing = false;
     bool pendingJump = false;       // the next span starts after a jump
@@ -116,7 +117,7 @@ private:
 
     // Published copies for other threads
     std::atomic<bool> playingNow { false }, loopEnabledNow { false };
-    std::atomic<double> positionNow { 0.0 }, bpmNow { 120.0 };
+    std::atomic<double> positionNow { 0.0 }, bpmNow { defaultTempo };
     std::atomic<double> pendingNow { std::numeric_limits<double>::quiet_NaN() };
     std::atomic<double> loopStartNow { 0.0 }, loopEndNow { 0.0 };
     std::atomic<int> finishedNow { 0 };

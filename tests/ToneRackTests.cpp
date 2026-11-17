@@ -326,6 +326,28 @@ TEST_CASE ("ToneRack: tempo-matched blocks are told where the song is")
     CHECK (shut < open - 40.0);
 }
 
+TEST_CASE ("ToneRack: with no song to follow, tempo-matched blocks tick at 90 bpm")
+{
+    Tone chopped = plainClean();
+    chopped.chain.push_back (makeBlock (*findBlockType ("stutter"), chopped));
+    chopped.set ("stutter.rate", 0.0f);     // quarter notes
+    auto rack = makeRack ({ chopped });
+
+    // A beat at 90 bpm is 32000 samples: open for the first half of it, shut for the second.
+    const auto out = run (*rack, sine (220.0, sr, 64000, 0.1f));
+    const auto part = [&out] (int from) { return db (rms (out.l.data() + from, 12000)); };
+    CHECK (part (2000) > -50.0);
+    CHECK (part (18000) < part (2000) - 40.0);
+    CHECK_NEAR (part (34000), part (2000), 1.0);
+    CHECK (part (50000) < part (2000) - 40.0);
+
+    // A tempo given without a place in the song takes over from where the beat is.
+    rack->setTempo (1.0 / 24000.0);         // 120 bpm; the rack stands at beat 2
+    const auto faster = run (*rack, sine (220.0, sr, 24000, 0.1f));
+    CHECK (db (rms (faster.l.data() + 1000, 10000)) > -50.0);
+    CHECK (db (rms (faster.l.data() + 13000, 10000)) < db (rms (faster.l.data() + 1000, 10000)) - 40.0);
+}
+
 TEST_CASE ("ToneRack: output stays below full scale with every fader pushed")
 {
     Tone loud = defaultTone ("modern-tight");

@@ -259,15 +259,25 @@ void ToneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         }
     }
 
-    // Tempo-matched blocks follow the host's timeline.
-    if (auto* playHead = getPlayHead())
-        if (const auto position = playHead->getPosition())
-            if (const auto bpm = position->getBpm())
+    // Tempo-matched blocks follow the host's timeline while it plays, tick on at its
+    // tempo while it is stopped, and at the default tempo under a host that gives none.
+    {
+        double step = divague::defaultTempo / (60.0 * getSampleRate());
+        bool placed = false;
+        if (auto* playHead = getPlayHead())
+            if (const auto position = playHead->getPosition())
             {
-                const double step = *bpm / (60.0 * getSampleRate());
+                if (const auto bpm = position->getBpm(); bpm.hasValue() && *bpm > 0.0)
+                    step = *bpm / (60.0 * getSampleRate());
                 if (const auto beats = position->getPpqPosition(); beats.hasValue() && position->getIsPlaying())
+                {
                     rack.setBeat (*beats, step);
+                    placed = true;
+                }
             }
+        if (! placed)
+            rack.setTempo (step);
+    }
 
     for (int pos = 0; pos < numSamples;)
     {
