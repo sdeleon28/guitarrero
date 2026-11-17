@@ -8,6 +8,7 @@
 
 #include "Biquad.h"
 #include "Block.h"
+#include "Scope.h"
 #include "Tone.h"
 
 namespace divague
@@ -53,6 +54,18 @@ public:
     void setHeld (int block, int param, bool held) noexcept;
     void releaseAll() noexcept;
 
+    // --- watching a block, one interface thread ---------------------------------
+
+    /// Has the audio thread set aside what goes into one block and what comes out of
+    /// it, for the interface to draw what the block does; -1 stops it. A stereo
+    /// signal is set aside as the two sides together.
+    void watch (int block) noexcept;
+    int watchedBlock() const noexcept { return watched.load (std::memory_order_relaxed); }
+
+    /// Takes the samples the watched block has processed since the last call, up to
+    /// maxSamples of them, oldest first, and returns how many there were.
+    int readScope (float* in, float* out, int maxSamples) noexcept { return tap.read (in, out, maxSamples); }
+
     // --- audio thread ------------------------------------------------------
 
     /// Sets a control from automation, unless it is being held.
@@ -86,6 +99,10 @@ private:
     std::vector<std::shared_ptr<Entry>> entries;
     double rate = 48000.0;
     std::array<float, (size_t) maxProcessSize> dryLeft {}, dryRight {};
+
+    std::atomic<int> watched { -1 };
+    ScopeTap tap;
+    std::array<float, (size_t) maxProcessSize> scopeIn {}, scopeOut {};
 };
 
 } // namespace divague

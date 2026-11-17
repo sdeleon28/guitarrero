@@ -142,6 +142,13 @@ void Chain::automate (int block, int param, float value) noexcept
         setParam (block, param, value);
 }
 
+void Chain::watch (int block) noexcept
+{
+    block = block >= 0 && block < numBlocks() ? block : -1;
+    if (watched.exchange (block, std::memory_order_relaxed) != block)
+        tap.clear();        // what is left belongs to the block watched before
+}
+
 void Chain::snap() noexcept
 {
     for (auto& entry : entries)
@@ -162,9 +169,17 @@ void Chain::process (const float* input, float* left, float* right, int n, const
     std::copy (input, input + n, left);
     bool stereo = false;    // until a stereo block runs, right is not in use
 
-    for (auto& shared : entries)
+    const int watching = watched.load (std::memory_order_relaxed);
+    const auto together = [&] (float* into, bool bothSides)
     {
-        Entry& entry = *shared;
+        for (int i = 0; i < n; ++i)
+            into[i] = bothSides ? 0.5f * (left[i] + right[i]) : left[i];
+    };
+
+    for (int index = 0; index < (int) entries.size(); ++index)
+    {
+        Entry& entry = *entries[(size_t) index];
+        const bool isWatched = index == watching;
         const float target = entry.on.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
 
         // Fully off: costs nothing. Whatever was ringing inside is dropped, so
@@ -176,6 +191,12 @@ void Chain::process (const float* input, float* left, float* right, int n, const
                 entry.block->reset();
                 entry.blend.reset (0.0f);
                 entry.idle = true;
+            }
+            if (isWatched)
+            {
+                // Switched off, the guitar comes out of it as it went in.
+                together (scopeIn.data(), stereo);
+                tap.write (scopeIn.data(), scopeIn.data(), n);
             }
             continue;
         }
@@ -204,6 +225,8 @@ void Chain::process (const float* input, float* left, float* right, int n, const
             if (blockIsStereo)
                 std::copy (right, right + n, dryRight.begin());
         }
+        if (isWatched)
+            together (scopeIn.data(), blockIsStereo);
 
         entry.block->process (left, right, n, context);
 
@@ -221,6 +244,12 @@ void Chain::process (const float* input, float* left, float* right, int n, const
         else
         {
             entry.blend.reset (1.0f);
+        }
+
+        if (isWatched)
+        {
+            together (scopeOut.data(), blockIsStereo);
+            tap.write (scopeIn.data(), scopeOut.data(), n);
         }
 
         stereo = blockIsStereo;

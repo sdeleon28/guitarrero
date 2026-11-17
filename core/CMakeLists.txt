@@ -36,6 +36,7 @@ add_library(divague_core STATIC
     src/Presets.cpp
     src/ProgramChange.cpp
     src/Reverb.cpp
+    src/Scope.cpp
     src/Session.cpp
     src/Song.cpp
     src/SongData.cpp

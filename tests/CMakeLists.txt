@@ -3,6 +3,7 @@ add_executable(divague_tests
     BasicDspTests.cpp
     BlockTests.cpp
     PresetTests.cpp
+    ScopeTests.cpp
     ProgramChangeTests.cpp
     SessionTests.cpp
     SongDataTests.cpp
