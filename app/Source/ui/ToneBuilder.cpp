@@ -157,11 +157,18 @@ public:
             const int controls = count == 0 ? 0 : (type->faders ? juce::jmin (220, area.getHeight() * 3 / 5)
                                                                 : rows * 42 + theme::gap * (rows - 1));
             const int spare = area.getHeight() - controls - (count == 0 ? 0 : theme::gap);
-            scope->setVisible (spare >= 64);
-            if (scope->isVisible())
+            const bool above = spare >= 96;
+            const bool beside = ! above && area.getWidth() >= 520 && area.getHeight() >= 60;     // a phone on its side: low and wide
+            scope->setVisible (above || beside);
+            if (above)
             {
                 scope->setBounds (area.removeFromTop (juce::jmin (spare, 230)).withSizeKeepingCentre (juce::jmin (area.getWidth(), 760), juce::jmin (spare, 230)));
                 area.removeFromTop (theme::gap);
+            }
+            else if (beside)
+            {
+                scope->setBounds (area.removeFromLeft (area.getWidth() * 2 / 5));
+                area.removeFromLeft (theme::gap);
             }
         }
         if (count == 0)

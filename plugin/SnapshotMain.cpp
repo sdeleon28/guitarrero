@@ -1,6 +1,6 @@
 // Renders the plugin's window to a PNG without a host, as a development aid:
 //
-//     divague_plugin_snapshot <file.png> [--library <folder>] [--tone <id>] [--block <id>] [--play <seconds>]
+//     divague_plugin_snapshot <file.png> [--library <folder>] [--tone <id>] [--block <id>] [--size <w>x<h>] [--play <seconds>]
 //
 // With --play, plucked notes are played through the plugin for that long before the
 // picture is taken, with its window on screen, so that the live displays have something to show.
@@ -29,6 +29,8 @@ int main (int argc, char** argv)
         processor.loadFromLibrary (valueOf ("--tone").toStdString());
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    if (const auto size = valueOf ("--size"); size.isNotEmpty())
+        editor->setSize (size.upToFirstOccurrenceOf ("x", false, true).getIntValue(), size.fromFirstOccurrenceOf ("x", false, true).getIntValue());
     if (valueOf ("--block").isNotEmpty())
         for (auto* child : editor->getChildren())
             if (auto* builder = dynamic_cast<ToneBuilder*> (child))
