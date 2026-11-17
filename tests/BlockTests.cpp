@@ -93,6 +93,7 @@ TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
         { "gate", { "threshold" } },
         { "comp", { "amount", "level" } },
         { "soften", { "amount", "time" } },
+        { "wah", { "position", "peak", "auto", "mix" } },
         { "boost", { "drive", "tone", "level" } },
         { "amp", { "gain", "bass", "mid", "treble", "presence", "master" } },
         { "cab", {} },
@@ -686,6 +687,92 @@ TEST_CASE ("Soften: a note that rings is left as it is, down to the low strings"
     std::vector<float> l, r;
     runChain (*chain, std::vector<float> (4800, 0.0f), l, r);
     CHECK (peak (l) == 0.0f);
+}
+
+TEST_CASE ("Wah: a peak in the middle of the guitar that its position moves from low to high")
+{
+    Tone tone = toneOf ({ "wah" });
+    const auto chain = buildChain (tone);
+    const auto settle = [&] (const char* key, float v) { chain->set (key, v); levelDb (*chain); };
+    const double played = db (0.02 / std::sqrt (2.0));
+
+    // Pedal back: the peak is down at 350 Hz and the top of the guitar is gone.
+    settle ("wah.position", 0.0f);
+    CHECK (levelDb (*chain, 350.0) > played);
+    CHECK (levelDb (*chain, 350.0) > levelDb (*chain, 2200.0) + 15.0);
+    CHECK (levelDb (*chain, 350.0) > levelDb (*chain, 80.0) + 10.0);
+
+    // Pedal forward: it is up at 2.2 kHz, and now the bottom is gone.
+    settle ("wah.position", 1.0f);
+    CHECK (levelDb (*chain, 2200.0) > played);
+    CHECK (levelDb (*chain, 2200.0) > levelDb (*chain, 350.0) + 15.0);
+
+    // In between it is in between, and falls away on both sides.
+    settle ("wah.position", 0.5f);
+    const double centre = 350.0 * std::sqrt (2200.0 / 350.0);
+    CHECK (levelDb (*chain, centre) > levelDb (*chain, 350.0) + 6.0);
+    CHECK (levelDb (*chain, centre) > levelDb (*chain, 2200.0) + 6.0);
+
+    // A sharper peak stands further above what is around it.
+    const auto stands = [&] { return levelDb (*chain, centre) - levelDb (*chain, centre * 2.0); };
+    settle ("wah.peak", 0.0f);
+    const double broad = stands();
+    settle ("wah.peak", 1.0f);
+    CHECK (stands() > broad + 8.0);
+
+    // With the mix down the guitar passes as it is.
+    settle ("wah.mix", 0.0f);
+    for (double note : { 110.0, 880.0, 3520.0 })
+        CHECK_NEAR (levelDb (*chain, note), played, 0.05);
+}
+
+TEST_CASE ("Wah: with Auto up, playing harder opens it, and it falls back as the note dies")
+{
+    Tone tone = toneOf ({ "wah" });
+    tone.set ("wah.position", 0.0f);
+
+    // What is heard of a high note, well above where the peak is parked, played softly and hard.
+    const auto opens = [&]
+    {
+        const auto chain = buildChain (tone);
+        return levelDb (*chain, 2200.0, 0.3f) - levelDb (*chain, 2200.0, 0.003f);
+    };
+    CHECK_NEAR (opens(), 40.0, 0.5);        // parked: 40 dB apart going in, 40 dB apart coming out
+    tone.set ("wah.auto", 1.0f);
+    CHECK (opens() > 55.0);                 // the hard one moved the peak up to meet it
+
+    // A hard chop: bright while it lasts, and the filter is back down a moment after it stops.
+    const auto chain = buildChain (tone);
+    auto in = sine (2200.0, sr, 9600, 0.3f);
+    const auto quiet = sine (2200.0, sr, 48000, 0.003f);
+    in.insert (in.end(), quiet.begin(), quiet.end());
+    std::vector<float> l, r;
+    runChain (*chain, in, l, r);
+    CHECK (allFinite (l));
+    const double during = db (rms (l.data() + 4800, 4800)) - db (0.3 / std::sqrt (2.0));
+    const double after = db (rms (l.data() + 9600 + 38400, 9600)) - db (0.003 / std::sqrt (2.0));
+    CHECK (during > after + 15.0);
+
+    runChain (*chain, std::vector<float> (48000, 0.0f), l, r);
+    CHECK (db (peak ({ l.end() - 4800, l.end() })) < -100.0);
+}
+
+TEST_CASE ("Wah: sweeping it by hand while playing stays within bounds")
+{
+    Tone tone = toneOf ({ "wah" });
+    tone.set ("wah.peak", 1.0f);
+    const auto chain = buildChain (tone);
+    const auto in = pluck (196.0, sr, 96000, 0.3f);
+    std::vector<float> l (in.size()), r (in.size());
+    for (int pos = 0; pos < (int) in.size(); pos += 128)
+    {
+        // Heel to toe and back eight times a second, in the steps a control arrives in.
+        chain->set ("wah.position", 0.5f + 0.5f * (float) std::sin (2.0 * 3.14159265 * 8.0 * pos / sr));
+        chain->process (in.data() + pos, l.data() + pos, r.data() + pos, 128, {});
+    }
+    CHECK (allFinite (l));
+    CHECK (peak (l) < 1.5f);
+    CHECK (db (rms (l)) > -40.0);
 }
 
 TEST_CASE ("Graphic EQ: flat with its faders in the middle, and each fader moves its own octave")

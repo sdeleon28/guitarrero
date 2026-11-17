@@ -99,6 +99,7 @@ const std::vector<const BlockType*>& blockCatalogue()
         &blocks::gate(),
         &blocks::compressor(),
         &blocks::soften(),
+        &blocks::wah(),
         &blocks::boost(),
         &blocks::amp(),
         &blocks::cabinet(),

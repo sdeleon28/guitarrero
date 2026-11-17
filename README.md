@@ -22,9 +22,10 @@ library of songs, setlists and tones in sync.
   and every control of a tone can be recorded. Afterwards the song does it for
   you. A pass replaces only the stretch it covered.
 - **Tone builder.** A tone is a chain of blocks: gate, compressor, a softener
-  that takes the pick's attack off each note, boost, amp, cabinet, ten-band
-  graphic EQ, stereo chorus, tempo-matched stutter, delay, reverb, volume, in
-  any order and any number. The builder shows the whole chain from above; drag a block
+  that takes the pick's attack off each note, a wah that can be parked, moved
+  from the mod strip or left to follow the playing, boost, amp, cabinet,
+  ten-band graphic EQ, stereo chorus, tempo-matched stutter, delay, reverb,
+  volume, in any order and any number. The builder shows the whole chain from above; drag a block
   to move it, drag one up from the palette to add it, drag it off the chain to
   remove it, tap it to get its controls.
 - **Presets.** Ready-made tones for metalcore, punk, grunge, clean and reggae,
