@@ -135,6 +135,13 @@ def existing_bpm(library: Path, song_id: str) -> float | None:
     return bpm if bpm > 0 else None
 
 
+def existing_program_change(library: Path, song_id: str) -> int | None:
+    """The program change a song already in the library was imported with."""
+    song = _read_json(songs_dir(library) / song_id / "song.json")
+    program = song.get("programChange") if isinstance(song, dict) else None
+    return program if isinstance(program, int) and not isinstance(program, bool) and 1 <= program <= 127 else None
+
+
 def _read_json(path: Path):
     try:
         with open(path, encoding="utf-8") as handle:

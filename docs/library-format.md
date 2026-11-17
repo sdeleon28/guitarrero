@@ -225,6 +225,7 @@ therefore reads the stems in one of two layouts:
 
     <stems>/<song>/<stem>.wav    one folder per song, bounced from its { marker
     <stems>/<song>/tempo.txt     that song's tempo
+    <stems>/<song>/program-change.txt   the program change that launches it (optional)
     <stems>/<stem>.wav           the whole timeline, bounced from its start
 
 - With a folder per song, a folder belongs to the song whose id is the slug of
@@ -233,7 +234,10 @@ therefore reads the stems in one of two layouts:
   whole, so they may ring out past the `}` marker. `tempo.txt` holds the song's
   tempo in beats per minute and nothing else (`85`, `92.5`; a decimal comma and
   a trailing `bpm` are accepted) and `bpm` is not used. The tempo has to be
-  constant within the song. A song of the export that has no folder is
+  constant within the song. `program-change.txt`, for a song that has one,
+  holds the number of the program change that launches it, 1 to 127, and
+  nothing else; it becomes the song's `programChange`, and a folder without
+  the file gives a song without one. A song of the export that has no folder is
   skipped: nothing is written for it, what the library already holds of it
   stays as it is, and a setlist written by that run lists it only if the
   library has it.
@@ -241,7 +245,8 @@ therefore reads the stems in one of two layouts:
   which only suits a project with a single tempo.
 
 A song that is given no new audio keeps the audio of an earlier import and the
-tempo that came with it.
+tempo that came with it. A song imported without a folder of its own keeps the
+program change of an earlier import.
 
 ## Sync
 

@@ -63,6 +63,14 @@ def test_parse_tempo(text, bpm):
     assert core.parse_tempo(text) == bpm
 
 
+@pytest.mark.parametrize("text, program", [
+    ("3", 3), ("  12\n", 12), ("1", 1), ("127", 127), ("007", 7),
+    ("", None), ("0", None), ("128", None), ("-3", None), ("3.5", None), ("three", None), ("3 4", None),
+])
+def test_parse_program_change(text, program):
+    assert core.parse_program_change(text) == program
+
+
 def test_beats_per_bar_and_time_signature():
     assert core.beats_per_bar([4, 4]) == 4
     assert core.beats_per_bar([6, 8]) == 3
@@ -253,6 +261,10 @@ def test_build_song_matches_the_documented_shape():
     assert song["format"] == 1 and song["bpm"] == 158.0 and song["lengthBeats"] == 512.0
     assert song["timeSignature"] == [4, 4] and song["audioOffsetSeconds"] == 0.0
     assert isinstance(song["bpm"], float)
+
+    with_program = core.build_song("x", "X", 120, [4, 4], 16, [], [], program_change=3)
+    assert with_program["programChange"] == 3
+    assert list(with_program)[-3:] == ["programChange", "sections", "stems"]
 
 
 def test_build_setlist():

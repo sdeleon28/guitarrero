@@ -41,7 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
     bitwig.add_argument("--stems", metavar="DIR", type=Path,
                         help="folder holding one folder of stems per song, each named after its "
                              "song, bounced from the song's { marker and holding a tempo.txt with "
-                             "the song's tempo; or, for a project with a single tempo, stems "
+                             "the song's tempo and, if a program change launches the song, a "
+                             "program-change.txt with its number; or, for a project with a single tempo, stems "
                              "bounced from the start of the timeline, which are cut to every song")
     bitwig.add_argument("--setlist", metavar="NAME", help="setlist name (default: the project name)")
     bitwig.add_argument("--replace-setlist", action="store_true",

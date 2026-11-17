@@ -25,6 +25,9 @@ SILENCE_DBFS = -70.0
 # The file in a song's folder of stems that says its tempo.
 TEMPO_FILE = "tempo.txt"
 
+# The file there that says which program change launches the song, for a song that has one.
+PROGRAM_CHANGE_FILE = "program-change.txt"
+
 ID_RE = re.compile(r"[a-z0-9-]+")
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 _BEAT_DECIMALS = 6
@@ -93,6 +96,13 @@ def parse_tempo(text: str) -> float | None:
     match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(?:bpm)?\s*", text, re.IGNORECASE)
     bpm = float(match[1].replace(",", ".")) if match else 0.0
     return bpm if bpm > 0 else None
+
+
+def parse_program_change(text: str) -> int | None:
+    """The program change a program-change.txt holds ('3', ' 127\n'), or None if it holds none."""
+    match = re.fullmatch(r"\s*(\d+)\s*", text)
+    program = int(match[1]) if match else 0
+    return program if 1 <= program <= 127 else None
 
 
 def beats_per_bar(time_signature) -> float:
@@ -331,8 +341,9 @@ def sections_from_file(data, title: str, length_beats: float | None) -> list[dic
 
 
 def build_song(song_id: str, title: str, bpm: float, time_signature, length_beats: float,
-               sections: list[dict], stems: list[dict], audio_offset_seconds: float = 0.0) -> dict:
-    return {
+               sections: list[dict], stems: list[dict], audio_offset_seconds: float = 0.0,
+               program_change: int | None = None) -> dict:
+    song = {
         "format": FORMAT,
         "id": song_id,
         "title": title,
@@ -340,9 +351,11 @@ def build_song(song_id: str, title: str, bpm: float, time_signature, length_beat
         "timeSignature": [int(time_signature[0]), int(time_signature[1])],
         "lengthBeats": round_beat(max(0.0, length_beats)),
         "audioOffsetSeconds": round(float(audio_offset_seconds), 6),
-        "sections": sections,
-        "stems": stems,
     }
+    if program_change is not None:
+        song["programChange"] = int(program_change)
+    song.update(sections=sections, stems=stems)
+    return song
 
 
 def build_setlist(setlist_id: str, name: str, song_ids: list[str]) -> dict:
