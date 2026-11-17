@@ -76,6 +76,24 @@ TEST_CASE ("Transport: the playhead moves at the song's tempo")
     CHECK_NEAR (transport.bpm(), 120.0, 1e-9);
 }
 
+TEST_CASE ("Transport: a tempo with decimals keeps the playhead on the grid through a whole song")
+{
+    // 95.5 bpm at 44.1 kHz: a beat is no whole number of samples.
+    Transport transport;
+    transport.prepare (44100.0);
+    transport.setSong (95.5, 4.0, 212.0);
+    block (transport, 64);
+    transport.play (0.0);
+
+    const int total = 120 * 44100;
+    for (int done = 0; done < total; done += 512)
+        block (transport, std::min (512, total - done));
+
+    // Two minutes in, the playhead is on beat 191 to within a hundredth of a sample.
+    CHECK_NEAR (transport.position(), 191.0, 1e-7);
+    CHECK_NEAR (transport.bpm(), 95.5, 1e-9);
+}
+
 TEST_CASE ("Transport: spans always add up to the block, whatever its size")
 {
     Transport transport;
