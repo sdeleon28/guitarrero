@@ -137,7 +137,7 @@ A tone is a chain of blocks, played from first to last.
     { "id": "boost", "type": "boost", "on": true,  "params": { "drive": 0.05, "tone": 0.55, "level": 0.45 } },
     { "id": "amp",   "type": "amp",   "choice": "modern-raw", "on": true, "params": { "gain": 0.6, "bass": 0.5 } },
     { "id": "cab",   "type": "cab",   "choice": "mesa-os-4x12", "on": true, "params": {} },
-    { "id": "delay", "type": "delay", "on": false, "params": { "time": 0.35, "feedback": 0.3, "mix": 0.25 } }
+    { "id": "delay", "type": "delay", "on": false, "params": { "time": 0.625, "feedback": 0.3, "mix": 0.25 } }
   ]
 }
 ```
@@ -158,7 +158,11 @@ A tone is a chain of blocks, played from first to last.
   (`delay-2`). Automation refers to blocks by this id, so it stays the same
   when a block is moved.
 - `params` holds the block's controls by stable id, each 0..1; a control that
-  is missing takes its default. `on` is the block's own switch.
+  is missing takes its default. `on` is the block's own switch. A control that
+  is one of a few choices, such as a note length (the delay's `time`, the
+  stutter's `rate`), has them evenly spaced over 0..1 and takes the nearest. A
+  note length is counted at the tempo of the song being played, or 90 bpm when
+  there is none.
 - A control is addressed by key: `blockId.paramId` (`amp.gain`), or
   `blockId.on` for a block's switch.
 - A block of an unknown `type`, an unknown `choice` or an unknown control is

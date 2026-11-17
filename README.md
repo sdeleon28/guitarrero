@@ -24,8 +24,10 @@ library of songs, setlists and tones in sync.
 - **Tone builder.** A tone is a chain of blocks: gate, compressor, a softener
   that takes the pick's attack off each note, a wah that can be parked, moved
   from the mod strip or left to follow the playing, boost, amp, cabinet,
-  ten-band graphic EQ, stereo chorus, tempo-matched stutter, delay, reverb,
-  volume, in any order and any number. The builder shows the whole chain from above; drag a block
+  ten-band graphic EQ, stereo chorus, stutter, delay, reverb, volume, in any
+  order and any number. Times are note lengths, picked from 1/32 to 1/2 and
+  counted at the tempo of the song (90 bpm with no song), so the delay's
+  repeats and the stutter's chops land on the beat in every song. The builder shows the whole chain from above; drag a block
   to move it, drag one up from the palette to add it, drag it off the chain to
   remove it, tap it to get its controls.
 - **Presets.** Ready-made tones for metalcore, punk, grunge, clean and reggae,

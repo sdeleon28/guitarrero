@@ -10,7 +10,7 @@ void Delay::prepare (double sampleRate)
 {
     sr = sampleRate;
     int size = 1;
-    while (size < (int) (sr * 1.6) + 4)
+    while (size < (int) (sr * 2.6) + 4)
         size <<= 1;
     lineL.assign ((size_t) size, 0.0f);
     lineR.assign ((size_t) size, 0.0f);
@@ -34,7 +34,7 @@ void Delay::reset() noexcept
 
 void Delay::setParams (float timeSeconds, float newFeedback) noexcept
 {
-    targetDelay = (double) std::clamp (timeSeconds, 0.02f, 1.5f) * sr;
+    targetDelay = (double) std::clamp (timeSeconds, 0.02f, 2.5f) * sr;
     feedback = std::clamp (newFeedback, 0.0f, 0.95f);
 }
 

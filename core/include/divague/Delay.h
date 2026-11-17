@@ -15,8 +15,11 @@ public:
     void prepare (double sampleRate);
     void reset() noexcept;
 
-    /// timeSeconds 0.02..1.5, feedback 0..0.95.
+    /// timeSeconds 0.02..2.5, feedback 0..0.95. A change of time glides, as on a tape echo.
     void setParams (float timeSeconds, float feedback) noexcept;
+
+    /// Takes the time up at once, without the glide, for a delay with nothing in it.
+    void snapTime() noexcept { currentDelay = targetDelay; }
 
     /// Adds nothing to the dry path: writes only the wet signal.
     void process (const float* input, float* wetLeft, float* wetRight, int numSamples) noexcept;

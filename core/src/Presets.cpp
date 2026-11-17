@@ -12,6 +12,19 @@ namespace
     /// Where a fader of the graphic EQ sits for a level in dB.
     float fader (double db) { return (float) ((db + 12.0) / 24.0); }
 
+    /// Where a control that is one of a few choices sits for the choice with a name, such as the delay's Time for "1/8.".
+    float choice (const char* blockType, const char* param, const char* name)
+    {
+        const auto* type = findBlockType (blockType);
+        const auto& spec = type->params[(size_t) type->findParam (param)];
+        for (int i = 0; i < spec.steps; ++i)
+            if (spec.text (stepValue (i, spec.steps)) == name)
+                return stepValue (i, spec.steps);
+        return spec.defaultValue;
+    }
+
+    float delayTime (const char* note) { return choice ("delay", "time", note); }
+
     /// Writes a preset in a few lines: blocks in order, the settings that differ from the factory ones, the mod control.
     class Make
     {
@@ -72,7 +85,7 @@ namespace
             .block ("gate").set ("gate.threshold", 0.42f)
             .block ("amp", "modern-tight").set ("amp.master", 0.55f).set ("amp.gain", 0.6f).set ("amp.mid", 0.58f)
             .block ("cab", "mesa-os-4x12")
-            .block ("delay").set ("delay.time", 0.38f).set ("delay.feedback", 0.35f).set ("delay.mix", 0.22f)
+            .block ("delay").set ("delay.time", delayTime ("1/8.")).set ("delay.feedback", 0.35f).set ("delay.mix", 0.22f)
             .block ("reverb").set ("reverb.decay", 0.4f).set ("reverb.mix", 0.18f)
             .block ("volume")
             .mod ("delay.mix", 0.05f, 0.5f));
@@ -81,7 +94,7 @@ namespace
             .block ("comp").set ("comp.amount", 0.5f)
             .block ("amp", "clean-glass").set ("amp.master", 0.9f).set ("amp.treble", 0.58f)
             .block ("cab", "bogren-clean")
-            .block ("delay").set ("delay.time", 0.4f).set ("delay.mix", 0.2f)
+            .block ("delay").set ("delay.time", delayTime ("1/8.")).set ("delay.mix", 0.2f)
             .block ("reverb").set ("reverb.decay", 0.55f).set ("reverb.mix", 0.35f)
             .mod ("reverb.mix", 0.1f, 0.7f));
 
@@ -89,7 +102,7 @@ namespace
             .block ("comp").set ("comp.amount", 0.45f)
             .block ("amp", "clean-glass").set ("amp.master", 0.85f)
             .block ("cab", "bogren-clean")
-            .block ("delay").set ("delay.time", 0.52f).set ("delay.feedback", 0.55f).set ("delay.mix", 0.4f)
+            .block ("delay").set ("delay.time", delayTime ("1/4")).set ("delay.feedback", 0.55f).set ("delay.mix", 0.4f)
             .block ("reverb").set ("reverb.decay", 0.75f).set ("reverb.mix", 0.55f)
             .block ("volume")
             .mod ("volume.level", 0.0f, 0.5f));
@@ -105,7 +118,7 @@ namespace
             .block ("gate").set ("gate.threshold", 0.4f)
             .block ("amp", "boogie-mark").set ("amp.master", 0.83f).set ("amp.gain", 0.62f).set ("amp.mid", 0.55f)
             .block ("cab", "v30-studio-mix")
-            .block ("delay").set ("delay.time", 0.3f).set ("delay.feedback", 0.25f).set ("delay.mix", 0.15f)
+            .block ("delay").set ("delay.time", delayTime ("1/8")).set ("delay.feedback", 0.25f).set ("delay.mix", 0.15f)
             .block ("volume").set ("volume.level", 0.55f)
             .mod ("delay.mix", 0.0f, 0.45f));
 
@@ -128,7 +141,7 @@ namespace
             .block ("boost").set ("boost.drive", 0.45f).set ("boost.tone", 0.5f).set ("boost.level", 0.5f)
             .block ("amp", "boogie-recto").set ("amp.master", 0.51f).set ("amp.gain", 0.62f).set ("amp.mid", 0.5f)
             .block ("cab", "mesa-os-4x12")
-            .block ("delay").set ("delay.time", 0.33f).set ("delay.mix", 0.12f)
+            .block ("delay").set ("delay.time", delayTime ("1/8")).set ("delay.mix", 0.12f)
             .mod ("boost.drive", 0.1f, 0.8f));
 
         tones.push_back (Make ("Grunge Clean", "Grunge")
@@ -156,7 +169,7 @@ namespace
             .block ("comp").set ("comp.amount", 0.4f)
             .block ("amp", "clean-glass").set ("amp.master", 0.8f)
             .block ("cab", "bogren-clean")
-            .block ("delay").set ("delay.time", 0.45f).set ("delay.feedback", 0.5f).set ("delay.mix", 0.35f)
+            .block ("delay").set ("delay.time", delayTime ("1/4")).set ("delay.feedback", 0.5f).set ("delay.mix", 0.35f)
             .block ("reverb").set ("reverb.decay", 0.8f).set ("reverb.mix", 0.5f)
             .mod ("delay.feedback", 0.2f, 0.8f));
 
@@ -181,7 +194,7 @@ namespace
             .block ("comp").set ("comp.amount", 0.45f)
             .block ("amp", "clean-twin").set ("amp.master", 0.48f).set ("amp.gain", 0.74f).set ("amp.bass", 0.5f).set ("amp.mid", 0.62f).set ("amp.treble", 0.45f)
             .block ("cab", "bogren-clean")
-            .block ("delay").set ("delay.time", 0.42f).set ("delay.feedback", 0.45f).set ("delay.mix", 0.18f)
+            .block ("delay").set ("delay.time", delayTime ("1/8.")).set ("delay.feedback", 0.45f).set ("delay.mix", 0.18f)
             .block ("reverb").set ("reverb.decay", 0.45f).set ("reverb.mix", 0.2f)
             .block ("volume")
             .mod ("delay.mix", 0.0f, 0.6f));

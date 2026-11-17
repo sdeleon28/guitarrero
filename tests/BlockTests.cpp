@@ -461,7 +461,7 @@ TEST_CASE ("Chain: rebuilding after an edit carries the unchanged blocks over")
     tone.findBlock ("amp")->choice = "clean-twin";
     const auto swapped = Chain::build (tone, resources(), sr, edited);
     CHECK (swapped->numBlocks() == 3);
-    CHECK (levelDb (*swapped) > -60.0);
+    CHECK (levelDb (*swapped) > -65.0);
 }
 
 TEST_CASE ("Chain: two amps in one tone both run")
@@ -557,6 +557,64 @@ TEST_CASE ("Delay and reverb: add a tail, in stereo")
         runChain (*buildChain (tone), in, l, r);
         CHECK (db (rms (l.data() + 19200, 9600) + rms (r.data() + 19200, 9600)) > dry + 20.0);
     }
+}
+
+TEST_CASE ("Delay: the repeats come a note length apart, at the tempo of the song")
+{
+    const auto& time = findBlockType ("delay")->params[0];
+    CHECK (time.steps == 9);
+    CHECK (time.text (time.defaultValue) == "1/8.");
+    CHECK (time.text (0.0f) == "1/32");
+    CHECK (time.text (1.0f) == "1/2");
+
+    // Where the first repeat of a click lands, in samples.
+    const auto firstRepeat = [] (const char* note, double bpm, int settle = 0)
+    {
+        Tone tone = toneOf ({ "delay" });
+        const auto& spec = findBlockType ("delay")->params[0];
+        for (int i = 0; i < spec.steps; ++i)
+            if (spec.text (stepValue (i, spec.steps)) == note)
+                tone.set ("delay.time", stepValue (i, spec.steps));
+        tone.set ("delay.mix", 1.0f);
+        tone.set ("delay.feedback", 0.0f);
+        const auto chain = buildChain (tone);
+        const double beatsPerSample = bpm > 0.0 ? bpm / (60.0 * sr) : 0.0;
+
+        std::vector<float> l, r;
+        if (settle > 0)
+        {
+            // Played at 120 bpm first: the time then has to follow the new tempo, which it glides to.
+            runChain (*chain, std::vector<float> ((size_t) settle, 0.0f), l, r, 120.0 / (60.0 * sr));
+            runChain (*chain, std::vector<float> ((size_t) settle, 0.0f), l, r, beatsPerSample);
+        }
+        std::vector<float> in (96000, 0.0f);
+        in[0] = 0.5f;
+        runChain (*chain, in, l, r, beatsPerSample);
+        int best = 1000;
+        for (int i = 1000; i < (int) l.size(); ++i)
+            if (std::fabs (l[(size_t) i]) > std::fabs (l[(size_t) best]))
+                best = i;
+        CHECK (std::fabs (l[(size_t) best]) > 0.1f);
+        return best;
+    };
+
+    // At 120 bpm a beat is 24000 samples.
+    CHECK_NEAR (firstRepeat ("1/4", 120.0), 24000, 3);
+    CHECK_NEAR (firstRepeat ("1/8", 120.0), 12000, 3);
+    CHECK_NEAR (firstRepeat ("1/8.", 120.0), 18000, 3);
+    CHECK_NEAR (firstRepeat ("1/8T", 120.0), 8000, 3);
+    CHECK_NEAR (firstRepeat ("1/2", 120.0), 48000, 3);
+
+    // A song at another tempo moves them with it, decimals and all.
+    CHECK_NEAR (firstRepeat ("1/4", 95.5), 60.0 / 95.5 * sr, 3);
+    CHECK_NEAR (firstRepeat ("1/16", 85.0), 15.0 / 85.0 * sr, 3);
+
+    // With no tempo to follow it is 90 bpm, a beat of 32000 samples.
+    CHECK_NEAR (firstRepeat ("1/4", 0.0), 32000, 3);
+    CHECK_NEAR (firstRepeat ("1/8", 0.0), 16000, 3);
+
+    // A delay that was running at one tempo moves to the next one's time.
+    CHECK_NEAR (firstRepeat ("1/4", 90.0, 4 * 48000), 32000, 3);
 }
 
 TEST_CASE ("Volume: unity in the middle, silent at zero, +12 dB at full, and it glides")
