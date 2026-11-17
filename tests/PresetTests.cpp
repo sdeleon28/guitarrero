@@ -174,6 +174,40 @@ TEST_CASE ("Presets: every preset gives healthy, bounded sound and silence for s
     }
 }
 
+TEST_CASE ("Presets: the reggae skank is round where the reggae rhythm is bright, and the strip opens its top")
+{
+    const auto find = [] (const char* id)
+    {
+        for (const auto& tone : presetTones())
+            if (tone.id == id)
+                return tone;
+        throw std::runtime_error (std::string ("no preset ") + id);
+    };
+
+    // How far the pick's click, around 4 kHz, sits above or below the body of a chord, around 500 Hz.
+    const auto clickOverBody = [] (Chain& chain) { return levelDb (chain, 4000.0) - levelDb (chain, 500.0); };
+
+    const auto rhythm = buildChain (find ("reggae-rhythm"));
+    const auto skank = buildChain (find ("reggae-skank"));
+    const double bright = clickOverBody (*rhythm);
+    const double round = clickOverBody (*skank);
+    std::printf ("    4 kHz over 500 Hz: rhythm %+.1f dB, skank %+.1f dB\n", bright, round);
+    CHECK (bright > 0.0);
+    CHECK (round < -10.0);
+    CHECK (round < bright - 20.0);
+
+    // The chord itself is not thinned out, and the rumble under it is.
+    CHECK (levelDb (*skank, 250.0) > levelDb (*skank, 2000.0));
+    CHECK (levelDb (*skank, 60.0) < levelDb (*skank, 250.0) - 20.0);
+
+    // The top of the strip gives some of the click back, without getting as bright as the rhythm.
+    const auto tone = find ("reggae-skank");
+    skank->set (tone.mod.control, tone.mod.valueAt (1.0f));
+    const double opened = clickOverBody (*skank);
+    CHECK (opened > round + 6.0);
+    CHECK (opened < bright);
+}
+
 TEST_CASE ("Presets: sweeping the mod strip changes the sound and never breaks it")
 {
     for (const auto& tone : presetTones())

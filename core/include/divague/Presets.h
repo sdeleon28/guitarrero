@@ -19,7 +19,7 @@ const std::vector<Pedalboard>& presetBoards();
 
 /// Raised whenever presets are added, so a library that already has the
 /// earlier ones is given only the new ones.
-constexpr int presetVersion = 1;
+constexpr int presetVersion = 2;
 
 /// The version in which a preset tone or board first appeared.
 int presetIntroducedIn (const std::string& id) noexcept;

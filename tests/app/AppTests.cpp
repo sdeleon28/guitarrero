@@ -1205,6 +1205,29 @@ TEST_CASE ("Library: presets are given once and never put back or overwritten")
     CHECK (! again.changedOutside());
 }
 
+TEST_CASE ("Library: a library that has the first presets is given only the ones added since")
+{
+    TempFolder temp;
+    {
+        Library library (temp.folder);
+        library.scan();
+        library.installPresets();
+        library.deleteTone ("reggae-skank");
+        library.deleteTone ("punk-crunch");
+    }
+    // As the first version of the presets left it.
+    temp.folder.getChildFile (".divague/presets.json").replaceWithText (R"({ "version": 1 })");
+
+    Library library (temp.folder);
+    library.scan();
+    CHECK (library.findTone ("reggae-skank") == nullptr);
+    library.installPresets();
+    REQUIRE (library.findTone ("reggae-skank") != nullptr);
+    CHECK (library.findTone ("reggae-skank")->style == "Reggae");
+    CHECK (library.findTone ("punk-crunch") == nullptr);        // deleted by the player, and not a new one
+    CHECK (library.tones().size() == divague::presetTones().size() - 1);
+}
+
 TEST_CASE ("Library: pedalboards can be created, changed and deleted")
 {
     TempFolder temp;

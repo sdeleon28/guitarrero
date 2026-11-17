@@ -167,7 +167,8 @@ namespace
             .block ("reverb").set ("reverb.mix", 0.2f)
             .mod ("stutter.depth", 0.0f, 1.0f));
 
-        // --- Reggae: a thin, bright, tight chop for the off-beat, and a warm lead with a dub echo ---
+        // --- Reggae: a thin, bright, tight chop for the off-beat, a warm lead with a dub echo, and a
+        // round, dark chop for the polished kind of reggae where the guitar and the keys are one sound ---
         tones.push_back (Make ("Reggae Rhythm", "Reggae")
             .block ("comp").set ("comp.amount", 0.6f).set ("comp.level", 0.62f)
             .block ("amp", "clean-twin").set ("amp.master", 1.0f).set ("amp.gain", 0.55f).set ("amp.bass", 0.3f).set ("amp.mid", 0.55f).set ("amp.treble", 0.62f)
@@ -184,6 +185,21 @@ namespace
             .block ("reverb").set ("reverb.decay", 0.45f).set ("reverb.mix", 0.2f)
             .block ("volume")
             .mod ("delay.mix", 0.0f, 0.6f));
+
+        // The amp and cabinet put most of a clean guitar between 2.5 and 5 kHz, where the pick clicks.
+        // Here the weight is moved down to the body of the chord, and the compressor comes after the
+        // cabinet and the EQ, where it evens the chops out without bringing the pick back up. The strip
+        // opens the top again for a chop that cuts more.
+        tones.push_back (Make ("Reggae Skank", "Reggae")
+            .block ("amp", "clean-twin").set ("amp.master", 0.65f).set ("amp.gain", 0.6f).set ("amp.bass", 0.4f).set ("amp.mid", 0.75f)
+                                        .set ("amp.treble", 0.1f).set ("amp.presence", 0.15f).set ("amp.lowCut", 0.9f)
+            .block ("cab", "bogren-clean")
+            .block ("geq").set ("geq.hz31", fader (-12.0)).set ("geq.hz62", fader (-12.0)).set ("geq.hz125", fader (-6.0))
+                          .set ("geq.hz250", fader (3.0)).set ("geq.hz500", fader (5.0)).set ("geq.k1", fader (2.0))
+                          .set ("geq.k2", fader (-5.0)).set ("geq.k4", fader (-12.0)).set ("geq.k8", fader (-12.0)).set ("geq.k16", fader (-12.0))
+            .block ("comp").set ("comp.amount", 0.6f)
+            .block ("reverb").set ("reverb.decay", 0.2f).set ("reverb.mix", 0.15f)
+            .mod ("amp.treble", 0.1f, 0.55f));
 
         return tones;
     }
@@ -218,10 +234,10 @@ const std::vector<Pedalboard>& presetBoards()
     return boards;
 }
 
-int presetIntroducedIn (const std::string&) noexcept
+int presetIntroducedIn (const std::string& id) noexcept
 {
-    // Every preset so far arrived together. A later one names its version here.
-    return 1;
+    // The first presets arrived together. A later one names its version here.
+    return id == "reggae-skank" ? 2 : 1;
 }
 
 } // namespace divague
