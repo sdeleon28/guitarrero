@@ -39,12 +39,17 @@ namespace
 
 const BlockType& gate()
 {
-    static const BlockType type = {
-        "gate", "Gate", "Dynamics",
-        { { "threshold", "Threshold", 0.45f, [] (float v) { return std::to_string ((int) (-80.0f + 50.0f * v)) + " dB"; } } },
-        nullptr, {},
-        [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Gate>(); },
-    };
+    static const BlockType type = []
+    {
+        BlockType made = {
+            "gate", "Gate", "Dynamics",
+            { { "threshold", "Threshold", 0.45f, [] (float v) { return std::to_string ((int) (-80.0f + 50.0f * v)) + " dB"; } } },
+            nullptr, {},
+            [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Gate>(); },
+        };
+        made.scope.threshold = [] (const float* params) { return -80.0f + 50.0f * params[threshold]; };
+        return made;
+    }();
     return type;
 }
 

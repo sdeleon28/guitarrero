@@ -48,13 +48,18 @@ namespace
 
 const BlockType& compressor()
 {
-    static const BlockType type = {
-        "comp", "Comp", "Dynamics",
-        { { "amount", "Squeeze", 0.5f, readings::percent },
-          { "level", "Level", 0.5f, [] (float v) { return readings::decibels (-12.0f + 24.0f * v); } } },
-        nullptr, {},
-        [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Comp>(); },
-    };
+    static const BlockType type = []
+    {
+        BlockType made = {
+            "comp", "Comp", "Dynamics",
+            { { "amount", "Squeeze", 0.5f, readings::percent },
+              { "level", "Level", 0.5f, [] (float v) { return readings::decibels (-12.0f + 24.0f * v); } } },
+            nullptr, {},
+            [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Comp>(); },
+        };
+        made.scope.threshold = [] (const float* params) { return Compressor::thresholdFor (params[amount]); };
+        return made;
+    }();
     return type;
 }
 

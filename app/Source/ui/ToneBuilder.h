@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Widgets.h"
+#include "divague/Chain.h"
 #include "divague/Tone.h"
 
 /// What a tone builder edits. The app implements it for a slot of the current
@@ -22,6 +23,10 @@ public:
 
     /// Changes the chain itself: a block added, removed, moved or given another variant.
     virtual void edit (const std::function<void (divague::Tone&)>& change) = 0;
+
+    /// The chain that is playing the tone, for the builder to show what a block is
+    /// doing to the guitar; nullptr when the tone is not being played.
+    virtual std::shared_ptr<divague::Chain> chain() const { return nullptr; }
 
     /// Whether a control is automated by the song, which the builder marks.
     virtual bool isAutomated (const std::string& /*key*/) const { return false; }

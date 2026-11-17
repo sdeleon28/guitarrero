@@ -48,8 +48,8 @@ ToneProcessor::~ToneProcessor() = default;
 
 void ToneProcessor::rebuild()
 {
-    chain = divague::Chain::build (ownTone, resources, rate, chain);
-    rack.setChain (0, chain);
+    playing = divague::Chain::build (ownTone, resources, rate, playing);
+    rack.setChain (0, playing);
     rack.selectSlot (0);
     updateMacroMap();
 }
@@ -57,39 +57,39 @@ void ToneProcessor::rebuild()
 void ToneProcessor::updateMacroMap()
 {
     auto map = std::make_shared<MacroMap>();
-    map->chain = chain;
+    map->chain = playing;
     for (int i = 0; i < numMacroKnobs; ++i)
-        map->assigned[(size_t) i] = chain != nullptr && ! macroKeys[(size_t) i].empty()
-                                    && chain->resolve (macroKeys[(size_t) i], map->block[(size_t) i], map->param[(size_t) i]);
+        map->assigned[(size_t) i] = playing != nullptr && ! macroKeys[(size_t) i].empty()
+                                    && playing->resolve (macroKeys[(size_t) i], map->block[(size_t) i], map->param[(size_t) i]);
     macroMap.set (std::move (map));
 }
 
 void ToneProcessor::takeValuesFromChain()
 {
     // The host may have moved controls through the macro knobs since the tone was last written down.
-    if (chain == nullptr)
+    if (playing == nullptr)
         return;
     for (auto& block : ownTone.chain)
     {
         const auto* type = divague::findBlockType (block.type);
-        if (type == nullptr || chain->findBlock (block.id) < 0)
+        if (type == nullptr || playing->findBlock (block.id) < 0)
             continue;
-        block.on = chain->get (divague::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f) > 0.5f;
+        block.on = playing->get (divague::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f) > 0.5f;
         for (const auto& spec : type->params)
-            block.params[spec.id] = chain->get (divague::makeKey (block.id, spec.id), spec.defaultValue);
+            block.params[spec.id] = playing->get (divague::makeKey (block.id, spec.id), spec.defaultValue);
     }
 }
 
 float ToneProcessor::value (const std::string& key) const
 {
-    return chain != nullptr ? chain->get (key, ownTone.get (key)) : ownTone.get (key);
+    return playing != nullptr ? playing->get (key, ownTone.get (key)) : ownTone.get (key);
 }
 
 void ToneProcessor::setValue (const std::string& key, float newValue)
 {
     ownTone.set (key, newValue);
-    if (chain != nullptr)
-        chain->set (key, newValue);
+    if (playing != nullptr)
+        playing->set (key, newValue);
 
     // A control tied to a macro knob moves the knob with it, so the host sees the same thing.
     if (const int macro = macroFor (key); macro >= 0)
@@ -180,7 +180,7 @@ void ToneProcessor::loadFromLibrary (const std::string& toneId)
     linkedId = toneId;
     linkedHash = soundOf (ownTone);
     macroKeys.fill ({});     // the knobs belonged to the previous tone's controls
-    chain.reset();
+    playing.reset();
     rebuild();
     updateHostDisplay();
 }
@@ -227,12 +227,12 @@ void ToneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto* buffer : { &mono, &left, &right })
         buffer->assign ((size_t) juce::jmax (samplesPerBlock, 16), 0.0f);
 
-    if (std::abs (sampleRate - rate) > 0.5 || chain == nullptr)
+    if (std::abs (sampleRate - rate) > 0.5 || playing == nullptr)
     {
         // Chains are built for a sample rate.
         takeValuesFromChain();
         rate = sampleRate;
-        chain.reset();
+        playing.reset();
         rebuild();
     }
     rack.prepare (sampleRate, samplesPerBlock);
@@ -348,7 +348,7 @@ void ToneProcessor::setStateInformation (const void* data, int size)
         for (int i = 0; i < juce::jmin (numMacroKnobs, keys->size()); ++i)
             macroKeys[(size_t) i] = (*keys)[i].toString().toStdString();
 
-    chain.reset();
+    playing.reset();
     rebuild();
 }
 

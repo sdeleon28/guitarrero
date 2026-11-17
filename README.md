@@ -27,9 +27,14 @@ library of songs, setlists and tones in sync.
   ten-band graphic EQ, stereo chorus, stutter, delay, reverb, volume, in any
   order and any number. Times are note lengths, picked from 1/32 to 1/2 and
   counted at the tempo of the song (90 bpm with no song), so the delay's
-  repeats and the stutter's chops land on the beat in every song. The builder shows the whole chain from above; drag a block
-  to move it, drag one up from the palette to add it, drag it off the chain to
-  remove it, tap it to get its controls.
+  repeats and the stutter's chops land on the beat in every song. The builder
+  shows the whole chain from above; drag a block to move it, drag one up from
+  the palette to add it, drag it off the chain to remove it, tap it to get its
+  controls.
+- **Live displays.** An open block shows what it is doing to the guitar as it
+  is played: the level going in and the level coming out scrolling past, how
+  far the block is moving the level, and the threshold of a gate or a
+  compressor.
 - **Presets.** Ready-made tones for metalcore, punk, grunge, clean and reggae,
   each a starting point to change or copy.
 - **Pedalboards.** A board is four tones that go together, with their levels.

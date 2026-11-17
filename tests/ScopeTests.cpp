@@ -200,3 +200,41 @@ TEST_CASE ("Scope: watching a block does not change what is heard")
     CHECK (plainL == watchedL);
     CHECK (plainR == watchedR);
 }
+
+TEST_CASE ("Scope: each kind of block says how it is best pictured")
+{
+    // A gate and a compressor say the level they act from, at their settings.
+    const auto* gate = findBlockType ("gate");
+    const float gateAt[] = { 0.45f };
+    CHECK (gate->scope.threshold != nullptr);
+    CHECK_NEAR (gate->scope.threshold (gateAt), -57.5, 0.01);
+
+    const auto* comp = findBlockType ("comp");
+    const float gentle[] = { 0.0f, 0.5f }, firm[] = { 1.0f, 0.5f };
+    CHECK (comp->scope.threshold != nullptr);
+    CHECK_NEAR (comp->scope.threshold (gentle), -14.0, 0.01);
+    CHECK_NEAR (comp->scope.threshold (firm), -40.0, 0.01);
+
+    // Below that level the compressor leaves the dynamics alone; above it, it squeezes.
+    Tone tone = toneOf ({ "comp" });
+    tone.set ("comp.amount", 0.5f);
+    const float half[] = { 0.5f, 0.5f };
+    const double threshold = comp->scope.threshold (half);
+    const auto gainAt = [&tone] (double levelDb)
+    {
+        const auto chain = buildChain (tone);
+        const auto in = sine (220.0, sr, 24000, (float) std::pow (10.0, levelDb / 20.0));
+        std::vector<float> l, r;
+        runChain (*chain, in, l, r);
+        return db (rms (l.data() + 12000, 12000)) - db (rms (in.data() + 12000, 12000));
+    };
+    CHECK_NEAR (gainAt (threshold - 20.0), gainAt (threshold - 12.0), 0.1);
+    CHECK (gainAt (threshold + 12.0) < gainAt (threshold - 12.0) - 4.0);
+
+    // Only what rings on after the guitar has stopped is marked so.
+    for (const auto* type : blockCatalogue())
+    {
+        const std::string id = type->id;
+        CHECK (type->scope.rings == (id == "delay" || id == "reverb"));
+    }
+}

@@ -1,5 +1,7 @@
 #include "ToneBuilder.h"
 
+#include "BlockScope.h"
+
 namespace
 {
     constexpr float dragThreshold = 8.0f;
@@ -47,6 +49,9 @@ public:
 
         if (type == nullptr)
             return;
+
+        scope = std::make_unique<BlockScope> (owner.host, blockId, *type);
+        addAndMakeVisible (*scope);
 
         if (type->choiceName != nullptr)
         {
@@ -143,6 +148,22 @@ public:
 
         area.removeFromTop (theme::gap + 2);
         const int count = bars.size();
+        const int columns = count > 3 ? 2 : 1;
+        const int rows = (count + columns - 1) / columns;
+
+        // The picture of what the block is doing has what the controls can spare, when that is enough to read.
+        if (scope != nullptr)
+        {
+            const int controls = count == 0 ? 0 : (type->faders ? juce::jmin (220, area.getHeight() * 3 / 5)
+                                                                : rows * 42 + theme::gap * (rows - 1));
+            const int spare = area.getHeight() - controls - (count == 0 ? 0 : theme::gap);
+            scope->setVisible (spare >= 64);
+            if (scope->isVisible())
+            {
+                scope->setBounds (area.removeFromTop (juce::jmin (spare, 230)).withSizeKeepingCentre (juce::jmin (area.getWidth(), 760), juce::jmin (spare, 230)));
+                area.removeFromTop (theme::gap);
+            }
+        }
         if (count == 0)
             return;
 
@@ -161,8 +182,6 @@ public:
             return;
         }
 
-        const int columns = count > 3 ? 2 : 1;
-        const int rows = (count + columns - 1) / columns;
         const int rowHeight = juce::jlimit (30, 48, (area.getHeight() - theme::gap * (rows - 1)) / rows);
         const int columnWidth = (area.getWidth() - theme::gap * (columns - 1)) / columns;
         for (int i = 0; i < count; ++i)
@@ -252,6 +271,7 @@ private:
     const divague::BlockType* type = nullptr;
     juce::TextButton onButton, choiceButton, removeButton, doneButton;
     juce::OwnedArray<ValueBar> bars;
+    std::unique_ptr<BlockScope> scope;
 };
 
 // --- the builder ----------------------------------------------------------------------

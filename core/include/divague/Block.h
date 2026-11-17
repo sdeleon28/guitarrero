@@ -132,6 +132,18 @@ private:
     std::array<std::atomic<float>, (size_t) maxBlockParams> values;
 };
 
+/// How the interface pictures what a kind of block does to the guitar while it plays.
+struct ScopeSpec
+{
+    /// Its output outlasts its input, as a delay's or a reverb's does, so the two
+    /// levels cannot be compared moment by moment.
+    bool rings = false;
+
+    /// For a block that acts from a level on, a gate or a compressor: that level
+    /// in dBFS, given the block's settings in the order of its controls.
+    float (*threshold) (const float* params) = nullptr;
+};
+
 /// A kind of block: what it is called, what controls it has, how to make one.
 struct BlockType
 {
@@ -144,6 +156,7 @@ struct BlockType
     std::unique_ptr<Block> (*create) (const Resources& resources, const std::string& choice);
     bool faders = false;                // the controls are levels that belong side by side, as on a graphic EQ
     bool retired = false;               // still plays in the tones that have one, but is no longer offered
+    ScopeSpec scope;
 
     int findParam (std::string_view paramId) const noexcept;
     const ChoiceOption* findChoice (std::string_view choiceId) const noexcept;

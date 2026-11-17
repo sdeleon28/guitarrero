@@ -82,14 +82,19 @@ namespace
 
 const BlockType& delay()
 {
-    static const BlockType type = {
-        "delay", "Delay", "Delay",
-        { { "time", "Time", 0.625f, [] (float v) { return std::string (notes[stepOf (v, numNotes)].name); }, numNotes },
-          { "feedback", "Repeats", 0.3f, readings::percent },
-          { "mix", "Mix", 0.25f, readings::percent } },
-        nullptr, {},
-        [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Echo>(); },
-    };
+    static const BlockType type = []
+    {
+        BlockType made = {
+            "delay", "Delay", "Delay",
+            { { "time", "Time", 0.625f, [] (float v) { return std::string (notes[stepOf (v, numNotes)].name); }, numNotes },
+              { "feedback", "Repeats", 0.3f, readings::percent },
+              { "mix", "Mix", 0.25f, readings::percent } },
+            nullptr, {},
+            [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Echo>(); },
+        };
+        made.scope.rings = true;
+        return made;
+    }();
     return type;
 }
 

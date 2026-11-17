@@ -56,6 +56,7 @@ public:
     float value (const std::string& key) const override;
     void setValue (const std::string& key, float value) override;
     void edit (const std::function<void (divague::Tone&)>& change) override;
+    std::shared_ptr<divague::Chain> chain() const override { return playing; }
     bool supportsMod() const override { return true; }
     void setMod (const divague::ModControl& mod) override { ownTone.mod = mod; }
     int numMacros() const override { return numMacroKnobs; }
@@ -105,7 +106,7 @@ private:
 
     divague::Tone ownTone;
     std::string linkedId, linkedHash;
-    std::shared_ptr<divague::Chain> chain;
+    std::shared_ptr<divague::Chain> playing;
     double rate = 48000.0;
 
     std::array<juce::AudioParameterFloat*, (size_t) numMacroKnobs> macroKnobs {};

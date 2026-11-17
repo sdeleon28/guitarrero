@@ -21,6 +21,7 @@ target_sources(DivagueTone PRIVATE
     ToneEditor.cpp
     ToneProcessor.cpp
     ../app/Source/Library.cpp
+    ../app/Source/ui/BlockScope.cpp
     ../app/Source/ui/Theme.cpp
     ../app/Source/ui/ToneBuilder.cpp
     ../app/Source/ui/Widgets.cpp)
@@ -50,12 +51,14 @@ target_sources(divague_plugin_snapshot PRIVATE
     ToneEditor.cpp
     ToneProcessor.cpp
     ../app/Source/Library.cpp
+    ../app/Source/ui/BlockScope.cpp
     ../app/Source/ui/Theme.cpp
     ../app/Source/ui/ToneBuilder.cpp
     ../app/Source/ui/Widgets.cpp)
 
 target_compile_definitions(divague_plugin_snapshot PRIVATE
     JUCE_WEB_BROWSER=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_USE_CURL=0)
 
 target_link_libraries(divague_plugin_snapshot

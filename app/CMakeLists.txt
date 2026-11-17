@@ -24,6 +24,7 @@ target_sources(Divague PRIVATE
     Source/Main.cpp
     Source/MainComponent.cpp
     Source/SyncService.cpp
+    Source/ui/BlockScope.cpp
     Source/ui/MixScreen.cpp
     Source/ui/PerformScreen.cpp
     Source/ui/SetlistsScreen.cpp

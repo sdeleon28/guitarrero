@@ -17,7 +17,7 @@ void Compressor::prepare (double sampleRate) noexcept
 void Compressor::setAmount (float amount) noexcept
 {
     amount = std::clamp (amount, 0.0f, 1.0f);
-    thresholdDb = -14.0f - 26.0f * amount;
+    thresholdDb = thresholdFor (amount);
     ratio = 2.0f + 6.0f * amount;
     // Make up about half of what a signal at -6 dBFS loses, which keeps the
     // perceived level steady across the control's travel.

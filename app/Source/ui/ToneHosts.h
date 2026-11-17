@@ -24,6 +24,8 @@ public:
             controller.editTone (t->id, change);
     }
 
+    std::shared_ptr<divague::Chain> chain() const override { return controller.slotChain (slot); }
+
     bool isAutomated (const std::string& key) const override { return controller.songData().findLane (slot, key) != nullptr; }
 
     bool supportsMod() const override { return true; }
@@ -60,6 +62,17 @@ public:
     }
 
     void edit (const std::function<void (divague::Tone&)>& change) override { controller.editTone (toneId, change); }
+
+    /// Heard while it is being auditioned, or through a slot of the current song that has it.
+    std::shared_ptr<divague::Chain> chain() const override
+    {
+        if (controller.auditionedTone() == toneId)
+            return controller.auditionChain();
+        for (int slot = 0; slot < divague::ToneRack::numSlots; ++slot)
+            if (const auto* t = controller.slotTone (slot); t != nullptr && t->id == toneId)
+                return controller.slotChain (slot);
+        return nullptr;
+    }
 
     bool supportsMod() const override { return true; }
     void setMod (const divague::ModControl& mod) override

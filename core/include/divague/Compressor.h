@@ -18,6 +18,9 @@ public:
 
     void process (float* data, int numSamples) noexcept;
 
+    /// The level in dBFS above which an amount starts to squeeze.
+    static float thresholdFor (float amount) noexcept { return -14.0f - 26.0f * amount; }
+
     /// Gain reduction applied to the last sample, in dB (0 or negative), for metering.
     float reductionDb() const noexcept { return lastReductionDb; }
 

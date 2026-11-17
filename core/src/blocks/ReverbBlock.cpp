@@ -62,18 +62,23 @@ namespace
 
 const BlockType& reverb()
 {
-    static const BlockType type = {
-        "reverb", "Reverb", "Reverb",
-        { { "decay", "Decay", 0.35f, [] (float v)
-            {
-                char text[16];
-                std::snprintf (text, sizeof (text), "%.1f s", (double) decaySeconds (v));
-                return std::string (text);
-            } },
-          { "mix", "Mix", 0.25f, readings::percent } },
-        nullptr, {},
-        [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Room>(); },
-    };
+    static const BlockType type = []
+    {
+        BlockType made = {
+            "reverb", "Reverb", "Reverb",
+            { { "decay", "Decay", 0.35f, [] (float v)
+                {
+                    char text[16];
+                    std::snprintf (text, sizeof (text), "%.1f s", (double) decaySeconds (v));
+                    return std::string (text);
+                } },
+              { "mix", "Mix", 0.25f, readings::percent } },
+            nullptr, {},
+            [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Room>(); },
+        };
+        made.scope.rings = true;
+        return made;
+    }();
     return type;
 }
 
