@@ -47,6 +47,14 @@ public:
         doneButton.onClick = [this] { owner.select ({}); };
         addAndMakeVisible (doneButton);
 
+        viewButton.getProperties().set (buttonStyle::quiet, true);
+        viewButton.onClick = [this]
+        {
+            showingScope = ! showingScope;
+            resized();
+        };
+        addChildComponent (viewButton);
+
         if (type == nullptr)
             return;
 
@@ -137,29 +145,48 @@ public:
     {
         auto area = getLocalBounds();
         auto header = area.removeFromTop (38);
+        area.removeFromTop (theme::gap + 2);
+        const int count = bars.size();
+        const int columns = count > 3 ? 2 : 1;
+        const int rows = (count + columns - 1) / columns;
+
+        // The picture of what the block is doing goes above the controls when they can spare the
+        // height, beside them when the screen is low and wide, and otherwise takes their place
+        // at the press of a button.
+        bool above = false, beside = false, instead = false;
+        int spare = 0;
+        if (scope != nullptr)
+        {
+            const int controls = count == 0 ? 0 : (type->faders ? juce::jmin (220, area.getHeight() * 3 / 5)
+                                                                : rows * 42 + theme::gap * (rows - 1));
+            spare = area.getHeight() - controls - (count == 0 ? 0 : theme::gap);
+            above = spare >= 96;
+            beside = ! above && area.getWidth() >= (type->faders ? 700 : 520) && area.getHeight() >= 60;
+            instead = ! above && ! beside && area.getHeight() >= 60;
+        }
+        viewButton.setVisible (instead);
+        viewButton.setButtonText (showingScope ? "Controls" : "Display");
+
         onButton.setBounds (header.removeFromLeft (64));
         header.removeFromLeft (theme::gap);
         doneButton.setBounds (header.removeFromRight (70));
         header.removeFromRight (theme::gap);
         removeButton.setBounds (header.removeFromRight (84));
         header.removeFromRight (theme::gap);
+        if (instead)
+        {
+            viewButton.setBounds (header.removeFromLeft (juce::jmin (84, header.getWidth() / 2)));
+            header.removeFromLeft (theme::gap);
+        }
         if (choiceButton.isVisible())
             choiceButton.setBounds (header.withWidth (juce::jmin (header.getWidth(), 280)));
 
-        area.removeFromTop (theme::gap + 2);
-        const int count = bars.size();
-        const int columns = count > 3 ? 2 : 1;
-        const int rows = (count + columns - 1) / columns;
-
-        // The picture of what the block is doing has what the controls can spare, when that is enough to read.
+        const bool replaced = instead && showingScope;
+        for (auto* bar : bars)
+            bar->setVisible (! replaced);
         if (scope != nullptr)
         {
-            const int controls = count == 0 ? 0 : (type->faders ? juce::jmin (220, area.getHeight() * 3 / 5)
-                                                                : rows * 42 + theme::gap * (rows - 1));
-            const int spare = area.getHeight() - controls - (count == 0 ? 0 : theme::gap);
-            const bool above = spare >= 96;
-            const bool beside = ! above && area.getWidth() >= 520 && area.getHeight() >= 60;     // a phone on its side: low and wide
-            scope->setVisible (above || beside);
+            scope->setVisible (above || beside || replaced);
             if (above)
             {
                 scope->setBounds (area.removeFromTop (juce::jmin (spare, 230)).withSizeKeepingCentre (juce::jmin (area.getWidth(), 760), juce::jmin (spare, 230)));
@@ -169,6 +196,11 @@ public:
             {
                 scope->setBounds (area.removeFromLeft (area.getWidth() * 2 / 5));
                 area.removeFromLeft (theme::gap);
+            }
+            else if (replaced)
+            {
+                scope->setBounds (area);
+                return;
             }
         }
         if (count == 0)
@@ -276,7 +308,8 @@ private:
     ToneBuilder& owner;
     const std::string blockId;
     const divague::BlockType* type = nullptr;
-    juce::TextButton onButton, choiceButton, removeButton, doneButton;
+    juce::TextButton onButton, choiceButton, removeButton, doneButton, viewButton;
+    bool showingScope = false;      // where there is room for the controls or the display but not both
     juce::OwnedArray<ValueBar> bars;
     std::unique_ptr<BlockScope> scope;
 };
