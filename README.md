@@ -90,6 +90,13 @@ which the Mac app, the prep tool and GroupCtl share.
    as more are ready. Leave `--stems` out to bring in the structure of every
    song alone, keeping the audio and tempo each already had.
 
+   To bring in one song by itself, name it with `--song`:
+
+       just prep bitwig ~/Music/Divague/bitwig/MySet.json --stems ~/bounces/MySet --song 01-TA-INCENDIAO
+
+   The folders of the other songs are not read, so only that song's stems have
+   to be on the disk: the rest can stay in the cloud, or not be bounced yet.
+
    A project with a single tempo can instead be bounced once, from the start
    of the timeline, with the stems directly in the folder: each is cut to
    every song.

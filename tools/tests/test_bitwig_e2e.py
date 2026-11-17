@@ -293,6 +293,62 @@ def test_song_folders_that_cannot_be_used_are_refused_before_anything_is_written
     assert not library.exists()
 
 
+def test_one_song_is_imported_alone_without_reading_the_stems_of_the_others(
+        tmp_path, library, song_folders, capsys):
+    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+    command = ["bitwig", str(markers), "--stems", str(song_folders), "--library", str(library)]
+
+    # The other song's folder is in no state to be imported, and a stray folder sits beside them.
+    (song_folders / "CANCION N 1" / "tempo.txt").unlink()
+    (song_folders / "CANCION N 1" / "Drums.wav").write_bytes(b"still downloading")
+    (song_folders / "old takes").mkdir()
+
+    assert main(command + ["--song", "SELF-ESTEEM"]) == 0
+    assert [p.name for p in (library / "songs").iterdir()] == ["self-esteem"]
+    song = read_json(library / "songs" / "self-esteem" / "song.json")
+    assert (song["bpm"], song["lengthBeats"]) == (160.0, 8.0)
+    assert (library / "songs" / "self-esteem" / "drums.flac").is_file()
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["self-esteem"]
+    out = capsys.readouterr().out
+    assert "importing only Self Esteem" in out and "cancion-n-1" not in out
+
+    # The other song, once its stems are there, comes in by itself and leaves the first as it is.
+    before = snapshot(library / "songs" / "self-esteem")
+    write_audio(song_folders / "CANCION N 1" / "Drums.wav", tone(6, 220))
+    (song_folders / "CANCION N 1" / "tempo.txt").write_text("80")
+    shutil.rmtree(song_folders / "self esteem")
+    assert main(command + ["--song", "Canción Nº 1", "--replace-setlist"]) == 0
+    assert read_json(library / "songs" / "cancion-n-1" / "song.json")["bpm"] == 80.0
+    assert snapshot(library / "songs" / "self-esteem") == before
+    assert read_json(library / "setlists" / "setlist-niceto.json")["songs"] == ["cancion-n-1", "self-esteem"]
+
+
+def test_a_song_asked_for_by_name_has_to_be_in_the_project_and_have_its_stems(
+        tmp_path, library, song_folders, stems_dir, capsys):
+    markers = write_markers(tmp_path / "Setlist Niceto.json", TWO_SONGS)
+    command = ["bitwig", str(markers), "--stems", str(song_folders), "--library", str(library)]
+
+    assert main(command + ["--song", "Selv Esteem"]) == 1
+    assert "the project has no song 'Selv Esteem'; its songs are: Canción Nº 1, Self Esteem" \
+        in capsys.readouterr().err
+
+    shutil.rmtree(song_folders / "self esteem")
+    assert main(command + ["--song", "Self Esteem"]) == 1
+    assert "has no folder of stems for 'Self Esteem'" in capsys.readouterr().err
+    assert not library.exists()
+
+    # Bounces of the whole timeline are cut to that song alone, and no stems bring its structure alone.
+    assert main(["bitwig", str(markers), "--stems", str(stems_dir), "--library", str(library),
+                 "--song", "Self Esteem", "--song", "self esteem"]) == 0
+    assert [p.name for p in (library / "songs").iterdir()] == ["self-esteem"]
+    renamed = [dict(m, name="Puente") if m["name"] == "Solo" else m for m in TWO_SONGS]
+    markers = write_markers(tmp_path / "Setlist Niceto.json", renamed)
+    assert main(["bitwig", str(markers), "--library", str(library), "--song", "Self Esteem"]) == 0
+    assert [p.name for p in (library / "songs").iterdir()] == ["self-esteem"]
+    song = read_json(library / "songs" / "self-esteem" / "song.json")
+    assert song["sections"][1]["name"] == "Puente" and len(song["stems"]) == 2
+
+
 def test_colliding_titles_get_distinct_ids(tmp_path, library):
     markers = write_markers(tmp_path / "a.json", [
         {"beat": 0, "name": "{ Jam"}, {"beat": 8, "name": "}"},

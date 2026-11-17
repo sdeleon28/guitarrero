@@ -45,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "song, bounced from the song's { marker and holding a tempo.txt with "
                              "the song's tempo; or, for a project with a single tempo, stems "
                              "bounced from the start of the timeline, which are cut to every song")
+    bitwig.add_argument("--song", metavar="NAME", action="append", dest="songs",
+                        help="import this song alone, by its title or the name of its folder of "
+                             "stems, leaving the other songs as they are and their folders of stems "
+                             "unread, so only this song's stems have to be on the disk; give it "
+                             "again for each further song")
     bitwig.add_argument("--setlist", metavar="NAME", help="setlist name (default: the project name)")
     bitwig.add_argument("--replace-setlist", action="store_true",
                         help="overwrite the setlist if it already exists (by default an existing "
@@ -71,7 +76,8 @@ def main(argv=None) -> int:
     try:
         if args.command == "bitwig":
             from . import bitwig
-            bitwig.run(args.markers, library_dir, args.stems, args.setlist, args.replace_setlist)
+            bitwig.run(args.markers, library_dir, args.stems, args.setlist, args.replace_setlist,
+                       only=args.songs)
         elif args.command in ("stems", "split"):
             from . import songprep
             options = dict(bpm=args.bpm, offset=args.offset, sections_file=args.sections,

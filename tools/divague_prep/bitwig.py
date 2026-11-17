@@ -11,8 +11,12 @@ from .core import PrepError
 
 
 def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
-        setlist_name: str | None = None, replace_setlist: bool = False, say=print) -> dict:
-    """Returns {'songs': [ids of the project's songs in the library, in timeline order],
+        setlist_name: str | None = None, replace_setlist: bool = False, say=print,
+        only: list[str] | None = None) -> dict:
+    """`only` names the songs to import, the rest of the project being left as it is; every
+    song is imported without it.
+
+    Returns {'songs': [ids of the project's songs in the library, in timeline order],
     'setlist': id or None}."""
     markers_path = Path(markers_path)
     try:
@@ -29,6 +33,10 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
         + (f"{len(spans)} songs" if has_songs else "no { } songs, treating the project as one song"))
     used_ids: set[str] = set()
     song_ids = [core.unique_slug(span.title, used_ids) for span in spans]
+    chosen = _chosen(only, spans, song_ids)
+    if chosen is not None:
+        say("  importing only " + ", ".join(span.title for span, song_id in zip(spans, song_ids)
+                                            if song_id in chosen))
 
     with tempfile.TemporaryDirectory(prefix="divague-prep-") as workdir:
         timeline, song_files = [], None
@@ -40,7 +48,7 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
                 raise PrepError(f"{stems_dir} holds both audio files and folders: give either bounces "
                                 "of the whole timeline or one folder of stems per song")
             if folders:
-                song_files = _song_files(folders, spans, song_ids, has_songs)
+                song_files = _song_files(stems_dir, folders, spans, song_ids, has_songs, chosen)
             elif files:
                 timeline = audio.open_sources(files, Path(workdir), say)
             else:
@@ -49,6 +57,11 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
         in_library = []
         for span, song_id in zip(spans, song_ids):
             bpm, stems = project.bpm, None
+            if chosen is not None and song_id not in chosen:
+                # Not asked for: whatever the library holds of this song stays as it is.
+                if library.has_song(library_dir, song_id):
+                    in_library.append(song_id)
+                continue
             if song_files is None:
                 length_beats, cut = _cut(span, project.bpm, timeline, say)
                 stems = cut if stems_dir is not None else None
@@ -96,16 +109,45 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
     return {"songs": in_library, "setlist": setlist_id}
 
 
-def _song_files(folders: list[Path], spans, song_ids: list[str],
-                has_songs: bool) -> dict[str, tuple[float, list[Path]]]:
-    """{song id: (its tempo, its stem files)} for a stems folder that holds one folder per song."""
+def _chosen(only: list[str] | None, spans, song_ids: list[str]) -> set[str] | None:
+    """Ids of the songs asked for by name; None when every song of the project is to be imported.
+
+    A name is its song's when both give the same slug, like a folder of stems and its song.
+    """
+    if not only:
+        return None
+    chosen = set()
+    for name in only:
+        song_id = core.slugify(name)
+        if song_id not in song_ids:
+            raise PrepError(f"the project has no song '{name}'; its songs are: "
+                            + ", ".join(span.title for span in spans))
+        chosen.add(song_id)
+    return chosen
+
+
+def _song_files(stems_dir: Path, folders: list[Path], spans, song_ids: list[str], has_songs: bool,
+                chosen: set[str] | None = None) -> dict[str, tuple[float, list[Path]]]:
+    """{song id: (its tempo, its stem files)} for a stems folder that holds one folder per song.
+
+    With `chosen`, only the folders of those songs are looked into, and each has to be there:
+    the stems of the other songs need not even be on this disk.
+    """
     from . import audio
     if not has_songs:
         raise PrepError("a folder of stems per song needs the songs marked with { } in the project")
     titles = {song_id: span.title for song_id, span in zip(song_ids, spans)}
     by_name = {folder.name: folder for folder in folders}
+    names = list(by_name)
+    if chosen is not None:
+        names = [name for name in names if core.slugify(name) in chosen]
+        titles = {song_id: title for song_id, title in titles.items() if song_id in chosen}
+    matched = core.match_song_folders(names, titles)
+    for song_id, title in titles.items():
+        if chosen is not None and song_id not in matched:
+            raise PrepError(f"{stems_dir} has no folder of stems for '{title}'")
     song_files = {}
-    for song_id, name in core.match_song_folders(list(by_name), titles).items():
+    for song_id, name in matched.items():
         files = audio.list_audio_files(by_name[name])
         if not files:
             raise PrepError(f"no audio files in {by_name[name]}")

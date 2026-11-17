@@ -246,6 +246,12 @@ therefore reads the stems in one of two layouts:
 A song that is given no new audio keeps the audio of an earlier import and the
 tempo that came with it.
 
+The prep tool can be told to import some songs of the export alone
+(`--song`, by title or folder name, compared as slugs). The others are then
+treated as songs without a folder: nothing of theirs is read or written, not
+even their folders of stems, which may be missing files or hold ones that are
+not on the disk. A song asked for this way has to have its folder.
+
 Whichever way its audio comes, a song whose title starts with a number from 1
 to 127 gets that number as its `programChange`: `{ 01-TA-INCENDIAO` gives 1,
 `{ 09 Destello` gives 9, `{ Bises` gives none.
