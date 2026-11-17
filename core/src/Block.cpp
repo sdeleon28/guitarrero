@@ -55,6 +55,19 @@ Block::Block()
 {
     for (auto& v : values)
         v.store (0.0f);
+    for (auto& r : readouts)
+        r.store (0.0f);
+}
+
+float Block::readout (int index) const noexcept
+{
+    return index >= 0 && index < maxBlockReadouts ? readouts[(size_t) index].load (std::memory_order_relaxed) : 0.0f;
+}
+
+void Block::publish (int index, float reading) noexcept
+{
+    if (index >= 0 && index < maxBlockReadouts)
+        readouts[(size_t) index].store (reading, std::memory_order_relaxed);
 }
 
 void Block::setParam (int index, float newValue) noexcept

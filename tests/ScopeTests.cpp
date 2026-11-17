@@ -238,3 +238,93 @@ TEST_CASE ("Scope: each kind of block says how it is best pictured")
         CHECK (type->scope.rings == (id == "delay" || id == "reverb"));
     }
 }
+
+TEST_CASE ("Scope: a filter's curve is what the filter does")
+{
+    // How many dB a block adds or takes at a frequency, measured with a sine.
+    const auto measured = [] (const Tone& tone, double hz)
+    {
+        const auto chain = buildChain (tone);
+        const auto in = sine (hz, sr, 24000, 0.05f);
+        std::vector<float> l, r;
+        runChain (*chain, in, l, r);
+        return db (rms (l.data() + 12000, 12000)) - db (rms (in.data() + 12000, 12000));
+    };
+    const auto settings = [] (const Tone& tone, const char* blockId)
+    {
+        const auto* type = findBlockType (tone.findBlock (blockId)->type);
+        std::vector<float> params;
+        for (const auto& spec : type->params)
+            params.push_back (tone.get (makeKey (blockId, spec.id), spec.defaultValue));
+        return params;
+    };
+    const float none[maxBlockReadouts] = {};
+
+    // The graphic EQ: flat with its faders at rest, and the curve of its faders once they are moved.
+    const auto* geq = findBlockType ("geq");
+    CHECK (geq->scope.spectrum);
+    CHECK (geq->scope.response != nullptr);
+    Tone eq = toneOf ({ "geq" });
+    for (double hz : { 50.0, 440.0, 3000.0, 12000.0 })
+        CHECK_NEAR (geq->scope.response (settings (eq, "geq").data(), none, hz), 0.0, 0.01);
+
+    eq.set ("geq.hz250", 0.75f);        // +6 dB
+    eq.set ("geq.k2", 0.0f);            // -12 dB
+    eq.set ("geq.level", 0.625f);       // +3 dB
+    CHECK_NEAR (geq->scope.response (settings (eq, "geq").data(), none, 250.0), 9.0, 0.6);
+    CHECK_NEAR (geq->scope.response (settings (eq, "geq").data(), none, 2000.0), -9.0, 0.6);
+    for (double hz : { 60.0, 180.0, 250.0, 700.0, 1400.0, 2000.0, 5000.0 })
+        CHECK_NEAR (geq->scope.response (settings (eq, "geq").data(), none, hz), measured (eq, hz), 0.3);
+
+    // The wah: a peak where it is parked, and the guitar thinned out on both sides of it.
+    const auto* wah = findBlockType ("wah");
+    CHECK (wah->scope.spectrum);
+    Tone parked = toneOf ({ "wah" });
+    parked.set ("wah.position", 0.5f);
+    parked.set ("wah.peak", 0.7f);
+    const float at[maxBlockReadouts] = { 0.5f };
+    for (double hz : { 200.0, 600.0, 877.0, 1300.0, 3000.0 })
+        CHECK_NEAR (wah->scope.response (settings (parked, "wah").data(), at, hz), measured (parked, hz), 1.0);
+    CHECK (wah->scope.response (settings (parked, "wah").data(), at, 877.0) > wah->scope.response (settings (parked, "wah").data(), at, 300.0) + 12.0);
+
+    // Mixed half and half with the guitar, the curve is that of the mix.
+    parked.set ("wah.mix", 0.5f);
+    for (double hz : { 200.0, 877.0, 3000.0 })
+        CHECK_NEAR (wah->scope.response (settings (parked, "wah").data(), at, hz), measured (parked, hz), 1.0);
+
+    // A cabinet is seen across the spectrum too, by what it does to the guitar alone.
+    CHECK (findBlockType ("cab")->scope.spectrum);
+    CHECK (findBlockType ("cab")->scope.response == nullptr);
+    CHECK (! findBlockType ("comp")->scope.spectrum);
+}
+
+TEST_CASE ("Scope: the wah says where its peak is, pedal and playing together")
+{
+    Tone tone = toneOf ({ "wah" });
+    tone.set ("wah.position", 0.3f);
+    const auto chain = buildChain (tone);
+    std::vector<float> l, r;
+
+    // Parked, it is where the pedal is, before a note is played and after.
+    CHECK_NEAR (chain->readout (0, 0), 0.3, 1e-6);
+    runChain (*chain, sine (220.0, sr, 9600, 0.3f), l, r);
+    CHECK_NEAR (chain->readout (0, 0), 0.3, 1e-3);
+
+    // With Auto up a loud note opens it, and it falls back when the note stops.
+    chain->set ("wah.auto", 0.6f);
+    runChain (*chain, sine (220.0, sr, 9600, 0.3f), l, r);
+    const float open = chain->readout (0, 0);
+    CHECK (open > 0.7f);
+    runChain (*chain, std::vector<float> (48000, 0.0f), l, r);
+    CHECK_NEAR (chain->readout (0, 0), 0.3, 0.02);
+
+    // The pedal moves it too.
+    chain->set ("wah.position", 0.9f);
+    runChain (*chain, std::vector<float> (9600, 0.0f), l, r);
+    CHECK_NEAR (chain->readout (0, 0), 0.9, 1e-3);
+
+    // Blocks with nothing to say read zero, as does anything out of range.
+    CHECK (buildChain (toneOf ({ "comp" }))->readout (0, 0) == 0.0f);
+    CHECK (chain->readout (5, 0) == 0.0f);
+    CHECK (chain->readout (0, 9) == 0.0f);
+}

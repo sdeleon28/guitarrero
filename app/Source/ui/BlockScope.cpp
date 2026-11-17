@@ -13,7 +13,12 @@ BlockScope::BlockScope (ToneHost& hostToUse, std::string blockToWatch, const div
     history.resize ((size_t) numFrames);
     readIn.resize (4096);
     readOut.resize (4096);
-    setInterceptsMouseClicks (false, false);
+    recentIn.assign ((size_t) analyser.size(), 0.0f);
+    recentOut.assign ((size_t) analyser.size(), 0.0f);
+    straightened.resize ((size_t) analyser.size());
+    spectrumIn.fill (-120.0f);
+    spectrumOut.fill (-120.0f);
+    showingSpectrum = type.scope.spectrum;
     startTimerHz (ticksPerSecond);
 }
 
@@ -27,6 +32,17 @@ void BlockScope::visibilityChanged()
 {
     if (! isShowing())
         stopWatching();
+}
+
+void BlockScope::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.mouseWasClicked())
+    {
+        showingSpectrum = ! showingSpectrum;
+        if (showingSpectrum)
+            analyse();
+        repaint();
+    }
 }
 
 void BlockScope::stopWatching()
@@ -57,6 +73,18 @@ void BlockScope::timerCallback()
         }
     }
 
+    if (showingSpectrum && (heard || quietTicks < ticksPerSecond))
+    {
+        if (! heard)
+        {
+            // Nothing new: what was last seen dies away instead of standing still.
+            std::fill (recentIn.begin(), recentIn.end(), 0.0f);
+            std::fill (recentOut.begin(), recentOut.end(), 0.0f);
+        }
+        analyse();
+        repaint();
+    }
+
     const bool wasQuiet = quietTicks > ticksPerSecond / 2;
     quietTicks = heard ? 0 : juce::jmin (quietTicks + 1, 1000);
     if (heard || wasQuiet != (quietTicks > ticksPerSecond / 2))
@@ -65,9 +93,14 @@ void BlockScope::timerCallback()
 
 void BlockScope::take (const float* in, const float* out, int numSamples, double sampleRate)
 {
+    sampleRateHeard = sampleRate;
     const int hop = juce::jmax (1, juce::roundToInt (sampleRate / framesPerSecond));
     for (int i = 0; i < numSamples; ++i)
     {
+        recentIn[(size_t) recentAt] = in[i];
+        recentOut[(size_t) recentAt] = out[i];
+        recentAt = (recentAt + 1) % (int) recentIn.size();
+
         gathering.in = juce::jmax (gathering.in, std::abs (in[i]));
         gathering.out = juce::jmax (gathering.out, std::abs (out[i]));
         if (++gathered >= hop)
@@ -77,6 +110,23 @@ void BlockScope::take (const float* in, const float* out, int numSamples, double
             gathering = {};
             gathered = 0;
         }
+    }
+}
+
+void BlockScope::analyse()
+{
+    // Each band jumps up to what is played and sinks back slowly, so that a note can be read before it is gone.
+    constexpr float fall = 2.5f;        // dB a tick
+    std::array<float, (size_t) numBands> fresh {};
+    const int size = analyser.size();
+    for (auto* side : { &recentIn, &recentOut })
+    {
+        for (int i = 0; i < size; ++i)
+            straightened[(size_t) i] = (*side)[(size_t) ((recentAt + i) % size)];
+        analyser.analyse (straightened.data(), sampleRateHeard, lowHz, highHz, fresh.data(), numBands);
+        auto& shown = side == &recentIn ? spectrumIn : spectrumOut;
+        for (int b = 0; b < numBands; ++b)
+            shown[(size_t) b] = juce::jmax (fresh[(size_t) b], shown[(size_t) b] - fall);
     }
 }
 
@@ -91,7 +141,12 @@ void BlockScope::paint (juce::Graphics& g)
     frame.addRoundedRectangle (bounds, theme::corner);
     g.reduceClipRegion (frame);
 
-    paintLevels (g, bounds.reduced (8.0f, 6.0f));
+    const auto plot = bounds.reduced (8.0f, 6.0f);
+    if (showingSpectrum)
+        paintSpectrum (g, plot);
+    else
+        paintLevels (g, plot);
+    paintSwitch (g, plot);
 
     if (quietTicks > ticksPerSecond / 2)
     {
@@ -221,4 +276,114 @@ void BlockScope::paintLevels (juce::Graphics& g, juce::Rectangle<float> plot)
         g.setColour (theme::warning);
         g.drawText ("CHANGE", juce::Rectangle<float> (strip.getRight() - 62.0f, strip.getY(), 60.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
     }
+}
+
+void BlockScope::paintSpectrum (juce::Graphics& g, juce::Rectangle<float> plot)
+{
+    constexpr float top = 6.0f, bottom = -96.0f;        // dBFS
+    constexpr float widest = 24.0f;                     // dB up and down that a filter's curve has room for
+
+    const auto xFor = [&plot] (double hz)
+    {
+        return plot.getX() + plot.getWidth() * (float) (std::log (hz / lowHz) / std::log (highHz / lowHz));
+    };
+    const auto yFor = [&plot] (float db)
+    {
+        return plot.getY() + plot.getHeight() * juce::jlimit (0.0f, 1.0f, (top - db) / (top - bottom));
+    };
+
+    g.setFont (theme::font (9.5f));
+    for (float db : { 0.0f, -24.0f, -48.0f, -72.0f })
+    {
+        g.setColour (theme::line);
+        g.fillRect (juce::Rectangle<float> (plot.getX(), yFor (db), plot.getWidth(), 1.0f));
+        g.setColour (theme::faint);
+        g.drawText (juce::String ((int) db), juce::Rectangle<float> (plot.getX() + 2.0f, yFor (db) + 1.0f, 30.0f, 11.0f).toNearestInt(),
+                    juce::Justification::topLeft);
+    }
+    for (const auto& mark : { std::pair<double, const char*> { 100.0, "100" }, { 1000.0, "1k" }, { 10000.0, "10k" } })
+    {
+        g.setColour (theme::line);
+        g.fillRect (juce::Rectangle<float> (xFor (mark.first), plot.getY(), 1.0f, plot.getHeight()));
+        g.setColour (theme::faint);
+        g.drawText (mark.second, juce::Rectangle<float> (xFor (mark.first) + 3.0f, plot.getY(), 30.0f, 11.0f).toNearestInt(), juce::Justification::topLeft);
+    }
+
+    const float floorY = plot.getBottom();
+    juce::Path in, out;
+    in.startNewSubPath (plot.getX(), floorY);
+    for (int b = 0; b < numBands; ++b)
+    {
+        const float x = plot.getX() + plot.getWidth() * (float) b / (float) (numBands - 1);
+        in.lineTo (x, yFor (spectrumIn[(size_t) b]));
+        const float y = yFor (spectrumOut[(size_t) b]);
+        if (b == 0) out.startNewSubPath (x, y);
+        else        out.lineTo (x, y);
+    }
+    in.lineTo (plot.getRight(), floorY);
+    in.closeSubPath();
+
+    g.setColour (theme::faint.withAlpha (0.55f));
+    g.fillPath (in);
+    juce::Path under (out);
+    under.lineTo (plot.getRight(), floorY);
+    under.lineTo (plot.getX(), floorY);
+    under.closeSubPath();
+    g.setColour (theme::text.withAlpha (0.1f));
+    g.fillPath (under);
+    g.setColour (theme::text);
+    g.strokePath (out, juce::PathStrokeType (1.4f));
+
+    // A filter's own curve, around a line of its own through the middle: above it the filter adds, below it takes.
+    if (type.scope.response != nullptr)
+    {
+        std::array<float, (size_t) divague::maxBlockParams> params {};
+        for (int i = 0; i < (int) type.params.size() && i < divague::maxBlockParams; ++i)
+            params[(size_t) i] = host.value (divague::makeKey (blockId, type.params[(size_t) i].id));
+        std::array<float, (size_t) divague::maxBlockReadouts> readouts {};
+        if (const auto chain = host.chain())
+            if (const int index = chain->findBlock (blockId); index >= 0)
+                for (int i = 0; i < divague::maxBlockReadouts; ++i)
+                    readouts[(size_t) i] = chain->readout (index, i);
+
+        const float middle = plot.getCentreY();
+        juce::Path curve;
+        const int points = juce::jmax (2, (int) plot.getWidth() / 3);
+        for (int i = 0; i < points; ++i)
+        {
+            const double hz = lowHz * std::pow (highHz / lowHz, (double) i / (double) (points - 1));
+            const float db = juce::jlimit (-widest, widest, type.scope.response (params.data(), readouts.data(), hz));
+            const float x = plot.getX() + plot.getWidth() * (float) i / (float) (points - 1);
+            const float y = middle - db / widest * plot.getHeight() * 0.5f;
+            if (i == 0) curve.startNewSubPath (x, y);
+            else        curve.lineTo (x, y);
+        }
+        const float dashes[] = { 5.0f, 4.0f };
+        g.setColour (theme::warning.withAlpha (0.45f));
+        g.drawDashedLine ({ plot.getX(), middle, plot.getRight(), middle }, dashes, 2, 1.0f);
+        g.setColour (theme::warning);
+        g.strokePath (curve, juce::PathStrokeType (1.6f));
+        g.setFont (theme::font (9.5f, true));
+        g.drawText ("CURVE, +/-" + juce::String ((int) widest) + " dB", juce::Rectangle<float> (plot.getRight() - 122.0f, plot.getY() + 13.0f, 120.0f, 11.0f).toNearestInt(),
+                    juce::Justification::topRight);
+    }
+
+    g.setFont (theme::font (9.5f, true));
+    g.setColour (theme::dim);
+    g.drawText ("IN", juce::Rectangle<float> (plot.getRight() - 62.0f, plot.getBottom() - 13.0f, 24.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
+    g.setColour (theme::text);
+    g.drawText ("OUT", juce::Rectangle<float> (plot.getRight() - 34.0f, plot.getBottom() - 13.0f, 32.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
+}
+
+void BlockScope::paintSwitch (juce::Graphics& g, juce::Rectangle<float> plot)
+{
+    // Which view this is and the other one a tap away, in the bottom corner.
+    const auto tag = juce::Rectangle<float> (plot.getX(), plot.getBottom() - 17.0f, 118.0f, 17.0f);
+    g.setColour (theme::background.withAlpha (0.7f));
+    g.fillRoundedRectangle (tag, 5.0f);
+    g.setFont (theme::font (9.5f, true));
+    g.setColour (showingSpectrum ? theme::dim : theme::text);
+    g.drawText ("LEVELS", tag.withWidth (50.0f).toNearestInt(), juce::Justification::centred);
+    g.setColour (showingSpectrum ? theme::text : theme::dim);
+    g.drawText ("SPECTRUM", tag.withTrimmedLeft (50.0f).toNearestInt(), juce::Justification::centred);
 }

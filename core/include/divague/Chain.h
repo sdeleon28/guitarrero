@@ -46,6 +46,9 @@ public:
     void setParam (int block, int param, float value) noexcept;
     float getParam (int block, int param) const noexcept;
 
+    /// What a block last said about what it is doing inside (see Block::readout).
+    float readout (int block, int index) const noexcept;
+
     /// By key, for convenience on control threads. An unknown key is ignored (and reads as fallback).
     void set (std::string_view key, float value) noexcept;
     float get (std::string_view key, float fallback = 0.0f) const noexcept;

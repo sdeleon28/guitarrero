@@ -220,7 +220,9 @@ std::string graphicEqFaderNearMid (const std::map<std::string, float>& old)
 
 const BlockType& graphicEqualiser()
 {
-    static const BlockType type = {
+    static const BlockType type = []
+    {
+        BlockType made = {
         "geq", "EQ", "EQ",
         { { "hz31", "31", 0.5f, faderText },
           { "hz62", "62", 0.5f, faderText },
@@ -236,13 +238,31 @@ const BlockType& graphicEqualiser()
         nullptr, {},
         [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<GraphicEq>(); },
         true,
-    };
+        };
+        made.scope.spectrum = true;
+        made.scope.response = [] (const float* params, const float*, double hz)
+        {
+            // The faders one after another, as the block runs them, and its level.
+            constexpr double fs = 48000.0;
+            double db = (double) faderDb (params[outputLevel]);
+            for (int b = 0; b < numBands; ++b)
+            {
+                Biquad band;
+                band.setPeak (fs, bandHz[b], bandQ, (double) faderDb (params[b]));
+                db += 20.0 * std::log10 (std::max (band.magnitudeAt (fs, hz), 1.0e-6));
+            }
+            return (float) db;
+        };
+        return made;
+    }();
     return type;
 }
 
 const BlockType& equaliser()
 {
-    static const BlockType type = {
+    static const BlockType type = []
+    {
+        BlockType made = {
         "eq", "Old EQ", "EQ",
         { { "lowCut", "Low cut", 0.25f, [] (float v) { return hertz (lowCutHz (v)); } },
           { "mid", "Mid", 0.5f, [] (float v) { return readings::decibels (-12.0f + 24.0f * v); } },
@@ -251,7 +271,19 @@ const BlockType& equaliser()
         nullptr, {},
         [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Eq>(); },
         false, true,
-    };
+        };
+        made.scope.spectrum = true;
+        made.scope.response = [] (const float* params, const float*, double hz)
+        {
+            constexpr double fs = 48000.0;
+            Biquad low, band, high;
+            low.setHighPass (fs, lowCutHz (params[lowCut]));
+            band.setPeak (fs, midHz (params[midFreq]), 1.0, -12.0 + 24.0 * params[mid]);
+            high.setLowPass (fs, std::min (0.45 * fs, (double) highCutHz (params[highCut])));
+            return (float) (20.0 * std::log10 (std::max (low.magnitudeAt (fs, hz) * band.magnitudeAt (fs, hz) * high.magnitudeAt (fs, hz), 1.0e-6)));
+        };
+        return made;
+    }();
     return type;
 }
 

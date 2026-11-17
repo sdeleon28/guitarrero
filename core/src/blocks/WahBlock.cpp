@@ -45,6 +45,7 @@ namespace
         void snap() noexcept override
         {
             positionSmooth.reset (value (position));
+            publish (0, value (position));
             peakSmooth.reset (value (peak));
             autoSmooth.reset (value (autoAmount));
             mixSmooth.reset (value (mix));
@@ -54,6 +55,7 @@ namespace
         {
             const float positionTarget = value (position), peakTarget = value (peak);
             const float autoTarget = value (autoAmount), mixTarget = value (mix);
+            float where = 0.0f;
 
             for (int i = 0; i < n; ++i)
             {
@@ -64,7 +66,7 @@ namespace
                 envelope += (level > envelope ? attack : release) * (level - envelope);
                 const float played = std::clamp ((gainToDb (envelope) + 46.0f) / 40.0f, 0.0f, 1.0f);
 
-                const float where = std::min (1.0f, positionSmooth.process (positionTarget) + autoSmooth.process (autoTarget) * played);
+                where = std::min (1.0f, positionSmooth.process (positionTarget) + autoSmooth.process (autoTarget) * played);
                 const float q = peakQ (peakSmooth.process (peakTarget));
 
                 // A state variable filter that stays stable however fast its frequency is moved.
@@ -81,6 +83,10 @@ namespace
                 const float m = mixSmooth.process (mixTarget);
                 left[i] = x + m * (wet - x);
             }
+
+            // Where the peak is now, pedal and playing together, for the interface to draw.
+            if (n > 0)
+                publish (0, where);
         }
 
     private:
@@ -93,7 +99,9 @@ namespace
 
 const BlockType& wah()
 {
-    static const BlockType type = {
+    static const BlockType type = []
+    {
+        BlockType made = {
         "wah", "Wah", "Filter",
         { { "position", "Position", 0.4f, [] (float v) { return std::to_string ((int) std::lround (peakHz (v))) + " Hz"; } },
           { "peak", "Peak", 0.55f, readings::zeroToTen },
@@ -101,7 +109,19 @@ const BlockType& wah()
           { "mix", "Mix", 1.0f, readings::percent } },
         nullptr, {},
         [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Wah>(); },
-    };
+        };
+        made.scope.spectrum = true;
+        made.scope.response = [] (const float* params, const float* readouts, double hz)
+        {
+            // The band of the filter at where the peak stands, mixed with the guitar as the block mixes it.
+            const double r = hz / (double) peakHz (std::clamp (readouts[0], 0.0f, 1.0f)), q = (double) peakQ (params[peak]), m = (double) params[mix];
+            const double realDen = 1.0 - r * r, imagDen = r / q, den = realDen * realDen + imagDen * imagDen;
+            const double wet = std::sqrt (q) / q;
+            const double real = (1.0 - m) + m * wet * (r * imagDen) / den, imag = m * wet * (r * realDen) / den;
+            return (float) (10.0 * std::log10 (std::max (real * real + imag * imag, 1.0e-12)));
+        };
+        return made;
+    }();
     return type;
 }
 

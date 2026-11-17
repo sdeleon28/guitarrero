@@ -22,6 +22,7 @@ namespace divague
 
 constexpr int maxBlockParams = 12;
 constexpr int maxProcessSize = 256;     // the most samples a block is asked to process at once
+constexpr int maxBlockReadouts = 2;     // the most a block tells the interface about what it is doing inside
 
 /// One control of a block. Values are always normalised 0..1.
 struct ParamSpec
@@ -124,12 +125,20 @@ public:
     void setParam (int index, float value) noexcept;
     float getParam (int index) const noexcept;
 
+    /// Something the block last said about what it is doing inside, such as where
+    /// a wah's peak is while the playing moves it. Any thread.
+    float readout (int index) const noexcept;
+
 protected:
     /// The control's current setting, kept within 0..1.
     float value (int index) const noexcept;
 
+    /// Tells the interface something about what the block is doing. Real-time safe.
+    void publish (int index, float reading) noexcept;
+
 private:
     std::array<std::atomic<float>, (size_t) maxBlockParams> values;
+    std::array<std::atomic<float>, (size_t) maxBlockReadouts> readouts;
 };
 
 /// How the interface pictures what a kind of block does to the guitar while it plays.
@@ -142,6 +151,14 @@ struct ScopeSpec
     /// For a block that acts from a level on, a gate or a compressor: that level
     /// in dBFS, given the block's settings in the order of its controls.
     float (*threshold) (const float* params) = nullptr;
+
+    /// What it does is a matter of pitch more than of level, as with a filter, so it
+    /// is first shown across the spectrum.
+    bool spectrum = false;
+
+    /// For a filter: how many dB it adds or takes at a frequency, given the block's
+    /// settings in the order of its controls and what it last published.
+    float (*response) (const float* params, const float* readouts, double hz) = nullptr;
 };
 
 /// A kind of block: what it is called, what controls it has, how to make one.

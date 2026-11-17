@@ -78,7 +78,9 @@ namespace
 
 const BlockType& cabinet()
 {
-    static const BlockType type = {
+    static const BlockType type = []
+    {
+        BlockType made = {
         "cab", "Cab", "Cab",
         {},
         "Cabinet", cabChoices(),
@@ -86,7 +88,10 @@ const BlockType& cabinet()
         {
             return std::make_unique<Cab> (resources, findCab (choice) >= 0 ? choice : std::string (cabCatalogue().front().id));
         },
-    };
+        };
+        made.scope.spectrum = true;
+        return made;
+    }();
     return type;
 }
 

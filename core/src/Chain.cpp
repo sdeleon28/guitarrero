@@ -104,6 +104,11 @@ float Chain::getParam (int block, int param) const noexcept
     return entry.block->getParam (param);
 }
 
+float Chain::readout (int block, int index) const noexcept
+{
+    return block >= 0 && block < numBlocks() ? entries[(size_t) block]->block->readout (index) : 0.0f;
+}
+
 void Chain::set (std::string_view key, float value) noexcept
 {
     int block = 0, param = 0;

@@ -32,9 +32,12 @@ library of songs, setlists and tones in sync.
   the palette to add it, drag it off the chain to remove it, tap it to get its
   controls.
 - **Live displays.** An open block shows what it is doing to the guitar as it
-  is played: the level going in and the level coming out scrolling past, how
-  far the block is moving the level, and the threshold of a gate or a
-  compressor.
+  is played, in two views a tap apart. Levels: what goes in and what comes out
+  scrolling past, how far the block is moving the level, and the threshold of
+  a gate or a compressor. Spectrum: how loud the guitar is at each pitch
+  going in and coming out, with the curve of the EQ or of the wah, whose peak
+  is seen moving as it is played, drawn over it. Filters open on the
+  spectrum, everything else on the levels.
 - **Presets.** Ready-made tones for metalcore, punk, grunge, clean and reggae,
   each a starting point to change or copy.
 - **Pedalboards.** A board is four tones that go together, with their levels.
