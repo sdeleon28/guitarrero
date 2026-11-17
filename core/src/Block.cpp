@@ -103,6 +103,7 @@ const std::vector<const BlockType*>& blockCatalogue()
         &blocks::amp(),
         &blocks::cabinet(),
         &blocks::graphicEqualiser(),
+        &blocks::chorus(),
         &blocks::stutter(),
         &blocks::delay(),
         &blocks::reverb(),

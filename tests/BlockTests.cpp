@@ -99,6 +99,7 @@ TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
         { "eq", { "lowCut", "mid", "midFreq", "highCut" } },
         { "geq", { "hz31", "hz62", "hz125", "hz250", "hz500", "k1", "k2", "k4", "k8", "k16", "level" } },
         { "stutter", { "rate", "depth" } },
+        { "chorus", { "rate", "depth", "mix" } },
         { "delay", { "time", "feedback", "mix" } },
         { "reverb", { "decay", "mix" } },
         { "volume", { "level" } },
@@ -931,6 +932,107 @@ TEST_CASE ("Stutter: chops in time with the beat it is given")
 }
 
 // --- Other rates, and cost --------------------------------------------------------------------
+
+TEST_CASE ("Chorus: lays a drifting copy over the guitar, spread across the two sides")
+{
+    const auto in = sine (440.0, sr, 96000, 0.1f);
+    const double dry = db (0.1 / std::sqrt (2.0));
+
+    struct Heard { double level, side, movement; };
+    const auto hear = [&] (const Tone& tone)
+    {
+        std::vector<float> l, r;
+        runChain (*buildChain (tone), in, l, r);
+        CHECK (allFinite (l));
+        CHECK (allFinite (r));
+
+        std::vector<float> side (l.size());
+        for (size_t i = 0; i < l.size(); ++i)
+            side[i] = 0.5f * (l[i] - r[i]);
+
+        // How much the level of one side moves over time, a tenth of a second at a go.
+        double quietest = 1.0e9, loudest = -1.0e9;
+        for (int start = 4800; start + 4800 <= (int) l.size(); start += 4800)
+        {
+            const double level = db (rms (l.data() + start, 4800));
+            quietest = std::min (quietest, level);
+            loudest = std::max (loudest, level);
+        }
+        return Heard { db (rms (l.data() + 4800, 91200)), db (rms (side.data() + 4800, 91200)), loudest - quietest };
+    };
+
+    // With the mix down the guitar passes as it is, the same on both sides.
+    Tone tone = toneOf ({ "chorus" });
+    tone.set ("chorus.mix", 0.0f);
+    const auto off = hear (tone);
+    CHECK_NEAR (off.level, dry, 0.01);
+    CHECK (off.side < -120.0);
+    CHECK (off.movement < 0.01);
+
+    // At its factory settings the copy drifts in and out of step with the guitar, differently on each
+    // side, and the sound is about as loud as it was.
+    const auto on = hear (toneOf ({ "chorus" }));
+    CHECK (on.movement > 3.0);
+    CHECK (on.side > dry - 20.0);
+    CHECK_NEAR (on.level, dry, 2.5);
+
+    // Without depth the copy stands still: a fixed colour, the same on both sides.
+    tone = toneOf ({ "chorus" });
+    tone.set ("chorus.depth", 0.0f);
+    const auto still = hear (tone);
+    CHECK (still.movement < 0.1);
+    CHECK (still.side < -100.0);
+
+    // What is left of the copy when the guitar stops is gone within a few milliseconds.
+    const auto chain = buildChain (toneOf ({ "chorus" }));
+    std::vector<float> l, r;
+    runChain (*chain, in, l, r);
+    runChain (*chain, std::vector<float> (4800, 0.0f), l, r);
+    CHECK (peak ({ l.begin() + 960, l.end() }) == 0.0f);
+    CHECK (peak ({ r.begin() + 960, r.end() }) == 0.0f);
+}
+
+TEST_CASE ("Chorus: a faster rate drifts faster, and every setting stays within bounds")
+{
+    // How many times in four seconds the level of one side turns from falling to rising.
+    const auto turns = [] (float rate)
+    {
+        Tone tone = toneOf ({ "chorus" });
+        tone.set ("chorus.rate", rate);
+        tone.set ("chorus.depth", 0.15f);
+        std::vector<float> l, r;
+        // A note whose cycles fit the windows it is measured in, so only the chorus moves their level.
+        runChain (*buildChain (tone), sine (240.0, sr, 192000, 0.1f), l, r);
+
+        std::vector<double> levels;
+        for (int start = 0; start + 1200 <= (int) l.size(); start += 1200)
+            levels.push_back (rms (l.data() + start, 1200));
+        int count = 0;
+        for (size_t i = 2; i < levels.size(); ++i)
+            if (levels[i - 1] < levels[i - 2] && levels[i] > levels[i - 1])
+                ++count;
+        return count;
+    };
+    const int slow = turns (0.3f), fast = turns (0.8f);
+    std::printf ("    level turns in four seconds: %d at 0.3 Hz, %d at 2.3 Hz\n", slow, fast);
+    CHECK (slow >= 1);
+    CHECK (fast > 3 * slow);
+
+    for (float rate : { 0.0f, 1.0f })
+        for (float depth : { 0.0f, 1.0f })
+        {
+            Tone tone = toneOf ({ "chorus" });
+            tone.set ("chorus.rate", rate);
+            tone.set ("chorus.depth", depth);
+            tone.set ("chorus.mix", 1.0f);
+            std::vector<float> l, r;
+            runChain (*buildChain (tone), pluck (196.0, sr, 48000, 0.3f), l, r);
+            CHECK (allFinite (l));
+            CHECK (allFinite (r));
+            CHECK (peak (l) < 0.9f);
+            CHECK (peak (r) < 0.9f);
+        }
+}
 
 TEST_CASE ("Chain: runs at other sample rates")
 {
