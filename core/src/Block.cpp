@@ -98,6 +98,7 @@ const std::vector<const BlockType*>& blockCatalogue()
     static const std::vector<const BlockType*> types = {
         &blocks::gate(),
         &blocks::compressor(),
+        &blocks::soften(),
         &blocks::boost(),
         &blocks::amp(),
         &blocks::cabinet(),

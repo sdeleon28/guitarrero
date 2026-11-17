@@ -11,6 +11,7 @@ namespace divague::blocks
 {
     const BlockType& gate();
     const BlockType& compressor();
+    const BlockType& soften();
     const BlockType& boost();
     const BlockType& amp();
     const BlockType& cabinet();

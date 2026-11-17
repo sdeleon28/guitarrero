@@ -92,6 +92,7 @@ TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
     const struct { const char* type; std::initializer_list<const char*> params; } frozen[] = {
         { "gate", { "threshold" } },
         { "comp", { "amount", "level" } },
+        { "soften", { "amount", "time" } },
         { "boost", { "drive", "tone", "level" } },
         { "amp", { "gain", "bass", "mid", "treble", "presence", "master" } },
         { "cab", {} },
@@ -616,6 +617,74 @@ TEST_CASE ("Compressor: loud signals are turned down more than quiet ones")
     chain->set ("comp.level", 1.0f);
     levelDb (*chain, 220.0, 0.005f);
     CHECK (levelDb (*chain, 220.0, 0.005f) > quietLevel + 8.0);
+}
+
+TEST_CASE ("Soften: takes the attack off every note and leaves the rest of it alone")
+{
+    // Two notes that start at full level, as a pick makes them, with the strings muted in between.
+    const int gap = 24000, length = 14400;
+    std::vector<float> in;
+    for (int note = 0; note < 2; ++note)
+    {
+        in.resize (in.size() + (size_t) gap, 0.0f);
+        const auto played = sine (440.0, sr, length, 0.2f);
+        in.insert (in.end(), played.begin(), played.end());
+    }
+    const int first = gap, second = 2 * gap + length;
+
+    struct Heard { double attack, afterTen, body; };
+    const auto hear = [&] (const Tone& tone, int start)
+    {
+        std::vector<float> l, r;
+        runChain (*buildChain (tone), in, l, r);
+        CHECK (allFinite (l));
+        return Heard { db (peak ({ l.begin() + start, l.begin() + start + 96 })),              // its first 2 ms
+                       db (peak ({ l.begin() + start + 480, l.begin() + start + 624 })),       // 10 ms in
+                       db (rms (l.data() + start + 7200, 4800)) };                           // well into the note
+    };
+
+    Tone tone = toneOf ({ "soften" });
+    tone.set ("soften.amount", 0.0f);
+    const auto untouched = hear (tone, first);
+    CHECK_NEAR (untouched.attack, db (0.2), 0.1);
+    CHECK_NEAR (untouched.body, db (0.2 / std::sqrt (2.0)), 0.1);
+
+    tone.set ("soften.amount", 1.0f);
+    const auto soft = hear (tone, first);
+    CHECK (soft.attack < untouched.attack - 12.0);
+    CHECK (soft.afterTen > soft.attack + 6.0);                  // it swells into the note
+    CHECK_NEAR (soft.body, untouched.body, 0.3);                // which is then as loud as it was played
+
+    // The next note, after the strings were muted, gets the same treatment.
+    const auto again = hear (tone, second);
+    CHECK_NEAR (again.attack, soft.attack, 1.0);
+    CHECK_NEAR (again.body, untouched.body, 0.3);
+
+    // Half way softens by about half as much, in dB.
+    tone.set ("soften.amount", 0.5f);
+    const auto half = hear (tone, first);
+    CHECK (half.attack < untouched.attack - 5.0);
+    CHECK (half.attack > soft.attack + 5.0);
+
+    // A longer time is a slower swell.
+    tone.set ("soften.amount", 1.0f);
+    tone.set ("soften.time", 1.0f);
+    CHECK (hear (tone, first).afterTen < soft.afterTen - 6.0);
+    tone.set ("soften.time", 0.0f);
+    CHECK (hear (tone, first).afterTen > soft.afterTen + 1.0);
+}
+
+TEST_CASE ("Soften: a note that rings is left as it is, down to the low strings")
+{
+    Tone tone = toneOf ({ "soften" });
+    tone.set ("soften.amount", 1.0f);
+    const auto chain = buildChain (tone);
+    for (double note : { 82.4, 196.0, 880.0 })
+        CHECK_NEAR (levelDb (*chain, note, 0.1f), db (0.1 / std::sqrt (2.0)), 0.5);
+
+    std::vector<float> l, r;
+    runChain (*chain, std::vector<float> (4800, 0.0f), l, r);
+    CHECK (peak (l) == 0.0f);
 }
 
 TEST_CASE ("Graphic EQ: flat with its faders in the middle, and each fader moves its own octave")
