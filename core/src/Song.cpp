@@ -55,6 +55,9 @@ bool parseSong (const std::string& text, Song& song, std::string* errorMessage)
     s.lengthBeats = jsonutil::numberOr (doc, "lengthBeats", 0.0);
     s.audioOffsetSeconds = jsonutil::numberOr (doc, "audioOffsetSeconds", 0.0);
 
+    const int pc = (int) jsonutil::numberOr (doc, "programChange", 0.0);
+    s.programChange = pc >= 1 && pc <= 127 ? pc : 0;
+
     if (s.id.empty())
         return fail ("the song has no id");
     if (! (s.bpm >= 20.0 && s.bpm <= 400.0))
@@ -128,6 +131,8 @@ std::string toJson (const Song& song)
     doc["timeSignature"] = { song.numerator, song.denominator };
     doc["lengthBeats"] = song.lengthBeats;
     doc["audioOffsetSeconds"] = song.audioOffsetSeconds;
+    if (song.programChange >= 1 && song.programChange <= 127)
+        doc["programChange"] = song.programChange;
 
     Json sections = Json::array();
     for (const auto& section : song.sections)

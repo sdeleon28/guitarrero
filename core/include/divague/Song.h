@@ -35,6 +35,7 @@ struct Song
     int numerator = 4, denominator = 4;
     double lengthBeats = 0.0;
     double audioOffsetSeconds = 0.0;
+    int programChange = 0;           // the one it was imported with, 1..127, or 0 for none
     std::vector<Section> sections;   // sorted, never empty after parsing, first at beat 0
     std::vector<Stem> stems;
 

@@ -12,6 +12,7 @@ static const char* const comeOutAndPlay = R"({
   "timeSignature": [4, 4],
   "lengthBeats": 512.0,
   "audioOffsetSeconds": 0.25,
+  "programChange": 12,
   "sections": [
     { "name": "Intro",    "beat": 0.0,  "color": "#d92e24" },
     { "name": "Estrib 1", "beat": 64.0, "color": "#5761C6" }
@@ -35,6 +36,7 @@ TEST_CASE ("Song: a song.json is read in full")
     CHECK (song.numerator == 4 && song.denominator == 4);
     CHECK_NEAR (song.lengthBeats, 512.0, 1e-9);
     CHECK_NEAR (song.audioOffsetSeconds, 0.25, 1e-9);
+    CHECK (song.programChange == 12);
 
     REQUIRE (song.sections.size() == 2);
     CHECK (song.sections[0].name == "Intro");
@@ -62,6 +64,7 @@ TEST_CASE ("Song: writing and reading back gives the same song")
     CHECK_NEAR (second.bpm, first.bpm, 1e-9);
     CHECK_NEAR (second.lengthBeats, first.lengthBeats, 1e-9);
     CHECK_NEAR (second.audioOffsetSeconds, first.audioOffsetSeconds, 1e-9);
+    CHECK (second.programChange == 12);
     REQUIRE (second.sections.size() == first.sections.size());
     CHECK (second.sections[1].name == first.sections[1].name);
     CHECK (second.sections[1].colour == first.sections[1].colour);
@@ -93,6 +96,19 @@ TEST_CASE ("Song: a failed parse leaves the song untouched")
     REQUIRE (parseSong (comeOutAndPlay, song));
     CHECK (! parseSong ("{}", song));
     CHECK (song.id == "come-out-and-play");
+}
+
+TEST_CASE ("Song: a song imported without a program change, or with one out of range, has none")
+{
+    Song song;
+    REQUIRE (parseSong (R"({ "id": "x", "bpm": 120 })", song));
+    CHECK (song.programChange == 0);
+    CHECK (toJson (song).find ("programChange") == std::string::npos);
+
+    REQUIRE (parseSong (R"({ "id": "x", "bpm": 120, "programChange": 128 })", song));
+    CHECK (song.programChange == 0);
+    REQUIRE (parseSong (R"({ "id": "x", "bpm": 120, "programChange": "seven" })", song));
+    CHECK (song.programChange == 0);
 }
 
 TEST_CASE ("Song: a song without structure is one section named after it")

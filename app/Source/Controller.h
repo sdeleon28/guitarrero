@@ -60,8 +60,9 @@ public:
     /// Changes the current song's data, saves it and updates what is playing.
     void editSongData (const std::function<void (divague::SongUserData&)>& edit);
 
-    /// The program change that launches a song of the current list: its own, or
-    /// its position; 0 when another song has claimed its position's number.
+    /// The program change that launches a song of the current list: its own
+    /// (the player's, or else the one it was imported with), or its position;
+    /// 0 when another song has claimed its position's number.
     int programFor (int indexInList) const;
 
     // --- transport ----------------------------------------------------------

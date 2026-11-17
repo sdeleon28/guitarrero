@@ -497,6 +497,37 @@ TEST_CASE ("Controller: a song's own program change is shown, and positions it d
     CHECK (again.programFor (9) == 0);
 }
 
+TEST_CASE ("Controller: a song answers to the program change it was imported with until the player gives it another")
+{
+    Rig rig;
+    rig.stop();
+
+    const auto file = rig.temp.folder.getChildFile ("songs/song-3/song.json");
+    divague::Song song;
+    REQUIRE (divague::parseSong (file.loadFileAsString().toStdString(), song));
+    song.programChange = 1;
+    file.replaceWithText (juce::String (divague::toJson (song)));
+    rig.start();
+
+    CHECK (rig.controller->programFor (2) == 1);     // the import's
+    CHECK (rig.controller->programFor (0) == 0);     // position 1 now belongs to song 3
+    CHECK (rig.controller->programFor (1) == 2);
+
+    rig.controller->selectSong (2);
+    CHECK (rig.controller->song().programChange == 1);
+    rig.controller->editSongData ([] (divague::SongUserData& data) { data.programChange = 7; });
+    rig.stop();
+    rig.start();
+    CHECK (rig.controller->programFor (2) == 7);     // the player's
+    CHECK (rig.controller->programFor (0) == 1);
+
+    rig.controller->selectSong (2);
+    rig.controller->editSongData ([] (divague::SongUserData& data) { data.programChange = 0; });
+    rig.stop();
+    rig.start();
+    CHECK (rig.controller->programFor (2) == 1);     // back to the import's
+}
+
 TEST_CASE ("Controller: tone changes played during a recording pass are saved with the song")
 {
     Rig rig;

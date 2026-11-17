@@ -59,7 +59,7 @@ struct StemMix
 
 struct SongUserData
 {
-    int programChange = 0;                       // 1..127, or 0 for none
+    int programChange = 0;                       // the player's own, 1..127, or 0 for none
     std::vector<SlotAssignment> slots;           // at most maxSongSlots
     float guitarFader = 1.0f;                    // the level of the tones as a group, on top of each slot's own
     std::uint32_t guitarColour = noColour;       // of the group's fader, when the player chose one
@@ -78,6 +78,11 @@ struct SongUserData
 
 bool parseSongUserData (const std::string& json, SongUserData& data, std::string* errorMessage = nullptr);
 std::string toJson (const SongUserData& data);
+
+/// The program change a song has of its own: the one the player gave it, or
+/// else the one it was imported with; 0 when it has neither and so answers to
+/// its place in the setlist.
+int programChangeOf (const Song& song, const SongUserData& data) noexcept;
 
 // --- Reading automation -------------------------------------------------------
 

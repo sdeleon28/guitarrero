@@ -34,6 +34,7 @@ libraries.
   "timeSignature": [4, 4],
   "lengthBeats": 512.0,
   "audioOffsetSeconds": 0.0,
+  "programChange": 3,
   "sections": [
     { "name": "Intro",    "beat": 0.0,  "color": "#d92e24" },
     { "name": "Estrib 1", "beat": 64.0, "color": "#5761c6" }
@@ -53,6 +54,9 @@ libraries.
 - `audioOffsetSeconds` is the position inside the audio files where beat 0
   falls (0 for Bitwig exports; non-zero when tempo was detected from a mix).
   All stems of a song share length, sample rate and offset.
+- `programChange` (optional, 1..127) is the program change the song was
+  imported with. It launches the song unless the player gave it another in the
+  app, which keeps its choice in `user.json`.
 - `role` is one of `drums`, `bass`, `vocals`, `guitar`, `keys`, `click`,
   `other`, `mix`. Live guitar mode mutes everything; practice mode mutes
   nothing by default. `stems` may be empty (structure only).
@@ -97,7 +101,8 @@ keeps its tones and automation.
 ```
 
 - `programChange` (1..127) launches the song. Without it the song answers to
-  its position in the active setlist (first song = 1). Program change 0 stops.
+  the one its `song.json` gives it, and without that to its position in the
+  active setlist (first song = 1). Program change 0 stops.
 - `slots` are the song's tones, at most four, each naming a tone from the
   library. `fader` is the slot's mix level and is not automatable.
 - `guitars` is the tones as a group: its `fader` is a level on top of each

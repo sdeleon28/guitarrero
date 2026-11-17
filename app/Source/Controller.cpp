@@ -356,7 +356,7 @@ void Controller::rebuildLaunchList()
         if (data.slots.empty())
             data.slots = jamSlots;
         list->songs.push_back (prepare (*song, data));
-        list->programs.push_back (data.programChange);
+        list->programs.push_back (divague::programChangeOf (*song, data));
         list->bpms.push_back (song->bpm);
     }
 

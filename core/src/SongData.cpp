@@ -173,6 +173,11 @@ std::string toJson (const SongUserData& data)
     return jsonutil::write (doc);
 }
 
+int programChangeOf (const Song& song, const SongUserData& data) noexcept
+{
+    return data.programChange > 0 ? data.programChange : song.programChange;
+}
+
 int slotAt (const std::vector<ToneSwitch>& switches, double beat) noexcept
 {
     int slot = 0;

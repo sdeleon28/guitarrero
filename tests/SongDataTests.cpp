@@ -209,6 +209,22 @@ TEST_CASE ("SongData: unusable documents are rejected")
     CHECK (data.programChange == 5);
 }
 
+TEST_CASE ("SongData: a song's program change is the player's, or else the one it was imported with")
+{
+    Song song;
+    SongUserData data;
+    CHECK (programChangeOf (song, data) == 0);
+
+    song.programChange = 9;
+    CHECK (programChangeOf (song, data) == 9);
+
+    data.programChange = 4;
+    CHECK (programChangeOf (song, data) == 4);
+
+    song.programChange = 0;
+    CHECK (programChangeOf (song, data) == 4);
+}
+
 // --- Reading ------------------------------------------------------------------
 
 TEST_CASE ("Automation: the live slot follows the switches")

@@ -31,10 +31,12 @@ SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToU
     }
     const auto stepProgram = [this] (int step)
     {
-        controller.editSongData ([step] (divague::SongUserData& data)
+        // From the number the song answers to now, the player's or the import's. Below 1 means "none
+        // of the player's": the song answers to the one it was imported with, or its place in the setlist.
+        const int from = divague::programChangeOf (controller.song(), controller.songData());
+        controller.editSongData ([from, step] (divague::SongUserData& data)
         {
-            // Below 1 means "none": the song answers to its place in the setlist.
-            data.programChange = juce::jlimit (0, 127, data.programChange + step);
+            data.programChange = juce::jlimit (0, 127, from + step);
         });
     };
     programDown.onClick = [stepProgram] { stepProgram (-1); };
@@ -95,7 +97,9 @@ void SongScreen::mouseUp (const juce::MouseEvent& e)
         return;
 
     const int own = controller.songData().programChange;
-    ui::askForText ("Program change for this song (1 to 127, or 0 for its place in the setlist)",
+    const bool imported = controller.song().programChange > 0;
+    ui::askForText ("Program change for this song (1 to 127, or 0 for "
+                        + juce::String (imported ? "the one it was imported with" : "its place in the setlist") + ")",
                     own > 0 ? juce::String (own) : juce::String(), [this] (juce::String entered)
     {
         const int program = juce::jlimit (0, 127, entered.getIntValue());
@@ -194,9 +198,11 @@ void SongScreen::refresh()
     }
 
     const int own = controller.songData().programChange;
+    const int imported = controller.song().programChange;
     const int index = controller.songIndex();
     programText = ! hasSong ? juce::String ("No song loaded")
                 : own > 0 ? "Program " + juce::String (own)
+                : imported > 0 ? "Program " + juce::String (imported) + " (as imported)"
                 : controller.programFor (index) > 0 ? "Program " + juce::String (index + 1) + " (its place in the setlist)"
                 : juce::String ("None: another song uses program " + juce::String (index + 1));
     programDown.setEnabled (hasSong && own > 0);
