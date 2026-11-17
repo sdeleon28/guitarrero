@@ -71,14 +71,14 @@ def test_two_songs(tmp_path, library, stems_dir, capsys):
         "sections": [{"name": "Canción Nº 1", "beat": 0.0, "color": "#d92e24"},
                      {"name": "Estrib 1", "beat": 4.0, "color": "#5761c6"}],
         "stems": [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac", "color": "#2f6fe6"},
-                  {"name": "Drums", "role": "drums", "file": "drums.flac"}],
+                  {"name": "Drums", "role": "drums", "file": "drums.flac", "color": "#3aa655"}],
     }
     second = read_json(library / "songs" / "self-esteem" / "song.json")
     assert second["lengthBeats"] == 8.0
     assert [(s["name"], s["beat"]) for s in second["sections"]] == [("Self Esteem", 0.0), ("Solo", 4.0)]
     assert second["sections"][0]["color"] == "#3aa655"
     # Bass and keys are silent in the second song; the guitar only exists there.
-    assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac"},
+    assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac", "color": "#3aa655"},
                                {"name": "Lead Gtr", "role": "guitar", "file": "lead-gtr.flac", "color": "#e0352b"}]
 
     for song in (first, second):
@@ -179,10 +179,10 @@ def test_a_folder_per_song_takes_each_tempo_from_its_tempo_file(tmp_path, librar
     assert (first["bpm"], first["lengthBeats"], first["audioOffsetSeconds"]) == (80.0, 8.0, 0.0)
     assert [(s["name"], s["beat"]) for s in first["sections"]] == [("Canción Nº 1", 0.0), ("Estrib 1", 4.0)]
     assert first["stems"] == [{"name": "Bass DI", "role": "bass", "file": "bass-di.flac", "color": "#2f6fe6"},
-                              {"name": "Drums", "role": "drums", "file": "drums.flac"}]
+                              {"name": "Drums", "role": "drums", "file": "drums.flac", "color": "#3aa655"}]
     second = read_json(library / "songs" / "self-esteem" / "song.json")
     assert (second["bpm"], second["lengthBeats"]) == (160.0, 8.0)
-    assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac"}]
+    assert second["stems"] == [{"name": "Drums", "role": "drums", "file": "drums.flac", "color": "#3aa655"}]
 
     # Each song holds its own bounce whole, from its first frame; a short stem is padded.
     for song_id, seconds, frequency in (("cancion-n-1", 6, 220), ("self-esteem", 3.25, 440)):

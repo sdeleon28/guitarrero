@@ -137,6 +137,9 @@ STEM_COLOURS = (
     ("fx", "#008a96"),          # dark cyan
     ("gtr", "#e0352b"),         # red
     ("guitar", "#e0352b"),
+    ("drums", "#3aa655"),       # green
+    ("drms", "#3aa655"),
+    ("bat", "#3aa655"),         # bata, batería
 )
 
 

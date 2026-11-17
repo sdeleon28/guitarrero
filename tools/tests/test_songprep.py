@@ -42,7 +42,7 @@ def test_stems_with_bpm_and_sections(tmp_path, library, stems_dir, capsys):
                      {"name": "Tema", "beat": 8.0, "color": core.PALETTE[1]}],
         "stems": [{"name": "Bass", "role": "bass", "file": "bass.flac", "color": "#2f6fe6"},
                   {"name": "Click", "role": "click", "file": "click.flac", "color": "#f0d000"},
-                  {"name": "Drums", "role": "drums", "file": "drums.flac"}],
+                  {"name": "Drums", "role": "drums", "file": "drums.flac", "color": "#3aa655"}],
     }
     assert sorted(p.name for p in folder.iterdir()) == ["bass.flac", "click.flac", "drums.flac", "song.json"]
     for name in ("bass.flac", "click.flac", "drums.flac"):

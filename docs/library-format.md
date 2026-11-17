@@ -61,7 +61,8 @@ libraries.
   first that matches winning: `bass` blue `#2f6fe6`, `vox` cyan `#00e0d6`,
   `click` yellow `#f0d000`, `keys` light blue `#7ab8ff`, `glaze` magenta
   `#e63cc8`, `maqueta` white `#f2f2f2`, `fx` dark cyan `#008a96`, `gtr` or
-  `guitar` red `#e0352b`. A stem without one is drawn in the mixer's neutral
+  `guitar` red `#e0352b`, `drums`, `drms` or `bat` (bata, batería) green
+  `#3aa655`. A stem without one is drawn in the mixer's neutral
   grey. The colour can be changed in the app, which keeps its choice in
   `user.json`.
 - Audio is FLAC (16 or 24 bit) or WAV, mono or stereo, any sample rate.

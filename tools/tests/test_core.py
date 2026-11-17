@@ -95,7 +95,9 @@ def test_infer_role(filename, role):
     ("CLICK", "#f0d000"), ("KEYS", "#7ab8ff"), ("GLAZE", "#e63cc8"), ("Maqueta", "#f2f2f2"),
     ("FX", "#008a96"), ("sfx hits", "#008a96"), ("GTR L", "#e0352b"), ("Guitar Solo", "#e0352b"),
     ("VOX FX", "#00e0d6"),            # the first of the list that matches
-    ("Drums", None), ("", None),
+    ("DRUMS", "#3aa655"), ("DRMS", "#3aa655"), ("Bata", "#3aa655"), ("BATERIA", "#3aa655"),
+    ("bat oh", "#3aa655"), ("BATERÍA", "#3aa655"),
+    ("COW", None), ("", None),
 ])
 def test_stem_colour_by_what_the_name_contains(name, colour):
     assert core.stem_colour(name) == colour
