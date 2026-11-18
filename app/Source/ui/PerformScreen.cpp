@@ -4,7 +4,7 @@ using guitarrero::ToneRack;
 
 namespace
 {
-    constexpr int largestPadCount = 64;     // a Launchpad's worth
+    constexpr int largestPadCount = 128;    // two Launchpads' worth: fine enough to give a few bars their own tone
     const char* const slotLetters[] = { "A", "B", "C", "D" };
 
     /// A section's name as shown. A song imported from Bitwig opens with the
@@ -39,13 +39,17 @@ void PadGrid::rebuild()
     laidOutSong = song.id;
     pads = guitarrero::buildPads (song, barsEach);
 
-    switchSlots.assign (pads.size(), -1);
-    for (const auto& change : controller.songData().switches)
-    {
-        const int pad = guitarrero::padAt (pads, change.beat);
-        if (pad >= 0)
-            switchSlots[(size_t) pad] = change.slot;
-    }
+    // With no recorded switches the tone is the player's to choose, so the pads name none.
+    const auto& switches = controller.songData().switches;
+    toneLabels.assign (pads.size(), {});
+    if (! switches.empty())
+        for (size_t i = 0; i < pads.size(); ++i)
+        {
+            juce::StringArray letters;
+            for (int slot : guitarrero::slotsIn (switches, { pads[i].startBeat, pads[i].endBeat }))
+                letters.add (slotLetters[slot]);
+            toneLabels[i] = letters.joinIntoString (" / ");
+        }
 
     shownPlayingPad = -2;
     resized();
@@ -67,6 +71,14 @@ void PadGrid::zoom (int direction)
     laidOutSong = controller.song().id;
     pads = guitarrero::buildPads (controller.song(), barsEach);
     rebuild();
+}
+
+void PadGrid::flash (guitarrero::BeatRange range)
+{
+    flashed = range;
+    flashedAt = juce::Time::getMillisecondCounter();
+    flashLeft = 1.0f;
+    repaint();
 }
 
 void PadGrid::setSelectingLoop (bool shouldSelect)
@@ -115,9 +127,12 @@ void PadGrid::tick()
     const auto loop = controller.loop();
     const bool loopOn = controller.isLoopEnabled();
 
+    if (flashLeft > 0.0f)
+        flashLeft = juce::jmax (0.0f, 1.0f - (float) (juce::Time::getMillisecondCounter() - flashedAt) / 600.0f);
+
     const bool animating = pending >= 0 || (selectingLoop && loopAnchor >= 0);
     if (playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
-        || loop.start != shownLoop.start || loop.end != shownLoop.end || (animating && blink % 4 == 0))
+        || loop.start != shownLoop.start || loop.end != shownLoop.end || (animating && blink % 4 == 0) || flashLeft > 0.0f)
     {
         shownPlayingPad = playing;
         shownPendingPad = pending;
@@ -173,12 +188,19 @@ void PadGrid::paint (juce::Graphics& g)
         }
         lastSection = pad.section;
 
-        // A recorded tone switch shows as the letter of the tone it goes to.
-        if (switchSlots[(size_t) i] >= 0 && bounds.getWidth() >= 22.0f)
+        // The tones heard in the pad, by letter.
+        if (const auto& label = toneLabels[(size_t) i]; label.isNotEmpty() && bounds.getWidth() >= 16.0f)
         {
-            g.setFont (theme::font (juce::jmin (11.0f, bounds.getHeight() * 0.3f), true));
-            g.setColour (ink.withAlpha (0.8f));
-            g.drawText (slotLetters[switchSlots[(size_t) i]], bounds.reduced (4.0f, 2.0f), juce::Justification::bottomRight);
+            g.setFont (theme::font (juce::jlimit (8.0f, 12.0f, bounds.getHeight() * 0.34f), true));
+            g.setColour (ink.withAlpha (0.85f));
+            g.drawFittedText (label, bounds.reduced (3.0f, 2.0f).toNearestInt(), juce::Justification::bottomRight, 1, 0.6f);
+        }
+
+        // A stretch that was just changed lights up and fades back.
+        if (flashLeft > 0.0f && pad.startBeat >= flashed.start - 1.0e-6 && pad.endBeat <= flashed.end + 1.0e-6)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.7f * flashLeft * flashLeft));
+            g.fillRoundedRectangle (bounds, radius);
         }
 
         const bool pendingSeek = i == shownPendingPad && pulse;
@@ -319,7 +341,11 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
             grid.setSelectingLoop (true);
         refresh();
     };
-    grid.onLoopChosen = [this] { refresh(); };
+    grid.onLoopChosen = [this]
+    {
+        refresh();
+        notify ("Loop on: hold a tone to give it these bars");
+    };
 
     modeSwitch.onChange = [this] (int index)
     {
@@ -330,7 +356,11 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     {
         auto& button = slotButtons[(size_t) i];
         button.getProperties().set (buttonStyle::twoLines, true);
-        button.onClick = [this, i]
+
+        // With a loop on, holding a tone gives it the looped bars.
+        button.canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop() && ! controller.isRecording(); };
+        button.onHold = [this, i] { giveLoopTo (i); };
+        button.onTap = [this, i]
         {
             controller.selectSlot (i);
             if (editing)
@@ -371,11 +401,39 @@ void PerformScreen::setEditing (bool shouldEdit)
     resized();
 }
 
+void PerformScreen::notify (const juce::String& message)
+{
+    notice = message;
+    noticeUntil = juce::Time::getMillisecondCounter() + 3000;
+    shownStatus = statusLine();
+    repaint (headerArea);
+}
+
+void PerformScreen::giveLoopTo (int slot)
+{
+    const auto range = controller.loop();
+    if (! controller.giveLoopTo (slot))
+        return;
+
+    // Shown at once rather than when the change message comes round.
+    grid.rebuild();
+    grid.flash (range);
+    refresh();
+
+    const double bar = controller.song().beatsPerBar();
+    const int first = (int) std::floor (range.start / bar + 1.0e-6) + 1;
+    const int last = juce::jmax (first, (int) std::ceil (range.end / bar - 1.0e-6));
+    notify (juce::String (slotLetters[slot]) + " now plays " + (first == last ? "bar " + juce::String (first)
+                                                                              : "bars " + juce::String (first) + " to " + juce::String (last)));
+}
+
 juce::String PerformScreen::statusLine() const
 {
     const auto& song = controller.song();
     if (controller.audio().isMuted())
         return "Guitar muted: tap the red button to be heard";
+    if (notice.isNotEmpty() && juce::Time::getMillisecondCounter() < noticeUntil)
+        return notice;
     if (! controller.hasSong())
         return "No song loaded";
     if (controller.isRecording())

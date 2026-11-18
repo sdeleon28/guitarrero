@@ -1,5 +1,91 @@
 #include "Widgets.h"
 
+// --- HoldButton ------------------------------------------------------------------
+
+HoldButton::HoldButton()
+{
+    onClick = [this]
+    {
+        // The release that ends a hold is not a tap.
+        if (std::exchange (held, false))
+            return;
+        if (onTap)
+            onTap();
+    };
+}
+
+void HoldButton::mouseDown (const juce::MouseEvent& e)
+{
+    held = false;
+    holding = canHold != nullptr && canHold();
+    progress = 0.0f;
+    pressedAt = juce::Time::getMillisecondCounter();
+    TextButton::mouseDown (e);
+    if (holding)
+        startTimerHz (60);
+}
+
+void HoldButton::timerCallback()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    if (holding)
+    {
+        // Sliding off the button or letting go before the end gives up the hold.
+        if (! isDown())
+        {
+            holding = false;
+            progress = 0.0f;
+        }
+        else
+        {
+            progress = juce::jmin (1.0f, (float) (now - pressedAt) / (float) holdMs);
+            if (progress >= 1.0f)
+            {
+                holding = false;
+                held = true;
+                heldAt = now;
+                flash = 1.0f;
+                if (onHold)
+                    onHold();
+            }
+        }
+    }
+    else if (flash > 0.0f)
+    {
+        flash = juce::jmax (0.0f, 1.0f - (float) (now - heldAt) / 350.0f);
+    }
+
+    if (! holding && flash <= 0.0f)
+        stopTimer();
+    repaint();
+}
+
+void HoldButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    TextButton::paintButton (g, over, down);
+    if (! holding && flash <= 0.0f)
+        return;
+
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    juce::Path shape;
+    shape.addRoundedRectangle (bounds, juce::jmin (theme::corner, bounds.getHeight() * 0.5f));
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (shape);
+
+    // Light over a dark button; on the bright fill of a button that is on, dark.
+    const auto ink = getToggleState() ? juce::Colours::black : juce::Colours::white;
+    if (holding)
+    {
+        g.setColour (ink.withAlpha (0.3f));
+        g.fillRect (bounds.withWidth (bounds.getWidth() * progress));
+    }
+    else
+    {
+        g.setColour (ink.withAlpha (0.55f * flash));
+        g.fillRect (bounds);
+    }
+}
+
 // --- ValueBar ------------------------------------------------------------------
 
 ValueBar::ValueBar (const juce::String& nameToShow) : title (nameToShow)

@@ -24,6 +24,9 @@ public:
     bool isSelectingLoop() const noexcept { return selectingLoop; }
     std::function<void()> onLoopChosen;
 
+    /// Lights up a stretch for a moment, to show something just happened to it.
+    void flash (guitarrero::BeatRange range);
+
     void zoom (int direction);
     int barsPerPad() const noexcept { return barsEach; }
     bool canZoom (int direction) const noexcept;
@@ -38,7 +41,7 @@ private:
 
     Controller& controller;
     std::vector<guitarrero::Pad> pads;
-    std::vector<int> switchSlots;      // per pad: the slot a recorded switch inside it goes to, or -1
+    std::vector<juce::String> toneLabels;  // per pad: the tones heard in it ("A", "A / B"), empty with no recorded switches
     int barsEach = 1;
     bool zoomedByHand = false;
     std::string laidOutSong;
@@ -54,6 +57,10 @@ private:
     guitarrero::BeatRange shownLoop;
     bool shownLoopEnabled = false;
     int blink = 0;
+
+    guitarrero::BeatRange flashed;
+    juce::uint32 flashedAt = 0;
+    float flashLeft = 0.0f;
 };
 
 /// The mod strip: slide a finger along it as on a mod wheel to move the live
@@ -95,6 +102,10 @@ private:
     void setEditing (bool shouldEdit);
     juce::String statusLine() const;
 
+    /// Shows a line in place of the status for a few seconds.
+    void notify (const juce::String& message);
+    void giveLoopTo (int slot);
+
     Controller& controller;
     std::function<void()> showMix;
 
@@ -108,9 +119,10 @@ private:
     juce::TextButton playButton { "Play" }, loopButton { "Loop" }, recordButton { "Rec" };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
-    std::array<juce::TextButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
+    std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
 
     bool editing = false;
-    juce::String shownStatus;
+    juce::String shownStatus, notice;
+    juce::uint32 noticeUntil = 0;
     juce::Rectangle<int> headerArea;
 };

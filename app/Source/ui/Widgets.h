@@ -87,6 +87,32 @@ private:
     int selected = 0;
 };
 
+/// A button that does one thing when tapped and another when held. While it is
+/// held a light fill sweeps across it from the left; when the fill reaches the
+/// right edge onHold is called, the button flashes, and letting go is not a tap.
+class HoldButton final : public juce::TextButton, private juce::Timer
+{
+public:
+    HoldButton();
+
+    /// Asked on each press: whether holding does anything right now. Without
+    /// it, or while it says no, the button is a plain one.
+    std::function<bool()> canHold;
+    std::function<void()> onTap, onHold;
+
+    static constexpr int holdMs = 300;
+
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+
+    bool holding = false, held = false;
+    juce::uint32 pressedAt = 0, heldAt = 0;
+    float progress = 0.0f, flash = 0.0f;
+};
+
 /// A thin level meter with a clip light.
 class LevelMeter final : public juce::Component
 {
