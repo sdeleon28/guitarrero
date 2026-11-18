@@ -1,4 +1,4 @@
-#include "guitarrero/OctaveShifter.h"
+#include "guitarrero/PitchShifter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,12 +26,12 @@ namespace
     constexpr double alignSeconds = 0.004;
 
     // Neighbours holding the same harmonic are pulled into step at this rate per sample, once
-    // their relation has held still for about this long. An octave down is pulled gently: held
+    // their relation has held still for about this long. Going down they are pulled gently: held
     // harder, bands a little out of true pull against each other and a held note warbles.
     constexpr float pullDown = 0.005f, pullUp = 0.03f;
     constexpr double relationSeconds = 0.02;
 
-    // An octave up doubles every wobble of a band's phase, so there each band's speed and level
+    // Going up multiplies every wobble of a band's phase, so there each band's speed and level
     // are taken smoothed, over about these times.
     constexpr double upFreqSeconds = 0.006, upLevelSeconds = 0.005;
 
@@ -44,13 +44,45 @@ namespace
         return h * h;
     }
 
+    /// The angle of (x, y), as atan2, within 1.2e-7 radians, written without branches so that the
+    /// loops over the bands stay vectorised. A sinusoid comes out off by the error per sample,
+    /// so it has to be this small: 1e-7 radians a sample is a thousandth of a hertz.
+    inline float angleOf (float y, float x) noexcept
+    {
+        constexpr float c[] = { 0.99999988f, -0.33332598f, 0.19985907f, -0.14161229f, 0.10498948f,
+                                -0.07234859f, 0.03978124f, -0.01440137f, 0.00245673f };
+        const float ax = std::fabs (x), ay = std::fabs (y);
+        const float a = std::min (ax, ay) / std::max (std::max (ax, ay), 1.0e-30f);
+        const float s = a * a;
+        float p = c[8];
+        for (int k = 7; k >= 0; --k)
+            p = p * s + c[k];
+        p *= a;
+        p = ay > ax ? 1.57079632679f - p : p;
+        p = x < 0.0f ? 3.14159265359f - p : p;
+        return y < 0.0f ? -p : p;
+    }
+
+    /// cos and sin of an angle between -2 pi and 2 pi, within 1e-7, without branches: on half the
+    /// angle, brought within a quarter turn, short series are that close, and doubling it back is exact.
+    inline void turnBy (float angle, float& c, float& s) noexcept
+    {
+        constexpr float twoPi = 6.28318530718f;
+        const float x = 0.5f * (angle - twoPi * std::floor (angle * (1.0f / twoPi) + 0.5f));
+        const float x2 = x * x;
+        const float sh = x * (1.0f - x2 / 6.0f * (1.0f - x2 / 20.0f * (1.0f - x2 / 42.0f * (1.0f - x2 / 72.0f * (1.0f - x2 / 110.0f)))));
+        const float ch = 1.0f - x2 / 2.0f * (1.0f - x2 / 12.0f * (1.0f - x2 / 30.0f * (1.0f - x2 / 56.0f * (1.0f - x2 / 90.0f * (1.0f - x2 / 132.0f)))));
+        c = ch * ch - sh * sh;
+        s = 2.0f * sh * ch;
+    }
+
     double timeConstant (double sampleRate, double seconds)
     {
         return 1.0 - std::exp (-1.0 / (seconds * sampleRate));
     }
 }
 
-struct OctaveShifter::Design
+struct PitchShifter::Design
 {
     int bands = 0, mask = 0, align = 0;
     std::vector<float> feed, poleRe, poleIm;    // per band: input gain and pole of each one-pole
@@ -160,21 +192,20 @@ struct OctaveShifter::Design
 namespace
 {
     /// Designing the bands takes a moment, and every shifter at a sample rate uses the same ones.
-    std::shared_ptr<const OctaveShifter::Design> designFor (double sampleRate)
+    std::shared_ptr<const PitchShifter::Design> designFor (double sampleRate)
     {
         static std::mutex lock;
-        static std::map<int, std::shared_ptr<const OctaveShifter::Design>> made;
+        static std::map<int, std::shared_ptr<const PitchShifter::Design>> made;
         const std::lock_guard<std::mutex> guard (lock);
         auto& design = made[(int) std::lround (sampleRate)];
         if (design == nullptr)
-            design = std::make_shared<const OctaveShifter::Design> (sampleRate);
+            design = std::make_shared<const PitchShifter::Design> (sampleRate);
         return design;
     }
 }
 
-void OctaveShifter::prepare (double sampleRate, Direction newDirection)
+void PitchShifter::prepare (double sampleRate)
 {
-    direction = newDirection;
     design = designFor (sampleRate);
     const auto bands = (size_t) design->bands;
 
@@ -195,7 +226,7 @@ void OctaveShifter::prepare (double sampleRate, Direction newDirection)
     reset();
 }
 
-void OctaveShifter::reset() noexcept
+void PitchShifter::reset() noexcept
 {
     for (auto* v : { &s1Re, &s1Im, &s2Re, &s2Im, &zRe, &zIm, &uIm, &vRe, &vIm, &mRe, &mIm, &level, &wIm, &cRe, &cIm, &out,
                      &fRe, &fIm, &magnitude, &nRe, &nIm, &sameness, &coherence, &ringRe, &ringIm })
@@ -205,10 +236,16 @@ void OctaveShifter::reset() noexcept
     write = 0;
 }
 
-int OctaveShifter::latencySamples() const noexcept { return design != nullptr ? design->align : 0; }
-int OctaveShifter::numBands() const noexcept { return design != nullptr ? design->bands : 0; }
+void PitchShifter::setSemitones (int semitones) noexcept
+{
+    shift = std::clamp (semitones, -maxSemitones, maxSemitones);
+    ratio = (float) std::pow (2.0, shift / 12.0);
+}
 
-void OctaveShifter::process (float* data, int numSamples) noexcept
+int PitchShifter::latencySamples() const noexcept { return design != nullptr ? design->align : 0; }
+int PitchShifter::numBands() const noexcept { return design != nullptr ? design->bands : 0; }
+
+void PitchShifter::process (float* data, int numSamples) noexcept
 {
     if (design == nullptr)
         return;
@@ -250,7 +287,8 @@ void OctaveShifter::process (float* data, int numSamples) noexcept
     float* const same = sameness.data();
     float* const inStep = coherence.data();
     const float freqRate = smoothFreq, levelRate = smoothLevel, relationRate = smoothRelation;
-    const float pull = direction == Direction::down ? pullDown : pullUp;
+    const float pull = shift < 0 ? pullDown : pullUp;
+    const float scale = ratio;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -282,7 +320,8 @@ void OctaveShifter::process (float* data, int numSamples) noexcept
         }
 
         // How loud each band is, which way its phase points, how far it turned since the last
-        // sample, and that turn halved or doubled into where it would come out on its own.
+        // sample, and that turn scaled into where it would come out on its own. The turn is
+        // averaged in every case, so that a change of interval finds the average ready.
         const auto follow = [&] (int b, float& turnRe, float& turnIm)
         {
             const float zr = bandRe[b], zi = bandIm[b];
@@ -299,19 +338,21 @@ void OctaveShifter::process (float* data, int numSamples) noexcept
             linedIm[b] = alignRe[b] * nowIm + alignIm[b] * nowRe;
             turnRe = nowRe * lastRe + nowIm * lastIm;
             turnIm = nowIm * lastRe - nowRe * lastIm;
+            turnAvgRe[b] += freqRate * (turnRe - turnAvgRe[b]);
+            turnAvgIm[b] += freqRate * (turnIm - turnAvgIm[b]);
         };
         const auto onItsOwn = [&] (int b, float stepRe, float stepIm)
         {
             freeRe[b] = outRe[b] * stepRe - outIm[b] * stepIm;
             freeIm[b] = outRe[b] * stepIm + outIm[b] * stepRe;
         };
-        if (direction == Direction::down)
+        if (shift == -12)
         {
             for (int b = 0; b < bands; ++b)
             {
                 float turnRe, turnIm;
                 follow (b, turnRe, turnIm);
-                // Half the angle: 1 + e^ia points at a/2.
+                // Half the angle, without a trip through angles: 1 + e^ia points at a/2.
                 const float hRe = 1.0f + turnRe, h2 = hRe * hRe + turnIm * turnIm;
                 const bool defined = h2 > 1.0e-12f;
                 const float inv = 1.0f / std::sqrt (std::max (h2, 1.0e-12f));
@@ -319,21 +360,34 @@ void OctaveShifter::process (float* data, int numSamples) noexcept
                 lvl[b] = mag[b];
             }
         }
-        else
+        else if (shift == 12)
         {
+            // Twice the angle of the turn smoothed, and the level smoothed: going up, every wobble
+            // of a band comes out larger, so a band follows its harmonic's average speed.
             for (int b = 0; b < bands; ++b)
             {
                 float turnRe, turnIm;
                 follow (b, turnRe, turnIm);
-                // Twice the angle, of the turn smoothed, and the level smoothed: an octave up
-                // doubles every wobble, so here a band follows its harmonic's average speed.
-                turnAvgRe[b] += freqRate * (turnRe - turnAvgRe[b]);
-                turnAvgIm[b] += freqRate * (turnIm - turnAvgIm[b]);
                 const float m2 = turnAvgRe[b] * turnAvgRe[b] + turnAvgIm[b] * turnAvgIm[b];
                 const bool defined = m2 > 1.0e-24f;
                 const float inv = 1.0f / std::sqrt (std::max (m2, 1.0e-24f));
                 const float qRe = defined ? turnAvgRe[b] * inv : 1.0f, qIm = defined ? turnAvgIm[b] * inv : 0.0f;
                 onItsOwn (b, qRe * qRe - qIm * qIm, 2.0f * qRe * qIm);
+                lvl[b] += levelRate * (mag[b] - lvl[b]);
+            }
+        }
+        else
+        {
+            // Any other interval likewise, the angle scaled. Going down too: there a wobble falls
+            // between the new harmonics, and only an octave down, whose wobbles land on harmonics
+            // of the new note, does better taking each turn as it comes, above.
+            for (int b = 0; b < bands; ++b)
+            {
+                float turnRe, turnIm;
+                follow (b, turnRe, turnIm);
+                float stepRe, stepIm;
+                turnBy (scale * angleOf (turnAvgIm[b], turnAvgRe[b]), stepRe, stepIm);
+                onItsOwn (b, stepRe, stepIm);
                 lvl[b] += levelRate * (mag[b] - lvl[b]);
             }
         }

@@ -10,8 +10,7 @@
 namespace guitarrero::blocks
 {
     const BlockType& gate();
-    const BlockType& downtuner();
-    const BlockType& uptuner();
+    const BlockType& transpose();
     const BlockType& compressor();
     const BlockType& soften();
     const BlockType& wah();
@@ -20,6 +19,8 @@ namespace guitarrero::blocks
     const BlockType& cabinet();
     const BlockType& graphicEqualiser();
     const BlockType& equaliser();       // retired: the three-move EQ that tones made before the graphic one have
+    const BlockType& downtuner();       // retired: an octave down, before Transpose could be set in semitones
+    const BlockType& uptuner();         // retired: an octave up, likewise
     const BlockType& stutter();
     const BlockType& chorus();
     const BlockType& delay();

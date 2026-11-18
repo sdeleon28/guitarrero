@@ -91,6 +91,7 @@ TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
     // Tones and automation on disk refer to these. Entries may be added, never removed or renamed.
     const struct { const char* type; std::initializer_list<const char*> params; } frozen[] = {
         { "gate", { "threshold", "close", "hold", "release", "depth" } },
+        { "transpose", { "shift", "mix" } },
         { "downtuner", { "mix" } },
         { "uptuner", { "mix" } },
         { "comp", { "amount", "level" } },

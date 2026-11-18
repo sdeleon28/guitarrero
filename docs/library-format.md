@@ -158,10 +158,14 @@ A tone is a chain of blocks, played from first to last.
 - `mod` (optional) names the one control that the mod strip and an expression
   pedal move, and how far: `{ "control": "delay.mix", "from": 0.05, "to": 0.5 }`.
   The bottom of the strip gives `from`, the top `to`; `from` may be the larger.
-- `type` is a kind of block from the app's catalogue (`gate`, `downtuner`,
-  `uptuner`, `comp`, `soften`, `wah`, `boost`, `amp`, `cab`, `geq`, `chorus`,
-  `stutter`, `delay`, `reverb`, `volume`). `choice` picks
+- `type` is a kind of block from the app's catalogue (`gate`, `transpose`,
+  `comp`, `soften`, `wah`, `boost`, `amp`, `cab`, `geq`, `chorus`, `stutter`,
+  `delay`, `reverb`, `volume`). `choice` picks
   the variant for kinds that have variants: which amp, which cabinet.
+- `transpose`'s `shift` is one of 25 steps, -12 to +12 semitones; 0, in
+  the middle, leaves the guitar as it is. `downtuner` and `uptuner`, an
+  octave down and up with only a `mix`, came before it: they still play in
+  the tones that have them, and are no longer offered.
 - `geq` is the ten-band graphic EQ. The EQ before it, `eq` (low cut, mid, mid
   frequency, high cut), is no longer made: a block of that type is read as a
   `geq` under the same id, its faders set to the nearest curve, and is written

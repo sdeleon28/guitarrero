@@ -6,22 +6,28 @@
 namespace guitarrero
 {
 
-/// Moves the guitar an octave down or up, chords included, with a few milliseconds of delay.
+/// Moves the guitar up to an octave down or up, in semitones, chords included, with a few
+/// milliseconds of delay.
 ///
 /// The guitar is split into about a hundred narrow bands, narrowest in the bass so that each
 /// holds one string's harmonic. Each band is a slowly turning phasor: an octave down is the
-/// same band turning at half the rate, an octave up at twice the rate, so every note of a
+/// same band turning at half the rate, a fifth up at one and a half times, so every note of a
 /// chord moves by itself. What makes it clean is keeping neighbouring bands that hold the
 /// same harmonic in step, so that they add up instead of cancelling, and keeping bands that
 /// hold different harmonics apart. Nothing waits for a window to fill, as an FFT shifter
 /// does: the pick's attack comes out about 4 ms late and the bass builds up behind it.
-class OctaveShifter
+class PitchShifter
 {
 public:
-    enum class Direction { down, up };
+    static constexpr int maxSemitones = 12;
 
     /// Not real-time safe.
-    void prepare (double sampleRate, Direction direction);
+    void prepare (double sampleRate);
+
+    /// How far to move the guitar, -12..12. Can change while playing, from the audio thread:
+    /// the notes ringing glide to the new pitch without a click.
+    void setSemitones (int semitones) noexcept;
+    int semitones() const noexcept { return shift; }
 
     /// Forgets everything still ringing. Real-time safe.
     void reset() noexcept;
@@ -39,7 +45,8 @@ public:
 
 private:
     std::shared_ptr<const Design> design;
-    Direction direction = Direction::down;
+    int shift = 0;
+    float ratio = 1.0f;
     int write = 0;
     float smoothFreq = 1.0f, smoothLevel = 1.0f, smoothRelation = 1.0f;
 

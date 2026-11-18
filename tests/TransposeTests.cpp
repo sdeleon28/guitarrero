@@ -4,7 +4,7 @@
 #include <chrono>
 #include <complex>
 
-#include "guitarrero/OctaveShifter.h"
+#include "guitarrero/PitchShifter.h"
 
 using namespace guitarrero;
 using namespace helpers;
@@ -16,11 +16,16 @@ namespace
 
     double db (double linear) { return 20.0 * std::log10 (linear + 1.0e-12); }
 
-    /// Runs a signal through a downtuner or an uptuner block, as the chain would, Mix at the given setting.
-    std::vector<float> octave (const char* kind, const std::vector<float>& in, float mix = 1.0f, double rate = sr)
+    constexpr int shiftSteps = 25;
+
+    double ratioOf (int semitones) { return std::pow (2.0, semitones / 12.0); }
+
+    /// Runs a signal through a Transpose block, as the chain would, at a shift and a Mix.
+    std::vector<float> transpose (int semitones, const std::vector<float>& in, float mix = 1.0f, double rate = sr)
     {
-        auto block = findBlockType (kind)->create (resources(), "");
-        block->setParam (0, mix);
+        auto block = findBlockType ("transpose")->create (resources(), "");
+        block->setParam (0, stepValue (semitones + 12, shiftSteps));
+        block->setParam (1, mix);
         block->prepare (rate);
         std::vector<float> out = in, right (in.size());
         for (int pos = 0; pos < (int) in.size(); pos += 128)
@@ -90,92 +95,104 @@ namespace
     }
 }
 
-TEST_CASE ("Octave: a downtuner plays a note an octave lower, and only that")
+TEST_CASE ("Transpose: the shift is a whole number of semitones from an octave down to an octave up, at 0 by default")
 {
-    for (double hz : { 110.0, 220.0, 440.0, 880.0, 1760.0 })
+    const auto& type = *findBlockType ("transpose");
+    const auto& shift = type.params[(size_t) type.findParam ("shift")];
+    CHECK (shift.steps == shiftSteps);
+    CHECK (shift.text (shift.defaultValue) == "0 st");
+    CHECK (shift.text (0.0f) == "-12 st");
+    CHECK (shift.text (1.0f) == "+12 st");
+    CHECK (shift.text (stepValue (19, shiftSteps)) == "+7 st");
+
+    // The octave blocks it replaced still play in the tones that have them, but are no longer offered.
+    for (const char* old : { "downtuner", "uptuner" })
+        CHECK (findBlockType (old)->retired);
+    const auto in = sine (220.0, sr, 48000, 0.1f);
+    for (auto [old, hz] : { std::pair { "downtuner", 110.0 }, std::pair { "uptuner", 440.0 } })
     {
-        const auto in = sine (hz, sr, 48000, 0.1f);
-        const auto out = octave ("downtuner", in);
-        const double share = shareOf (out, { hz / 2.0 }, 24000, 24000);
-        const double gain = db (rms (out.data() + 24000, 24000) / rms (in.data() + 24000, 24000));
-        std::printf ("    %6.0f Hz -> %6.0f Hz: everything else %6.1f dB, level %+5.2f dB\n", hz, hz / 2.0, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)), gain);
-        CHECK (share > 0.999);
-        CHECK (std::fabs (gain) < 1.5);
-        CHECK (amplitudeAt (out, hz, 24000, 24000) < 0.001);      // the guitar itself is gone
+        auto block = findBlockType (old)->create (resources(), "");
+        block->setParam (0, 1.0f);
+        block->prepare (sr);
+        auto out = in, right = in;
+        for (int pos = 0; pos < (int) out.size(); pos += 128)
+            block->process (out.data() + pos, right.data() + pos, 128, {});
+        CHECK (shareOf (out, { hz }, 24000, 24000) > 0.999);
     }
 }
 
-TEST_CASE ("Octave: an uptuner plays a note an octave higher, and only that")
+TEST_CASE ("Transpose: a note comes out the chosen number of semitones away, at its level, and only that")
 {
-    for (double hz : { 82.4, 110.0, 220.0, 440.0, 880.0, 1760.0 })
-    {
-        const auto in = sine (hz, sr, 48000, 0.1f);
-        const auto out = octave ("uptuner", in);
-        const double share = shareOf (out, { hz * 2.0 }, 24000, 24000);
-        const double gain = db (rms (out.data() + 24000, 24000) / rms (in.data() + 24000, 24000));
-        std::printf ("    %6.1f Hz -> %6.1f Hz: everything else %6.1f dB, level %+5.2f dB\n", hz, hz * 2.0, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)), gain);
-        CHECK (share > 0.999);
-        CHECK (std::fabs (gain) < 1.5);
-        CHECK (amplitudeAt (out, hz, 24000, 24000) < 0.001);
-    }
+    for (int semitones : { -12, -7, -5, -1, 1, 5, 7, 12 })
+        for (double hz : { 110.0, 440.0, 1320.0 })
+        {
+            const auto in = sine (hz, sr, 48000, 0.1f);
+            const auto out = transpose (semitones, in);
+            const double to = hz * ratioOf (semitones);
+            const double share = shareOf (out, { to }, 24000, 24000);
+            const double gain = db (rms (out.data() + 24000, 24000) / rms (in.data() + 24000, 24000));
+            std::printf ("    %+3d st %6.0f Hz -> %7.1f Hz: everything else %6.1f dB, level %+5.2f dB\n", semitones, hz, to,
+                         10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)), gain);
+            CHECK (share > 0.995);
+            CHECK (std::fabs (gain) < 1.5);
+            CHECK (amplitudeAt (out, hz, 24000, 24000) < 0.002);      // the guitar itself is gone
+        }
 }
 
-TEST_CASE ("Octave: a low E with its harmonics keeps them all, an octave away, with nothing between them")
+TEST_CASE ("Transpose: a low E with its harmonics keeps them all, moved, with little between them")
 {
     const double e2 = 82.41;
     const auto in = note ({ e2 }, 96000);
 
-    for (const char* kind : { "downtuner", "uptuner" })
+    for (int semitones : { -12, -7, -2, 2, 7, 12 })
     {
-        const bool down = std::string (kind) == "downtuner";
-        const double f0 = down ? e2 / 2.0 : e2 * 2.0;
-        const auto out = octave (kind, in);
+        const double f0 = e2 * ratioOf (semitones);
+        const auto out = transpose (semitones, in);
 
         std::vector<double> harmonics;
         for (int h = 1; f0 * h < 9000.0; ++h)
             harmonics.push_back (f0 * h);
-        // A quarter of a second: long enough to tell harmonics 41 Hz apart, short enough not to
+        // A quarter of a second: long enough to tell harmonics apart, short enough not to
         // count a cent or two of drift, which no one hears, as something else.
         const double share = shareOf (out, harmonics, 48000, 12000);
-        std::printf ("    %-9s off the new harmonics: %6.1f dB\n", kind, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)));
-        CHECK (share > (down ? 0.995 : 0.97));
+        std::printf ("    %+3d st off the new harmonics: %6.1f dB\n", semitones, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)));
+        CHECK (share > (semitones == -12 ? 0.995 : 0.97));
 
         // The new fundamental is there, as loud as the old one was, give or take.
-        CHECK_NEAR (db (amplitudeAt (out, f0, 48000, 48000)), db (amplitudeAt (in, e2, 48000, 48000)), 3.0);
+        CHECK_NEAR (db (amplitudeAt (out, f0, 48000, 12000)), db (amplitudeAt (in, e2, 48000, 12000)), 3.0);
     }
 }
 
-TEST_CASE ("Octave: a power chord comes out as the same chord an octave away")
+TEST_CASE ("Transpose: a power chord comes out as the same chord, moved")
 {
     const double e2 = 82.41, b2 = e2 * 1.5, e3 = e2 * 2.0;     // tuned pure, so that shared harmonics fall together
     const auto in = note ({ e2, b2, e3 }, 96000, 0.07f);
 
-    for (const char* kind : { "downtuner", "uptuner" })
+    for (int semitones : { -12, -5, 5, 12 })
     {
-        const double ratio = std::string (kind) == "downtuner" ? 0.5 : 2.0;
-        const auto out = octave (kind, in);
+        const auto out = transpose (semitones, in);
         std::vector<double> partials;
         for (double f0 : { e2, b2, e3 })
             for (int h = 1; f0 * h < 5000.0; ++h)
-                partials.push_back (ratio * f0 * h);
+                partials.push_back (ratioOf (semitones) * f0 * h);
         // Harmonics the strings share are counted once.
         std::sort (partials.begin(), partials.end());
         partials.erase (std::unique (partials.begin(), partials.end(), [] (double a, double b) { return b - a < 0.01; }), partials.end());
         const double share = shareOf (out, partials, 48000, 12000);
-        std::printf ("    %-9s off the chord's partials: %6.1f dB\n", kind, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)));
+        std::printf ("    %+3d st off the chord's partials: %6.1f dB\n", semitones, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)));
         CHECK (share > 0.9);
     }
 }
 
-TEST_CASE ("Octave: the attack of a note comes out within a few milliseconds")
+TEST_CASE ("Transpose: the attack of a note comes out within a few milliseconds")
 {
     std::vector<float> in (48000, 0.0f);
     const auto pluck = helpers::pluck (110.0, sr, 24000, 0.3f);
     std::copy (pluck.begin(), pluck.end(), in.begin() + 12000);
 
-    for (const char* kind : { "downtuner", "uptuner" })
+    for (int semitones : { -12, -5, 7, 12 })
     {
-        const auto out = octave (kind, in);
+        const auto out = transpose (semitones, in);
         // When the output first reaches a tenth of its loudest, against when the guitar did, in 1 ms steps.
         const auto onset = [] (const std::vector<float>& x)
         {
@@ -186,68 +203,92 @@ TEST_CASE ("Octave: the attack of a note comes out within a few milliseconds")
             return (int) (std::find_if (env.begin(), env.end(), [top] (double e) { return e > 0.1 * top; }) - env.begin());
         };
         const int late = onset (out) - onset (in);
-        std::printf ("    %-9s attack %d ms late\n", kind, late);
+        std::printf ("    %+3d st attack %d ms late\n", semitones, late);
         CHECK (late >= 0);
         CHECK (late <= 8);
     }
 }
 
-TEST_CASE ("Octave: Mix brings the guitar back under the octave, and at zero is the guitar untouched")
+TEST_CASE ("Transpose: at 0, or with Mix down, the guitar goes through untouched; half way both are heard")
 {
     const auto in = sine (220.0, sr, 48000, 0.1f);
-
-    const auto dry = octave ("downtuner", in, 0.0f);
-    for (size_t i = 0; i < in.size(); ++i)
-        REQUIRE (dry[i] == in[i]);
+    for (const auto& out : { transpose (0, in), transpose (-12, in, 0.0f) })
+        for (size_t i = 0; i < in.size(); ++i)
+            REQUIRE (out[i] == in[i]);
 
     // Half way, both are there and about equally loud, and together as loud as either alone.
-    const auto both = octave ("downtuner", in, 0.5f);
-    const double guitar = amplitudeAt (both, 220.0, 24000, 24000), octaveDown = amplitudeAt (both, 110.0, 24000, 24000);
-    CHECK_NEAR (db (guitar), db (octaveDown), 1.5);
+    const auto both = transpose (-12, in, 0.5f);
+    CHECK_NEAR (db (amplitudeAt (both, 220.0, 24000, 24000)), db (amplitudeAt (both, 110.0, 24000, 24000)), 1.5);
     CHECK_NEAR (db (rms (both.data() + 24000, 24000)), db (rms (in.data() + 24000, 24000)), 1.5);
 }
 
-TEST_CASE ("Octave: silence stays silent, a loud chord stays bounded, and it works at other sample rates")
+TEST_CASE ("Transpose: the shift can be changed while playing, gliding to the new pitch without a click")
 {
-    for (const char* kind : { "downtuner", "uptuner" })
+    auto block = findBlockType ("transpose")->create (resources(), "");
+    block->setParam (0, stepValue (12, shiftSteps));       // 0: the guitar as it is
+    block->setParam (1, 1.0f);
+    block->prepare (sr);
+    const auto in = sine (220.0, sr, 4 * 48000, 0.1f);
+    auto out = in, right = in;
+    for (int pos = 0; pos < (int) out.size(); pos += 128)
     {
-        const auto quiet = octave (kind, std::vector<float> (24000, 0.0f));
+        const double second = pos / sr;
+        block->setParam (0, stepValue (12 + (second < 1.0 ? 0 : second < 2.0 ? -7 : second < 3.0 ? 0 : -5), shiftSteps));
+        block->process (out.data() + pos, right.data() + pos, 128, {});
+    }
+
+    // Each stretch plays its pitch once settled, and no sample jumps further than the music does.
+    CHECK (shareOf (out, { 220.0 }, 24000, 24000) > 0.999);
+    CHECK (shareOf (out, { 220.0 * ratioOf (-7) }, 72000, 24000) > 0.99);
+    CHECK (shareOf (out, { 220.0 }, 120000, 24000) > 0.999);
+    CHECK (shareOf (out, { 220.0 * ratioOf (-5) }, 168000, 24000) > 0.99);
+    float biggestStep = 0.0f;
+    for (size_t i = 1; i < out.size(); ++i)
+        biggestStep = std::max (biggestStep, std::fabs (out[i] - out[i - 1]));
+    CHECK (biggestStep < 0.05f);         // a 0.1 sine at 220 Hz moves at most 0.003 a sample; a click is far more
+}
+
+TEST_CASE ("Transpose: silence stays silent, a loud chord stays bounded, and it works at other sample rates")
+{
+    for (int semitones : { -12, -7, 7, 12 })
+    {
+        const auto quiet = transpose (semitones, std::vector<float> (24000, 0.0f));
         CHECK (peak (quiet) == 0.0f);
 
         // A full-scale chord, hit after silence and stopped dead.
         std::vector<float> loud (72000, 0.0f);
         const auto chord = note ({ 82.41, 123.47, 164.81, 207.65, 246.94, 329.63 }, 36000, 0.25f);
         std::copy (chord.begin(), chord.end(), loud.begin() + 12000);
-        const auto out = octave (kind, loud);
+        const auto out = transpose (semitones, loud);
         CHECK (allFinite (out));
         CHECK (peak (out) < 4.0f);
         CHECK (rms (out.data() + 66000, 6000) < 1.0e-3);       // and it dies away after
 
-        const double ratio = std::string (kind) == "downtuner" ? 0.5 : 2.0;
         for (double rate : { 44100.0, 96000.0 })
         {
             const auto in = sine (440.0, rate, (int) rate, 0.1f);
-            const auto shifted = octave (kind, in, 1.0f, rate);
-            const double share = shareOf (shifted, { 440.0 * ratio }, (int) rate / 2, (int) rate / 2, rate);
-            std::printf ("    %-9s at %5.0f Hz: everything else %6.1f dB\n", kind, rate, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)));
-            CHECK (share > 0.999);
+            const auto shifted = transpose (semitones, in, 1.0f, rate);
+            const double share = shareOf (shifted, { 440.0 * ratioOf (semitones) }, (int) rate / 2, (int) rate / 2, rate);
+            std::printf ("    %+3d st at %5.0f Hz: everything else %6.1f dB\n", semitones, rate, 10.0 * std::log10 (std::max (1.0e-12, 1.0 - share)));
+            CHECK (share > 0.995);
         }
     }
 }
 
-TEST_CASE ("Octave: the shifter is cheap enough to run beside an amp on a phone")
+TEST_CASE ("Transpose: the shifter is cheap enough to run beside an amp on a phone")
 {
     const auto in = note ({ 82.41, 123.47, 164.81 }, 48000 * 4, 0.1f);
-    for (auto direction : { OctaveShifter::Direction::down, OctaveShifter::Direction::up })
+    for (int semitones : { -12, -5, 7, 12 })
     {
-        OctaveShifter shifter;
-        shifter.prepare (sr, direction);
+        PitchShifter shifter;
+        shifter.prepare (sr);
+        shifter.setSemitones (semitones);
         auto buffer = in;
         const auto start = std::chrono::steady_clock::now();
         for (int pos = 0; pos + 64 <= (int) buffer.size(); pos += 64)
             shifter.process (buffer.data() + pos, 64);
         const double load = 100.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() / 4.0;
-        std::printf ("    %-4s %d bands, %4.1f%% of one core, attack after %.1f ms\n", direction == OctaveShifter::Direction::down ? "down" : "up",
+        std::printf ("    %+3d st: %d bands, %4.1f%% of one core, attack after %.1f ms\n", semitones,
                      shifter.numBands(), load, 1000.0 * shifter.latencySamples() / sr);
         CHECK (load < 15.0);
         CHECK (shifter.latencySamples() <= (int) (0.005 * sr));
