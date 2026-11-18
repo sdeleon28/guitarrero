@@ -439,7 +439,8 @@ def test_running_again_with_song_folders_duplicates_nothing(tmp_path, library, s
 def test_existing_setlist_is_kept_unless_replace_is_asked(tmp_path, library, stems_dir, capsys):
     run_two_songs(tmp_path, library, stems_dir)
     setlist = library / "setlists" / "setlist-niceto.json"
-    edited = {"format": 1, "id": "setlist-niceto", "name": "Edited in the app", "songs": ["self-esteem"]}
+    edited = {"format": 1, "id": "setlist-niceto", "name": "Edited in the app", "songs": ["self-esteem"],
+              "levels": {"guitars": 0.5, "backing": 0.8}}
     setlist.write_text(json.dumps(edited))
     capsys.readouterr()
 
@@ -451,6 +452,7 @@ def test_existing_setlist_is_kept_unless_replace_is_asked(tmp_path, library, ste
     run_two_songs(tmp_path, library, stems_dir, "--replace-setlist")
     assert read_json(setlist)["songs"] == ["cancion-n-1", "self-esteem"]
     assert read_json(setlist)["name"] == "Setlist Niceto"
+    assert read_json(setlist)["levels"] == {"guitars": 0.5, "backing": 0.8}     # set in the app, kept
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")

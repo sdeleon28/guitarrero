@@ -109,6 +109,10 @@ def write_setlist(library: Path, setlist: dict, replace: bool = False) -> str:
     path = setlists_dir(library) / f"{setlist['id']}.json"
     if path.exists() and not replace:
         return "kept"
+    # The group faders' levels are set in the app; a replaced setlist keeps them.
+    previous = _read_json(path) if path.exists() else None
+    if isinstance(previous, dict) and isinstance(previous.get("levels"), dict) and "levels" not in setlist:
+        setlist = {**setlist, "levels": previous["levels"]}
     return "written" if write_json_atomic(path, setlist) else "unchanged"
 
 
