@@ -6,7 +6,7 @@ using namespace guitarrero;
 
 namespace
 {
-    bool sameSwitches (const std::vector<ToneSwitch>& a, std::initializer_list<ToneSwitch> expected)
+    bool sameSwitches (const std::vector<ToneSwitch>& a, const std::vector<ToneSwitch>& expected)
     {
         if (a.size() != expected.size())
             return false;
@@ -245,6 +245,19 @@ TEST_CASE ("Automation: the live slot follows the switches")
     CHECK (nextSwitchAfter ({}, 0.0) < 0.0);
 }
 
+TEST_CASE ("Automation: the slots heard across a stretch are listed in the order they come")
+{
+    const std::vector<ToneSwitch> switches = { { 16.0, 1 }, { 18.0, 2 }, { 20.0, 1 }, { 32.0, 3 } };
+    auto check = [&] (BeatRange range, std::vector<int> expected) { CHECK (slotsIn (switches, range) == expected); };
+
+    check ({ 0.0, 16.0 }, { 0 });           // a switch on the end belongs to the next stretch
+    check ({ 12.0, 20.0 }, { 0, 1, 2 });
+    check ({ 16.0, 24.0 }, { 1, 2 });       // slot 1 comes back but is listed once
+    check ({ 20.0, 32.0 }, { 1 });
+    check ({ 24.0, 40.0 }, { 1, 3 });
+    CHECK (slotsIn ({}, { 0.0, 4.0 }) == std::vector<int> { 0 });
+}
+
 TEST_CASE ("Automation: a lane glides between points and holds outside them")
 {
     const std::vector<AutomationPoint> points = { { 8.0, 0.2f }, { 16.0, 0.6f }, { 24.0, 0.6f }, { 28.0, 0.0f } };
@@ -356,6 +369,20 @@ TEST_CASE ("Automation: a switch that snaps past the end of the pass is kept")
     // Stopped at 31.8 having tapped slot 1 at 31.7, which snapped to 32.
     const auto result = commitSwitchPass (existing, { 16.0, 31.8 }, 0, { { 32.0, 1 } });
     CHECK_SWITCHES (result, { { 32.0, 1 }, { 40.0, 3 } });
+}
+
+TEST_CASE ("Automation: a stretch given to one slot plays it throughout and the song carries on after it")
+{
+    const std::vector<ToneSwitch> existing = { { 8.0, 1 }, { 20.0, 2 }, { 28.0, 3 }, { 40.0, 0 } };
+    const auto result = giveStretchTo (existing, { 16.0, 32.0 }, 2);
+    CHECK_SWITCHES (result, { { 8.0, 1 }, { 16.0, 2 }, { 32.0, 3 }, { 40.0, 0 } });
+
+    // On a song with no switches, a stretch on another slot returns to the first slot after it.
+    CHECK_SWITCHES (giveStretchTo ({}, { 16.0, 32.0 }, 1), { { 16.0, 1 }, { 32.0, 0 } });
+
+    // Giving a stretch the slot it already has changes nothing; an empty stretch is ignored.
+    CHECK_SWITCHES (giveStretchTo (existing, { 20.0, 28.0 }, 2), existing);
+    CHECK_SWITCHES (giveStretchTo (existing, { 16.0, 16.0 }, 3), existing);
 }
 
 TEST_CASE ("Automation: switches performed before the start of the pass land on its start")

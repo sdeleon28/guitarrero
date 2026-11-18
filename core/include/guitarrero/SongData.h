@@ -93,6 +93,10 @@ int slotAt (const std::vector<ToneSwitch>& switches, double beat) noexcept;
 /// The beat of the first switch after a beat, or a negative number when there is none.
 double nextSwitchAfter (const std::vector<ToneSwitch>& switches, double beat) noexcept;
 
+/// The slots that are live at some point of a stretch, in the order they come,
+/// each once (a slot left and come back to is listed once, where it first comes).
+std::vector<int> slotsIn (const std::vector<ToneSwitch>& switches, BeatRange range);
+
 /// The value of a lane at a beat. Before the first point the tone's own value
 /// (base) applies; between points the value glides, or steps for a switch-type
 /// parameter; after the last point it holds.
@@ -116,6 +120,10 @@ void tidy (std::vector<AutomationPoint>& points);
 /// exactly as it did before the pass.
 std::vector<ToneSwitch> commitSwitchPass (const std::vector<ToneSwitch>& existing, BeatRange range,
                                           int slotAtStart, const std::vector<ToneSwitch>& performed);
+
+/// Gives a whole stretch to one slot: whatever switched inside it is gone, and
+/// after range.end the song carries on as it did before.
+std::vector<ToneSwitch> giveStretchTo (const std::vector<ToneSwitch>& existing, BeatRange range, int slot);
 
 /// Replaces the stretch of a lane inside range with performed points. After
 /// range.end the lane returns to the value it had there before the pass.

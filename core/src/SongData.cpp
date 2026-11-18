@@ -198,6 +198,16 @@ double nextSwitchAfter (const std::vector<ToneSwitch>& switches, double beat) no
     return -1.0;
 }
 
+std::vector<int> slotsIn (const std::vector<ToneSwitch>& switches, BeatRange range)
+{
+    std::vector<int> slots { slotAt (switches, range.start) };
+    for (const auto& s : switches)
+        if (s.beat > range.start && s.beat < range.end
+            && std::find (slots.begin(), slots.end(), s.slot) == slots.end())
+            slots.push_back (s.slot);
+    return slots;
+}
+
 float valueAt (const std::vector<AutomationPoint>& points, double beat, float base, bool isSwitch) noexcept
 {
     if (points.empty() || beat < points.front().beat)
@@ -299,6 +309,13 @@ std::vector<ToneSwitch> commitSwitchPass (const std::vector<ToneSwitch>& existin
     out.insert (out.end(), pass.begin(), pass.end());
     tidy (out);
     return out;
+}
+
+std::vector<ToneSwitch> giveStretchTo (const std::vector<ToneSwitch>& existing, BeatRange range, int slot)
+{
+    if (range.isEmpty())
+        return existing;
+    return commitSwitchPass (existing, range, slot, {});
 }
 
 std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>& existing, BeatRange range,
