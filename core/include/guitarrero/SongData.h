@@ -22,6 +22,10 @@ namespace guitarrero
 
 constexpr int maxSongSlots = 4;
 
+/// What a switch names for a stretch with no tone at all: from there the guitar is
+/// not heard, while whatever the tone before it left ringing rings out.
+constexpr int silentSlot = -1;
+
 struct SlotAssignment
 {
     std::string tone;      // id of a tone in the library; empty for an unused slot
@@ -29,7 +33,7 @@ struct SlotAssignment
     std::uint32_t colour = noColour;   // of its fader in the mixer, when the player chose one
 };
 
-/// From this beat on, this slot is live.
+/// From this beat on, this slot is live (silentSlot: none is, and the guitar is silent).
 struct ToneSwitch
 {
     double beat = 0.0;
@@ -87,7 +91,7 @@ int programChangeOf (const Song& song, const SongUserData& data) noexcept;
 // --- Reading automation -------------------------------------------------------
 
 /// The slot that is live at a beat: that of the last switch at or before it,
-/// or slot 0 before the first switch.
+/// or slot 0 before the first switch. silentSlot where the song leaves the guitar silent.
 int slotAt (const std::vector<ToneSwitch>& switches, double beat) noexcept;
 
 /// The beat of the first switch after a beat, or a negative number when there is none.
@@ -121,8 +125,9 @@ void tidy (std::vector<AutomationPoint>& points);
 std::vector<ToneSwitch> commitSwitchPass (const std::vector<ToneSwitch>& existing, BeatRange range,
                                           int slotAtStart, const std::vector<ToneSwitch>& performed);
 
-/// Gives a whole stretch to one slot: whatever switched inside it is gone, and
-/// after range.end the song carries on as it did before.
+/// Gives a whole stretch to one slot, or with silentSlot to none, leaving the guitar
+/// silent there: whatever switched inside it is gone, and after range.end the song
+/// carries on as it did before.
 std::vector<ToneSwitch> giveStretchTo (const std::vector<ToneSwitch>& existing, BeatRange range, int slot);
 
 // --- Rearranging slots -----------------------------------------------------------
@@ -131,6 +136,11 @@ std::vector<ToneSwitch> giveStretchTo (const std::vector<ToneSwitch>& existing, 
 /// automation, and where the song switches to them. The song sounds as before;
 /// its tones just sit in other slots. Swapping with an empty slot moves a tone.
 void swapSlots (SongUserData& data, int a, int b);
+
+/// Takes a slot's tone out of the song with everything that belongs to it: its fader,
+/// colour and automation. Where the song switched to it the guitar is silent from now
+/// on; the other tones keep their slots and their stretches.
+void clearSlot (SongUserData& data, int slot);
 
 /// Puts a copy of a slot in another, under a tone of its own (toneId): its
 /// fader, colour and automation come along. Whatever the other slot had is

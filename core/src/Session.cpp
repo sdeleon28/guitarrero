@@ -29,6 +29,8 @@ int PreparedSong::openingSlot() const noexcept
     if (automation != nullptr && ! automation->switches.empty())
     {
         const int slot = slotAt (automation->switches, 0.0);
+        if (slot == silentSlot)
+            return ToneRack::noSlot;        // the song starts with the guitar silent
         if (chains[(size_t) slot] != nullptr)
             return slot;
     }
@@ -144,7 +146,20 @@ void Session::replaceSong (std::shared_ptr<const PreparedSong> song)
         toneRack.setFader (i, song->faders[(size_t) i]);
     }
     if (! toneRack.isSlotUsed (toneRack.liveSlot()))
-        toneRack.selectSlot (song->openingSlot());
+    {
+        // Playing along the song's switches, what they give where the song is, even a silent
+        // stretch; otherwise the song's first tone.
+        const auto& switches = song->automation != nullptr ? song->automation->switches : std::vector<ToneSwitch> {};
+        if (playhead.isPlaying() && followSwitches.load (std::memory_order_relaxed) && ! switches.empty())
+        {
+            const int slot = slotAt (switches, playhead.position());
+            toneRack.selectSlot (slot >= 0 && song->chains[(size_t) slot] != nullptr ? slot : ToneRack::noSlot);
+        }
+        else
+        {
+            toneRack.selectSlot (song->openingSlot());
+        }
+    }
 
     sharedAutomation.set (song->automation);
     sharedSong.set (std::move (song));

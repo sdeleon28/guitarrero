@@ -451,6 +451,72 @@ TEST_CASE ("Slots: a copied slot gets its own tone with the original's level and
     CHECK (data.slots[1].tone == "lead");
 }
 
+TEST_CASE ("Switches: a stretch can be left with no tone, and the song carries on after it")
+{
+    std::vector<ToneSwitch> switches = { { 8.0, 1 }, { 24.0, 0 } };
+    switches = giveStretchTo (switches, { 12.0, 20.0 }, silentSlot);
+    CHECK_SWITCHES (switches, { { 8.0, 1 }, { 12.0, silentSlot }, { 20.0, 1 }, { 24.0, 0 } });
+    CHECK (slotAt (switches, 16.0) == silentSlot);
+    CHECK (slotAt (switches, 20.0) == 1);
+    CHECK (slotsIn (switches, { 10.0, 22.0 }) == std::vector<int> ({ 1, silentSlot }));
+
+    // A silence is kept by tidying and through user.json; a slot that is neither a tone's nor silence is not.
+    auto withStray = switches;
+    withStray.push_back ({ 30.0, 7 });
+    tidy (withStray);
+    CHECK_SWITCHES (withStray, { { 8.0, 1 }, { 12.0, silentSlot }, { 20.0, 1 }, { 24.0, 0 } });
+    SongUserData data, again;
+    data.slots = { { "clean" }, { "lead" } };
+    data.switches = switches;
+    REQUIRE (parseSongUserData (toJson (data), again));
+    CHECK_SWITCHES (again.switches, { { 8.0, 1 }, { 12.0, silentSlot }, { 20.0, 1 }, { 24.0, 0 } });
+
+    // Given back to a tone, the silence is gone.
+    CHECK_SWITCHES (giveStretchTo (switches, { 12.0, 20.0 }, 1), { { 8.0, 1 }, { 24.0, 0 } });
+}
+
+TEST_CASE ("Slots: a tone taken out of a song leaves its bars silent and the other tones as they were")
+{
+    SongUserData data;
+    data.slots = { { "clean", 0.5f }, { "lead", 1.5f, 0x2f6fe6 }, { "crunch" } };
+    data.switches = { { 16.0, 1 }, { 32.0, 2 }, { 48.0, 1 } };
+    data.lanes = { { 1, "delay.mix", { { 16.0, 0.3f } } }, { 2, "amp.gain", { { 32.0, 0.6f } } } };
+
+    clearSlot (data, 1);
+    REQUIRE (data.slots.size() == 3);
+    CHECK (data.slots[1].tone.empty());
+    CHECK_NEAR (data.slots[1].fader, 1.0, 1e-6);
+    CHECK (data.slots[1].colour == noColour);
+    CHECK (data.slots[0].tone == "clean");
+    CHECK (data.slots[2].tone == "crunch");
+    REQUIRE (data.lanes.size() == 1);
+    CHECK (data.lanes[0].slot == 2);
+    CHECK_SWITCHES (data.switches, { { 16.0, silentSlot }, { 32.0, 2 }, { 48.0, silentSlot } });
+}
+
+TEST_CASE ("Slots: taking out the first tone silences the song's opening, and taking out the last drops the empty slots")
+{
+    SongUserData data;
+    data.slots = { { "clean" }, { "lead" } };
+    data.switches = { { 8.0, 1 } };
+
+    clearSlot (data, 0);
+    CHECK (data.slots.size() == 2);
+    CHECK_SWITCHES (data.switches, { { 0.0, silentSlot }, { 8.0, 1 } });
+    CHECK (slotAt (data.switches, 4.0) == silentSlot);
+
+    clearSlot (data, 1);
+    CHECK (data.slots.empty());
+    CHECK_SWITCHES (data.switches, { { 0.0, silentSlot } });
+
+    // A slot with nothing in it, or that is not one, is left alone.
+    SongUserData other;
+    other.slots = { { "clean" } };
+    for (int slot : { 2, -1, 9 })
+        clearSlot (other, slot);
+    CHECK (other.slots.size() == 1);
+}
+
 TEST_CASE ("Automation: switches performed before the start of the pass land on its start")
 {
     const auto result = commitSwitchPass ({}, { 16.0, 32.0 }, 0, { { 15.0, 2 } });

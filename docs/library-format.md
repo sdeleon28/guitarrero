@@ -120,7 +120,9 @@ keeps its tones and automation.
   A `fader` in them comes from an earlier version, when each song had its own
   group levels, and is ignored.
 - `switches` say which slot is live from a beat onwards. Before the first
-  switch slot 0 is live.
+  switch slot 0 is live. Slot `-1` is none: from there the guitar is silent,
+  while what the tone before it left ringing rings out. A version that does
+  not know it skips the switch, so the tone before it carries on.
 - `automation` holds one lane per slot and control. `param` is the control's
   key in that slot's tone (`delay.mix`, or `delay.on` for a block's switch).
   Values are 0..1, interpolated linearly between points (a switch steps). A

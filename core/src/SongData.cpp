@@ -236,7 +236,7 @@ void tidy (std::vector<ToneSwitch>& switches)
         s.beat = std::max (0.0, s.beat);
 
     switches.erase (std::remove_if (switches.begin(), switches.end(),
-                                    [] (const ToneSwitch& s) { return s.slot < 0 || s.slot >= maxSongSlots; }),
+                                    [] (const ToneSwitch& s) { return s.slot < silentSlot || s.slot >= maxSongSlots; }),
                     switches.end());
 
     std::stable_sort (switches.begin(), switches.end(),
@@ -346,6 +346,24 @@ void swapSlots (SongUserData& data, int a, int b)
 
     for (auto& lane : data.lanes)
         lane.slot = other (lane.slot);
+    dropTrailingEmptySlots (data);
+}
+
+void clearSlot (SongUserData& data, int slot)
+{
+    if (! validSongSlot (slot) || slot >= (int) data.slots.size())
+        return;
+    data.slots[(size_t) slot] = {};
+    data.lanes.erase (std::remove_if (data.lanes.begin(), data.lanes.end(), [slot] (const AutomationLane& l) { return l.slot == slot; }),
+                      data.lanes.end());
+
+    // Before its first switch a song plays slot 0; say so outright, since slot 0 may be the one going.
+    if (! data.switches.empty() && data.switches.front().beat > 0.0)
+        data.switches.insert (data.switches.begin(), { 0.0, 0 });
+    for (auto& s : data.switches)
+        if (s.slot == slot)
+            s.slot = silentSlot;
+    tidy (data.switches);
     dropTrailingEmptySlots (data);
 }
 

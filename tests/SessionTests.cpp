@@ -302,6 +302,46 @@ TEST_CASE ("Session: a switch lands on its sample whatever the block size")
     }
 }
 
+TEST_CASE ("Session: a stretch the song leaves with no tone is silent, and the tone after it comes back")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean" });
+    data.switches = { { 1.0, silentSlot }, { 2.0, 0 } };
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
+    session->transport().play (0.0);
+
+    const auto out = run (*session, sine (220.0, sr, 3 * beat, 0.1f));
+    CHECK (db (rms (out.l.data() + beat / 2, beat / 4)) > -50.0);
+    CHECK (db (rms (out.l.data() + beat + beat / 2, beat / 4)) < -70.0);
+    CHECK (db (rms (out.l.data() + 2 * beat + beat / 2, beat / 4)) > -50.0);
+    CHECK (session->rack().liveSlot() == 0);
+}
+
+TEST_CASE ("Session: a song that opens silent starts with the guitar silent, and stays so through an edit")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean", "quiet" });
+    data.switches = { { 0.0, silentSlot }, { 8.0, 1 } };
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
+    CHECK (session->rack().liveSlot() == ToneRack::noSlot);
+
+    session->transport().play (0.0);
+    runSilence (*session, beat);
+    CHECK (session->rack().liveSlot() == ToneRack::noSlot);
+
+    // The song is changed while it plays the silent stretch: it does not start sounding.
+    data.slots[1].fader = 0.5f;
+    session->replaceSong (prepareSong (makeSong(), data, findTone, chains()));
+    runSilence (*session, beat);
+    CHECK (session->rack().liveSlot() == ToneRack::noSlot);
+
+    // A jump while playing lands on the next bar line, and there the next tone comes in.
+    session->transport().seek (8.0);
+    runSilence (*session, 3 * beat);
+    CHECK (session->transport().position() > 8.0);
+    CHECK (session->rack().liveSlot() == 1);
+}
+
 TEST_CASE ("Session: a tone chosen by hand holds until the next recorded switch")
 {
     auto session = makeSession();
