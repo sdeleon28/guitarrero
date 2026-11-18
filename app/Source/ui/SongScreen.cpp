@@ -125,6 +125,9 @@ void SongScreen::chooseTone (int slot)
         if (safe == nullptr || result <= 0)
             return;
         const auto& all = safe->controller.library().tones();
+        // None takes the tone out of the song, its bars going silent; while recording, it only empties the slot.
+        if (result == 1 && safe->controller.removeSlot (slot))
+            return;
         safe->controller.assignTone (slot, result == 1 ? std::string() : all[(size_t) result - 2].id);
     });
 }

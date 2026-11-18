@@ -47,7 +47,10 @@ void PadGrid::rebuild()
         {
             juce::StringArray letters;
             for (int slot : guitarrero::slotsIn (switches, { pads[i].startBeat, pads[i].endBeat }))
-                letters.add (slotLetters[slot]);
+                if (slot == guitarrero::silentSlot)
+                    letters.add ("Mute");
+                else if (slot >= 0 && slot < ToneRack::numSlots)
+                    letters.add (slotLetters[slot]);
             toneLabels[i] = letters.joinIntoString (" / ");
         }
 
@@ -419,8 +422,10 @@ void PerformScreen::notify (const juce::String& message)
 
 void PerformScreen::giveLoopTo (int slot)
 {
+    // Held on the tone that already plays the whole loop, the bars are left silent.
     const auto range = controller.loop();
-    if (! controller.giveLoopTo (slot))
+    const bool silencing = controller.loopPlays (slot);
+    if (! controller.giveLoopTo (silencing ? guitarrero::silentSlot : slot))
         return;
 
     // Shown at once rather than when the change message comes round.
@@ -431,8 +436,11 @@ void PerformScreen::giveLoopTo (int slot)
     const double bar = controller.song().beatsPerBar();
     const int first = (int) std::floor (range.start / bar + 1.0e-6) + 1;
     const int last = juce::jmax (first, (int) std::ceil (range.end / bar - 1.0e-6));
-    notify (juce::String (slotLetters[slot]) + " now plays " + (first == last ? "bar " + juce::String (first)
-                                                                              : "bars " + juce::String (first) + " to " + juce::String (last)));
+    const juce::String bars = first == last ? "bar " + juce::String (first) : "bars " + juce::String (first) + " to " + juce::String (last);
+    if (silencing)
+        notify (bars.substring (0, 1).toUpperCase() + bars.substring (1) + (first == last ? " is" : " are") + " silent now");
+    else
+        notify (juce::String (slotLetters[slot]) + " now plays " + bars + "; hold it again to silence them");
 }
 
 int PerformScreen::slotButtonAt (juce::Point<float> point) const
@@ -450,23 +458,39 @@ void PerformScreen::slotDragged (int from, const juce::MouseEvent& e)
     const int over = slotButtonAt (dragAt);
     dragOver = over == from ? -1 : over;
     dragCopy = e.mods.isCommandDown();
+
+    // Dragged up off the tones, well clear of them, it comes out of the song.
+    const auto strip = slotButtons.front().getBounds().getUnion (slotButtons.back().getBounds()).toFloat();
+    dragRemove = over < 0 && ! dragCopy && dragAt.y < strip.getY() - strip.getHeight() && controller.slotTone (from) != nullptr;
     repaint();
 }
 
 void PerformScreen::slotDropped (int from)
 {
     const int to = dragOver;
-    const bool copy = dragCopy;
+    const bool copy = dragCopy, remove = dragRemove;
     dragFrom = dragOver = -1;
+    dragRemove = false;
     repaint();
-    if (to < 0)
-        return;
 
     const auto nameIn = [this] (int slot)
     {
         const auto* tone = controller.slotTone (slot);
         return tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String();
     };
+
+    if (remove)
+    {
+        const auto name = nameIn (from);
+        if (controller.removeSlot (from))
+        {
+            refresh();
+            notify (name + " is out of the song: its bars are silent");
+        }
+        return;
+    }
+    if (to < 0)
+        return;
     const auto moving = nameIn (from), displaced = nameIn (to);
 
     if (copy ? controller.duplicateSlot (from, to) : controller.moveSlot (from, to))
@@ -499,18 +523,19 @@ void PerformScreen::paintOverChildren (juce::Graphics& g)
         g.fillRoundedRectangle (source, theme::corner);
     }
 
-    // The tone itself follows the finger.
+    // The tone itself follows the finger, red where letting go takes it out of the song.
     const auto ghost = source.withCentre (dragAt).reduced (source.getWidth() * 0.06f, 4.0f);
-    g.setColour (theme::raised.brighter (0.25f).withAlpha (0.92f));
+    g.setColour (dragRemove ? theme::record.withAlpha (0.92f) : theme::raised.brighter (0.25f).withAlpha (0.92f));
     g.fillRoundedRectangle (ghost, theme::corner);
-    g.setColour (theme::active.withAlpha (0.6f));
+    g.setColour ((dragRemove ? theme::text : theme::active).withAlpha (0.6f));
     g.drawRoundedRectangle (ghost, theme::corner, 1.0f);
 
     const auto* tone = controller.slotTone (dragFrom);
     const auto name = tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String();
-    g.setColour (theme::text);
+    g.setColour (dragRemove ? theme::textOn (theme::record) : theme::text);
     g.setFont (theme::font (13.0f, true));
-    g.drawFittedText ((dragCopy ? "+ " : "") + name, ghost.reduced (8.0f, 2.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+    g.drawFittedText ((dragRemove ? "Remove " : dragCopy ? "+ " : "") + name, ghost.reduced (8.0f, 2.0f).toNearestInt(),
+                      juce::Justification::centred, 1, 0.7f);
 }
 
 juce::String PerformScreen::statusLine() const

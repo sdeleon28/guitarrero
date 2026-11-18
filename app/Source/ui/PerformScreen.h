@@ -101,7 +101,8 @@ public:
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
-    /// A tone dragged from one slot button to another: moved there, or with Cmd copied.
+    /// A tone dragged from one slot button to another: moved there, or with Cmd copied;
+    /// dragged up off the buttons, taken out of the song.
     void slotDragged (int from, const juce::MouseEvent&);
     void slotDropped (int from);
     int slotButtonAt (juce::Point<float> point) const;
@@ -133,7 +134,7 @@ private:
     juce::uint32 noticeUntil = 0;
 
     int dragFrom = -1, dragOver = -1;
-    bool dragCopy = false;
+    bool dragCopy = false, dragRemove = false;
     juce::Point<float> dragAt;
     juce::Rectangle<int> headerArea;
 };

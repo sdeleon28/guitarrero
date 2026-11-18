@@ -13,13 +13,16 @@ library of songs, setlists and tones in sync.
 - **Play** shows the current song as pads, one per bar or group of bars,
   coloured by section as GroupCtl paints them on the Launchpad. Tap a pad to
   play from it; while playing, a tap jumps there at the next bar line. A pad
-  is as wide as it is long and names the tones heard in it. Loop any stretch
-  by picking its first and last pad, then hold a tone to give it those bars.
-  The space bar plays and stops.
+  is as wide as it is long and names the tones heard in it, or Mute where
+  the guitar is left silent. Loop any stretch by picking its first and last
+  pad, then hold a tone to give it those bars; hold it again to leave them
+  silent. The space bar plays and stops.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Drag a tone onto another letter to move it there (the
   two swap if both are taken), or Cmd-drag to put a copy of it there, a tone
-  of its own to change apart from the original. Switching is click free and the old tone's delay and
+  of its own to change apart from the original. Drag it up off the letters
+  to take it out of the song: the bars it played go silent, and the tone
+  stays in the library. Switching is click free and the old tone's delay and
   reverb ring out under the new one.
 - **Recording tone changes.** Press Rec and play the song, switching tones and
   moving controls as you go. Switches snap to a grid (free, 1/16, beat or bar)
