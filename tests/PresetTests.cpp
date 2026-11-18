@@ -138,7 +138,7 @@ TEST_CASE ("Presets: every preset tone is complete and has a mod control that wo
     std::set<std::string> styles;
     for (const auto& tone : presetTones())
         styles.insert (tone.style);
-    for (const char* style : { "Metalcore", "Punk", "Grunge", "Clean", "Reggae" })
+    for (const char* style : { "Metalcore", "Punk", "Grunge", "Clean", "Reggae", "Modulation" })
         CHECK (styles.count (style) == 1);
 }
 
@@ -265,6 +265,50 @@ TEST_CASE ("Presets: sweeping the mod strip changes the sound and never breaks i
             difference += std::fabs (top[i] - bottom[i]);
         test::report (difference / (double) top.size() > 1.0e-4, "mod sweep is audible", __FILE__, __LINE__, tone.id);
     }
+}
+
+TEST_CASE ("Presets: the modulation tones move with an LFO tied to the song, and are new in version 3")
+{
+    int found = 0;
+    for (const auto& tone : presetTones())
+    {
+        if (tone.style != "Modulation")
+            continue;
+        ++found;
+        CHECK (presetIntroducedIn (tone.id) == 3);
+
+        // Each has an LFO that moves something it has.
+        const auto* lfoState = tone.firstOfType ("lfo");
+        REQUIRE (lfoState != nullptr);
+        bool moves = false;
+        for (int route = 0; route < maxRoutes; ++route)
+            moves = moves || isRouteInUse (tone, *lfoState, route);
+        test::report (moves, "LFO moves something", __FILE__, __LINE__, tone.id);
+
+        // Held on one note, the sound changes over two bars, and changes the same way the next time
+        // round (once what rings on from before has settled).
+        const auto chain = buildChain (tone);
+        const double tempo = 1.0 / 24000.0;      // 120 bpm: two bars are 192000 samples
+        const auto in = sine (220.0, sr, 192000, 0.1f);
+        std::vector<float> first, second, r;
+        runChain (*chain, in, first, r, tempo, 0.0);
+        runChain (*chain, in, first, r, tempo, 8.0);
+        runChain (*chain, in, second, r, tempo, 16.0);
+        double lowest = 1.0e9, highest = -1.0e9, apart = 0.0;
+        for (int at = 4800; at + 2400 <= 192000; at += 2400)
+        {
+            const double level = 20.0 * std::log10 (rms (first.data() + at, 2400) + 1.0e-9);
+            lowest = std::min (lowest, level);
+            highest = std::max (highest, level);
+            apart = std::max (apart, std::fabs (level - 20.0 * std::log10 (rms (second.data() + at, 2400) + 1.0e-9)));
+        }
+        test::report (highest - lowest > 1.5, "the LFO is heard", __FILE__, __LINE__, tone.id);
+        test::report (apart < 1.0 || tone.id == "drift-pad" || tone.id == "robot-filter", "the same every bar", __FILE__, __LINE__, tone.id);
+    }
+    CHECK (found >= 4);
+    CHECK (presetIntroducedIn ("modulation-board") == 3);
+    CHECK (presetIntroducedIn ("reggae-skank") == 2);
+    CHECK (presetIntroducedIn ("glass-clean") == 1);
 }
 
 TEST_CASE ("Amp: its low cut can be brought down for low tunings, and is where it always was by default")

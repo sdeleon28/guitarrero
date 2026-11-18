@@ -24,6 +24,8 @@ namespace
     }
 
     float delayTime (const char* note) { return choice ("delay", "time", note); }
+    float lfoShape (const char* name) { return choice ("lfo", "shape", name); }
+    float lfoCycle (const char* name) { return choice ("lfo", "length", name); }
 
     // The gate shuts 15 dB below its threshold out of the box, and its thresholds here are
     // set so that it shuts where the gates of these tones always did: rhythms open 9 dB
@@ -55,6 +57,14 @@ namespace
         Make& set (const char* key, float value)
         {
             tone.set (key, value);
+            return *this;
+        }
+
+        /// Has the tone's LFO (made at the start of the chain the first time) move a control by
+        /// amount, -1..1, from where it is set.
+        Make& move (const char* key, float amount)
+        {
+            moveWithLfo (tone, key, amount);
             return *this;
         }
 
@@ -220,6 +230,57 @@ namespace
             .block ("reverb").set ("reverb.decay", 0.2f).set ("reverb.mix", 0.15f)
             .mod ("amp.treble", 0.1f, 0.55f));
 
+        // --- Modulation: an LFO tied to the song moves a control, and the strip brings it in ------
+        tones.push_back (Make ("Filter Sweep", "Modulation")
+            .block ("comp").set ("comp.amount", 0.4f)
+            .block ("amp", "clean-glass").set ("amp.master", 0.85f)
+            .block ("cab", "bogren-clean")
+            .block ("filter").set ("filter.cutoff", 0.3f).set ("filter.resonance", 0.55f)
+            .block ("delay").set ("delay.time", delayTime ("1/8.")).set ("delay.mix", 0.15f)
+            .block ("reverb").set ("reverb.mix", 0.2f)
+            .block ("volume").set ("volume.level", 0.65f)
+            .move ("filter.cutoff", 0.5f).set ("lfo.shape", lfoShape ("Sine")).set ("lfo.length", lfoCycle ("1 bar"))
+            .mod ("lfo.depth", 0.0f, 1.0f));
+
+        tones.push_back (Make ("Surf Tremolo", "Modulation")
+            .block ("amp", "clean-twin").set ("amp.master", 0.5f).set ("amp.treble", 0.6f)
+            .block ("cab", "bogren-clean")
+            .block ("reverb").set ("reverb.decay", 0.55f).set ("reverb.mix", 0.3f)
+            .block ("volume").set ("volume.level", 0.55f)
+            .move ("volume.level", -0.4f).set ("lfo.shape", lfoShape ("Triangle")).set ("lfo.length", lfoCycle ("1/8"))
+            .mod ("lfo.depth", 0.2f, 1.0f));
+
+        // A new place for the filter every sixteenth, the same places every time round the bar.
+        tones.push_back (Make ("Robot Filter", "Modulation")
+            .block ("gate").set ("gate.threshold", 0.55f)
+            .block ("amp", "boogie-mark").set ("amp.master", 0.6f).set ("amp.gain", 0.5f)
+            .block ("cab", "v30-studio-mix")
+            .block ("filter").set ("filter.cutoff", 0.4f).set ("filter.resonance", 0.7f)
+            .block ("volume").set ("volume.level", 0.78f)
+            .move ("filter.cutoff", 0.4f).set ("lfo.shape", lfoShape ("Random")).set ("lfo.length", lfoCycle ("1/16"))
+            .mod ("filter.mix", 0.3f, 1.0f));
+
+        tones.push_back (Make ("Phase Clean", "Modulation")
+            .block ("comp").set ("comp.amount", 0.45f)
+            .block ("amp", "clean-glass").set ("amp.master", 0.85f)
+            .block ("cab", "bogren-clean")
+            .block ("phaser").set ("phaser.position", 0.2f).set ("phaser.feedback", 0.5f)
+            .block ("reverb").set ("reverb.decay", 0.5f).set ("reverb.mix", 0.25f)
+            .move ("phaser.position", 0.55f).set ("lfo.shape", lfoShape ("Sine")).set ("lfo.length", lfoCycle ("2 bars"))
+            .mod ("lfo.depth", 0.0f, 1.0f));
+
+        // The filter and the place between the sides wander together, never the same way twice in a row.
+        tones.push_back (Make ("Drift Pad", "Modulation")
+            .block ("comp").set ("comp.amount", 0.4f)
+            .block ("amp", "clean-glass").set ("amp.master", 0.8f)
+            .block ("cab", "bogren-clean")
+            .block ("filter").set ("filter.cutoff", 0.55f).set ("filter.resonance", 0.35f)
+            .block ("delay").set ("delay.time", delayTime ("1/4")).set ("delay.feedback", 0.5f).set ("delay.mix", 0.35f)
+            .block ("reverb").set ("reverb.decay", 0.8f).set ("reverb.mix", 0.5f)
+            .block ("pan").set ("pan.position", 0.2f)
+            .move ("filter.cutoff", 0.25f).move ("pan.position", 0.6f).set ("lfo.shape", lfoShape ("Drift")).set ("lfo.length", lfoCycle ("1 bar"))
+            .mod ("delay.feedback", 0.2f, 0.8f));
+
         return tones;
     }
 
@@ -249,6 +310,7 @@ const std::vector<Pedalboard>& presetBoards()
         board ("Grunge",    Instrument::guitar, { "Grunge Rhythm", "Grunge Lead", "Grunge Clean", "Twin Clean" }),
         board ("Clean",     Instrument::guitar, { "Glass Clean", "Twin Clean", "Ambient Clean", "Stutter Clean" }),
         board ("Reggae",    Instrument::guitar, { "Reggae Rhythm", "Reggae Lead", "Ambient Clean", "Twin Clean" }),
+        board ("Modulation", Instrument::guitar, { "Filter Sweep", "Surf Tremolo", "Phase Clean", "Robot Filter" }),
     };
     return boards;
 }
@@ -256,6 +318,9 @@ const std::vector<Pedalboard>& presetBoards()
 int presetIntroducedIn (const std::string& id) noexcept
 {
     // The first presets arrived together. A later one names its version here.
+    for (const char* modulation : { "filter-sweep", "surf-tremolo", "robot-filter", "phase-clean", "drift-pad", "modulation-board" })
+        if (id == modulation)
+            return 3;
     return id == "reggae-skank" ? 2 : 1;
 }
 
