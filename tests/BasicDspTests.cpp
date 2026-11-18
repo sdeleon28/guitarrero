@@ -96,6 +96,111 @@ TEST_CASE ("NoiseGate: holds open through a decaying note, then closes")
     CHECK (gate.currentGain() < 0.01f);
 }
 
+TEST_CASE ("NoiseGate: shuts within a few milliseconds of a note being muted, however far it has to fall")
+{
+    NoiseGate gate;
+    gate.prepare (sr);
+    gate.setThresholdDb (-45.0f);
+    gate.setCloseDb (24.0f);
+    gate.setHoldMs (0.0f);
+    gate.setReleaseMs (10.0f);
+    gate.reset();
+
+    auto note = sine (110.0, sr, 9600, dbToGain (-6.0f));
+    gate.process (note.data(), (int) note.size());
+    CHECK (gate.isOpen());
+
+    // The palm comes down: 63 dB of fall to the closing level, gone in an instant.
+    std::vector<float> muted (4800, 0.0f);
+    const int window = (int) std::ceil (NoiseGate::detectorWindow * sr) + 300;
+    gate.process (muted.data(), window - 600);
+    CHECK (gate.isOpen());
+    gate.process (muted.data(), 600);
+    CHECK (! gate.isOpen());
+    gate.process (muted.data(), 2400);     // 50 ms on
+    CHECK (gate.currentGain() < dbToGain (-40.0f));
+}
+
+TEST_CASE ("NoiseGate: lets a chord ring down to the closing level, well below the threshold")
+{
+    NoiseGate gate;
+    gate.prepare (sr);
+    gate.setThresholdDb (-45.0f);
+    gate.setCloseDb (18.0f);
+    gate.setHoldMs (0.0f);     // nothing but the detector keeps it open between the cycles of the low E
+    gate.setReleaseMs (25.0f);
+    gate.reset();
+
+    // An open low E fading 20 dB a second from -15 dBFS: it passes the threshold at 1.5 s
+    // and the closing level, -63 dBFS, at 2.4 s.
+    const int length = (int) (3.0 * sr), chunk = 240;
+    std::vector<float> chord ((size_t) length);
+    for (int i = 0; i < length; ++i)
+        chord[(size_t) i] = dbToGain (-15.0f - 20.0f * (float) (i / sr)) * (float) std::sin (2.0 * 3.14159265358979323846 * 82.41 * i / sr);
+    const auto reference = chord;
+
+    double firstShut = -1.0;
+    for (int start = 0; start < length; start += chunk)
+    {
+        gate.process (chord.data() + start, chunk);
+        if (! gate.isOpen() && firstShut < 0.0)
+            firstShut = (start + chunk) / sr;
+    }
+    std::printf ("    chord shut at %.2f s\n", firstShut);
+    CHECK (firstShut > 2.3);
+    CHECK (firstShut < 2.45);
+
+    // Below the threshold the tail is let through untouched.
+    const int at = (int) (2.0 * sr);
+    CHECK_NEAR (rms (chord.data() + at, 4800), rms (reference.data() + at, 4800), 1.0e-7);
+}
+
+TEST_CASE ("NoiseGate: hold keeps it open, release sets the fade, depth how far down it goes")
+{
+    const auto stopAfterNote = [] (NoiseGate& gate)
+    {
+        gate.prepare (sr);
+        gate.setThresholdDb (-45.0f);
+        gate.setCloseDb (12.0f);
+        gate.reset();
+        auto note = sine (220.0, sr, 4800, 0.3f);
+        gate.process (note.data(), (int) note.size());
+    };
+    std::vector<float> silence (48000, 0.0f);
+    const int window = (int) std::ceil (NoiseGate::detectorWindow * sr) + 300;
+
+    NoiseGate held;
+    held.setHoldMs (50.0f);
+    stopAfterNote (held);
+    const int detected = (int) std::ceil (NoiseGate::detectorWindow * sr);
+    held.process (silence.data(), detected + 2300);     // most of the way through the hold
+    CHECK (held.isOpen());
+    held.process (silence.data(), 400);
+    CHECK (! held.isOpen());
+
+    NoiseGate released;
+    released.setHoldMs (0.0f);
+    released.setReleaseMs (100.0f);
+    stopAfterNote (released);
+    released.process (silence.data(), window);
+    CHECK (! released.isOpen());
+    CHECK (released.currentGain() > 0.9f);
+    released.process (silence.data(), 4800);          // one time constant later
+    CHECK_NEAR (released.currentGain(), std::exp (-1.0f), 0.05f);
+
+    NoiseGate shallow;
+    shallow.setHoldMs (0.0f);
+    shallow.setReleaseMs (10.0f);
+    shallow.setDepthDb (-30.0f);
+    stopAfterNote (shallow);
+    shallow.process (silence.data(), 24000);
+    CHECK (! shallow.isOpen());
+    CHECK_NEAR (shallow.currentGain(), dbToGain (-30.0f), 1.0e-4f);
+
+    shallow.reset();     // a shut gate starts at its depth, not in silence
+    CHECK_NEAR (shallow.currentGain(), dbToGain (-30.0f), 1.0e-4f);
+}
+
 TEST_CASE ("NoiseGate: disabled gate is transparent")
 {
     NoiseGate gate;
