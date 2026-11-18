@@ -166,11 +166,11 @@ private:
     class MainWindow final : public juce::DocumentWindow
     {
     public:
-        MainWindow (Controller& controller, SyncService& sync, const juce::String& error)
-            : DocumentWindow ("Guitarrero", theme::background, DocumentWindow::allButtons)
+        MainWindow (Controller& controllerToUse, SyncService& sync, const juce::String& error)
+            : DocumentWindow ("Guitarrero", theme::background, DocumentWindow::allButtons), controller (controllerToUse)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent (controller, sync, error), true);
+            setContentOwned (new MainComponent (controllerToUse, sync, error), true);
 
            #if JUCE_IOS || JUCE_ANDROID
             setFullScreen (true);
@@ -184,20 +184,30 @@ private:
             setVisible (true);
         }
 
-       #if JUCE_MAC
+        // Keys nothing on screen took, such as a text field typing a space, end up here.
         bool keyPressed (const juce::KeyPress& key) override
         {
+            // The space bar plays and stops, from any screen, as in a DAW.
+            if (key == juce::KeyPress (juce::KeyPress::spaceKey))
+            {
+                controller.togglePlay();
+                return true;
+            }
+           #if JUCE_MAC
             if (key == juce::KeyPress ('f', juce::ModifierKeys::commandModifier | juce::ModifierKeys::ctrlModifier, 0))
             {
                 if (auto* peer = getPeer())
                     peer->setFullScreen (! peer->isFullScreen());
                 return true;
             }
+           #endif
             return DocumentWindow::keyPressed (key);
         }
-       #endif
 
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+
+    private:
+        Controller& controller;
     };
 
     juce::ApplicationProperties properties;
