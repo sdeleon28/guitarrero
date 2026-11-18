@@ -429,6 +429,50 @@ TEST_CASE ("Controller: tapping a pad plays from it, and again jumps at the bar 
     CHECK (! controller.isLoopEnabled());
 }
 
+TEST_CASE ("Controller: the looped stretch can be given to a tone")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    // Without a loop there is nothing to give.
+    CHECK (! controller.giveLoopTo (1));
+    CHECK (controller.songData().switches.empty());
+
+    controller.setLoop ({ 8.0, 16.0 });
+    runAudio (*rig.host, 0.05);
+    REQUIRE (controller.giveLoopTo (2));
+    const auto& switches = controller.songData().switches;
+    CHECK (guitarrero::slotAt (switches, 4.0) == 0);
+    CHECK (guitarrero::slotAt (switches, 8.0) == 2);
+    CHECK (guitarrero::slotAt (switches, 15.9) == 2);
+    CHECK (guitarrero::slotAt (switches, 16.0) == 0);
+
+    // Played inside the loop, the song now switches to it by itself.
+    controller.play (8.0);
+    runAudio (*rig.host, 0.3);
+    CHECK (controller.liveSlot() == 2);
+
+    // Given again, the newer tone wins, and is heard at once.
+    REQUIRE (controller.giveLoopTo (1));
+    CHECK (controller.liveSlot() == 1);
+    CHECK (guitarrero::slotsIn (controller.songData().switches, { 8.0, 16.0 }) == std::vector<int> { 1 });
+    controller.stop();
+    runAudio (*rig.host, 0.05);
+
+    // Not while recording, and not to an empty slot.
+    controller.assignTone (3, {});
+    CHECK (! controller.giveLoopTo (3));
+    controller.setRecording (true);
+    CHECK (! controller.giveLoopTo (0));
+    controller.setRecording (false);
+
+    // And it is kept with the song.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK (guitarrero::slotAt (reopened.loadUserData ("song-1").switches, 10.0) == 1);
+}
+
 TEST_CASE ("Controller: when a song plays through, the next one is lined up")
 {
     Rig rig;

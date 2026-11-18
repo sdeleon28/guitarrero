@@ -80,6 +80,11 @@ public:
     void setLoop (guitarrero::BeatRange range);
     void setLoopEnabled (bool enabled);
 
+    /// Gives the looped stretch to a slot's tone: the song plays it there from
+    /// now on and carries on as before after it. Not while recording, and only
+    /// to a slot that has a tone. Returns whether the song now does so.
+    bool giveLoopTo (int slot);
+
     // --- tones ---------------------------------------------------------------
     int liveSlot() const noexcept;
     void selectSlot (int slot);

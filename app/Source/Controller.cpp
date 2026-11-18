@@ -412,6 +412,20 @@ void Controller::setLoopEnabled (bool enabled)
     host.session().transport().setLoopEnabled (enabled);
 }
 
+bool Controller::giveLoopTo (int slot)
+{
+    const auto range = loop();
+    if (! isLoopEnabled() || range.isEmpty() || isRecording() || slotTone (slot) == nullptr)
+        return false;
+
+    editSongData ([&] (guitarrero::SongUserData& data) { data.switches = guitarrero::giveStretchTo (data.switches, range, slot); });
+
+    // Standing inside the loop, the tone is heard at once rather than at the next play.
+    if (range.contains (position()) && ! currentData.switches.empty())
+        host.session().selectSlot (guitarrero::slotAt (currentData.switches, position()));
+    return true;
+}
+
 // --- tones -----------------------------------------------------------------------------
 
 int Controller::liveSlot() const noexcept { return host.session().rack().liveSlot(); }
