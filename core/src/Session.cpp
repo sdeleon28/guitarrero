@@ -61,7 +61,7 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
         if (tone == nullptr || ! chainFor)
             continue;
         prepared->chains[(size_t) i] = chainFor (*tone, i);
-        prepared->faders[(size_t) i] = slot.fader * data.guitarFader;
+        prepared->faders[(size_t) i] = slot.fader;
         tones[(size_t) i] = tone;
     }
 

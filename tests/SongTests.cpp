@@ -209,6 +209,27 @@ TEST_CASE ("Setlist: reads, writes and keeps keys it does not know")
     CHECK (again.extra == setlist.extra);
 }
 
+TEST_CASE ("Setlist: keeps the levels of its guitars and its backing")
+{
+    Setlist setlist;
+    REQUIRE (parseSetlist (R"({ "id": "niceto", "songs": [] })", setlist));
+    CHECK_NEAR (setlist.guitarLevel, 1.0, 1e-6);
+    CHECK_NEAR (setlist.backingLevel, 1.0, 1e-6);
+    CHECK (toJson (setlist).find ("levels") == std::string::npos);     // nothing to say at unity
+
+    setlist.guitarLevel = 0.5f;
+    setlist.backingLevel = 1.5f;
+    Setlist again;
+    REQUIRE (parseSetlist (toJson (setlist), again));
+    CHECK_NEAR (again.guitarLevel, 0.5, 1e-6);
+    CHECK_NEAR (again.backingLevel, 1.5, 1e-6);
+    CHECK (again.extra.find ("levels") == std::string::npos);
+
+    REQUIRE (parseSetlist (R"({ "id": "x", "levels": { "guitars": 99, "backing": "loud" } })", again));
+    CHECK_NEAR (again.guitarLevel, 4.0, 1e-6);
+    CHECK_NEAR (again.backingLevel, 1.0, 1e-6);
+}
+
 TEST_CASE ("Setlist: a document without an id is rejected")
 {
     Setlist setlist;

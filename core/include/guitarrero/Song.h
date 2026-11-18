@@ -67,6 +67,8 @@ struct Setlist
 {
     std::string id, name;
     std::vector<std::string> songs;  // song ids, in playing order; a song may appear twice
+    float guitarLevel = 1.0f;        // the guitars' group fader, the same for every song of the set
+    float backingLevel = 1.0f;       // the backing's group fader, likewise
     std::string extra;               // unknown keys of the source document, kept for writing back
 };
 

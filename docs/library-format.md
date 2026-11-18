@@ -78,8 +78,15 @@ libraries.
 ## setlists/<id>.json
 
 ```json
-{ "format": 1, "id": "niceto-2026-11", "name": "Niceto", "songs": ["come-out-and-play", "self-esteem"] }
+{ "format": 1, "id": "niceto-2026-11", "name": "Niceto", "songs": ["come-out-and-play", "self-esteem"],
+  "levels": { "guitars": 0.9, "backing": 0.7 } }
 ```
+
+- `levels` are the group faders of the mixer, the same for every song of the
+  set: `guitars` is the level of the tones together (what goes to the front of
+  house; in live mode the master), `backing` that of the stems together. Both
+  are linear gains, 1.0 when left out. With no setlist chosen the app keeps
+  levels of its own, on the device.
 
 ## songs/<id>/user.json
 
@@ -94,8 +101,7 @@ keeps its tones and automation.
     { "tone": "rhythm-5150", "fader": 0.8 },
     { "tone": "lead", "fader": 1.0, "color": "#f0d000" }
   ],
-  "guitars": { "fader": 0.9, "color": "#e0352b" },
-  "backing": { "fader": 0.7 },
+  "guitars": { "color": "#e0352b" },
   "switches": [ { "beat": 0.0, "slot": 0 }, { "beat": 64.0, "slot": 1 } ],
   "automation": [
     { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
@@ -109,10 +115,10 @@ keeps its tones and automation.
   active setlist (first song = 1). Program change 0 stops.
 - `slots` are the song's tones, at most four, each naming a tone from the
   library. `fader` is the slot's mix level and is not automatable.
-- `guitars` is the tones as a group: its `fader` is a level on top of each
-  slot's own, 1.0 when left out.
-- `backing` is the stems as a group, in the same way: its `fader` is a level
-  on top of each stem's own, 1.0 when left out.
+- `guitars` and `backing` are the groups of the mixer. Their levels belong
+  to the setlist (see above); here they only keep the colour of their faders.
+  A `fader` in them comes from an earlier version, when each song had its own
+  group levels, and is ignored.
 - `switches` say which slot is live from a beat onwards. Before the first
   switch slot 0 is live.
 - `automation` holds one lane per slot and control. `param` is the control's

@@ -173,7 +173,13 @@ bool parseSetlist (const std::string& text, Setlist& setlist, std::string* error
             if (item.is_string())
                 s.songs.push_back (item.get<std::string>());
 
-    s.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "songs" });
+    if (const auto levels = doc.find ("levels"); levels != doc.end() && levels->is_object())
+    {
+        s.guitarLevel = std::clamp ((float) jsonutil::numberOr (*levels, "guitars", 1.0), 0.0f, 4.0f);
+        s.backingLevel = std::clamp ((float) jsonutil::numberOr (*levels, "backing", 1.0), 0.0f, 4.0f);
+    }
+
+    s.extra = jsonutil::unknownKeys (doc, { "format", "id", "name", "songs", "levels" });
     setlist = std::move (s);
     return true;
 }
@@ -184,6 +190,8 @@ std::string toJson (const Setlist& setlist)
     doc["id"] = setlist.id;
     doc["name"] = setlist.name;
     doc["songs"] = setlist.songs;
+    if (setlist.guitarLevel != 1.0f || setlist.backingLevel != 1.0f)
+        doc["levels"] = { { "guitars", setlist.guitarLevel }, { "backing", setlist.backingLevel } };
     return jsonutil::write (doc);
 }
 

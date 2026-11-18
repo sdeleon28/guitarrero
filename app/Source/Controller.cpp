@@ -31,7 +31,7 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
         setlistId.clear();
 
     host.session().rack().setInputTrim (trim);
-    applyBackingLevel();
+    loadLevels();
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
 
@@ -64,6 +64,8 @@ void Controller::libraryEdited()
 {
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
+    if (! levelsDirty)
+        loadLevels();       // a sync may have brought the set's levels from another device
 
     // The current song may have moved within its setlist, or left it.
     const auto songs = songList();
@@ -95,6 +97,7 @@ void Controller::reloadLibrary()
     lib.installPresets();
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
+    loadLevels();
     dropChains();       // tones may have changed on disk
     rebuildLaunchList();
 
@@ -135,6 +138,7 @@ void Controller::selectSetlist (const std::string& id)
     setlistId = lib.findSetlist (id) != nullptr ? id : std::string();
     if (props != nullptr)
         props->setValue ("setlist", juce::String (setlistId));
+    loadLevels();
     rebuildLaunchList();
     selectSong (songList().empty() ? -1 : 0);
 }
@@ -310,9 +314,49 @@ void Controller::saveSongDataSoon()
     saveCountdown = saveDelayTicks;
 }
 
+void Controller::loadLevels()
+{
+    if (const auto* setlist = lib.findSetlist (setlistId))
+    {
+        guitarLevel = setlist->guitarLevel;
+        backingLevel = setlist->backingLevel;
+    }
+    else if (props != nullptr)
+    {
+        guitarLevel = juce::jlimit (0.0f, 4.0f, (float) props->getDoubleValue ("guitarLevel", 1.0));
+        backingLevel = juce::jlimit (0.0f, 4.0f, (float) props->getDoubleValue ("backingLevel", 1.0));
+    }
+    levelsDirty = false;
+    host.session().rack().setLevel (guitarLevel);
+    applyBackingLevel();
+}
+
+void Controller::saveLevels()
+{
+    if (! levelsDirty)
+        return;
+    levelsDirty = false;
+
+    if (const auto* setlist = lib.findSetlist (setlistId))
+    {
+        auto changed = *setlist;
+        changed.guitarLevel = guitarLevel;
+        changed.backingLevel = backingLevel;
+        lib.saveSetlist (changed);
+        if (onSaved)
+            onSaved();
+    }
+    else if (props != nullptr)
+    {
+        props->setValue ("guitarLevel", guitarLevel);
+        props->setValue ("backingLevel", backingLevel);
+    }
+}
+
 void Controller::flushSongData()
 {
     saveCountdown = 0;
+    saveLevels();
     if (! dataDirty)
         return;
     dataDirty = false;
@@ -476,17 +520,16 @@ void Controller::setSlotFader (int slot, float gain)
         return;
     // Straight to the rack for a smooth move; the song is saved shortly after.
     currentData.slots[(size_t) slot].fader = gain;
-    host.session().rack().setFader (slot, gain * currentData.guitarFader);
+    host.session().rack().setFader (slot, gain);
     dataDirty = true;
     saveSongDataSoon();
 }
 
 void Controller::setGuitarFader (float gain)
 {
-    currentData.guitarFader = gain;
-    for (int i = 0; i < (int) currentData.slots.size() && i < slotCount(); ++i)
-        host.session().rack().setFader (i, currentData.slots[(size_t) i].fader * gain);
-    dataDirty = true;
+    guitarLevel = juce::jlimit (0.0f, 4.0f, gain);
+    host.session().rack().setLevel (guitarLevel);
+    levelsDirty = true;
     saveSongDataSoon();
 }
 
@@ -999,16 +1042,16 @@ std::uint32_t Controller::stemColour (int stemIndex) const
 
 void Controller::setBackingFader (float gain)
 {
-    currentData.backingFader = gain;
+    backingLevel = juce::jlimit (0.0f, 4.0f, gain);
     applyBackingLevel();
-    dataDirty = true;
+    levelsDirty = true;
     saveSongDataSoon();
 }
 
 void Controller::applyBackingLevel()
 {
     // Live sends out the guitar alone, whatever the backing's fader says.
-    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : currentData.backingFader);
+    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : backingLevel);
 }
 
 void Controller::applyStemMix()
@@ -1273,7 +1316,7 @@ void Controller::timerCallback()
     if (++ticksUntilFolderCheck >= 2 * ticksPerSecond)
     {
         ticksUntilFolderCheck = 0;
-        if (! dataDirty && ! recorder.isRecording() && ! takeArmed && lib.changedOutside())
+        if (! dataDirty && ! levelsDirty && ! recorder.isRecording() && ! takeArmed && lib.changedOutside())
             reloadLibrary();
     }
 }

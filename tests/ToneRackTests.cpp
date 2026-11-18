@@ -196,6 +196,16 @@ TEST_CASE ("ToneRack: a slot's fader sets its level, and the input trim is share
     CHECK_NEAR (db (rms (run (*rack, in).l.data() + 24000, 24000)), full - 6.02, 0.2);
     rack->setFader (0, 1.0f);
 
+    // The group level moves every slot on top of its own fader.
+    rack->setLevel (0.5f);
+    rack->setFader (0, 0.5f);
+    CHECK_NEAR (rack->getLevel(), 0.5, 1e-6);
+    run (*rack, in);
+    CHECK_NEAR (db (rms (run (*rack, in).l.data() + 24000, 24000)), full - 12.04, 0.2);
+    rack->setLevel (1.0f);
+    rack->setFader (0, 1.0f);
+    run (*rack, in);
+
     // The trim acts before the amp; a clean amp at low level follows it almost one to one.
     rack->setInputTrim (0.75f);     // +9 dB
     CHECK_NEAR (rack->getInputTrim(), 0.75, 1e-6);

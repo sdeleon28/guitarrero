@@ -473,6 +473,41 @@ TEST_CASE ("Controller: the looped stretch can be given to a tone")
     CHECK (guitarrero::slotAt (reopened.loadUserData ("song-1").switches, 10.0) == 1);
 }
 
+TEST_CASE ("Controller: the groups' levels belong to the setlist, the same in every song of it")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto setId = rig.library->createSetlist ("Niceto");
+    auto setlist = *rig.library->findSetlist (setId);
+    setlist.songs = { "song-1", "song-2" };
+    rig.library->saveSetlist (setlist);
+    controller.libraryEdited();
+
+    controller.selectSetlist (setId);
+    CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
+    controller.setGuitarFader (0.5f);
+    controller.setBackingFader (0.25f);
+
+    // Another song of the set plays at the same levels.
+    controller.selectSong (1);
+    CHECK_NEAR (controller.guitarFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.25, 1e-6);
+
+    // Leaving the set saves them with it; the whole library has levels of its own.
+    controller.selectSetlist ({});
+    CHECK_NEAR (rig.library->findSetlist (setId)->guitarLevel, 0.5, 1e-6);
+    CHECK_NEAR (rig.library->findSetlist (setId)->backingLevel, 0.25, 1e-6);
+    controller.selectSetlist (setId);
+    CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
+
+    // And they are on disk for the next time, with the songs' own data left alone.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK_NEAR (reopened.findSetlist (setId)->guitarLevel, 0.5, 1e-6);
+}
+
 TEST_CASE ("Controller: when a song plays through, the next one is lined up")
 {
     Rig rig;
@@ -677,15 +712,12 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
     CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
     controller.setGuitarFader (0.5f);
     CHECK_NEAR (controller.guitarFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
     CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
-    CHECK_NEAR (controller.session().rack().fader (1), 0.25, 1e-6);
-    CHECK_NEAR (controller.session().rack().fader (0), 0.5, 1e-6);
-    controller.setSlotFader (1, 1.0f);
     CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
     controller.assignTone (2, lead);                 // the song goes to the session again: the group still holds
-    CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
     controller.setGuitarFader (1.0f);
-    controller.setSlotFader (1, 0.5f);
 
     // Give the tone another amp and an extra block while it sits in the slot: the slot gets a new chain.
     const auto before = controller.slotChain (1);
@@ -949,9 +981,7 @@ TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone"
     CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
     controller.setMode (Controller::Mode::practice);
     CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
-    controller.selectSong (1);                       // another song has a level of its own
-    CHECK_NEAR (controller.session().stems().getLevel(), 1.0, 1e-6);
-    controller.selectSong (0);
+    controller.selectSong (1);                       // the level is the set's, not the song's
     CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
 
     // A fader is the colour its stem was imported with until the player picks another.

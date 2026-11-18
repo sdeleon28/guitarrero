@@ -95,12 +95,16 @@ public:
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
 
-    /// The level of the song's tones as a group, on top of each slot's own.
-    float guitarFader() const noexcept { return currentData.guitarFader; }
+    /// The level of the tones as a group, on top of each slot's own: what goes
+    /// out to the front of house, the master in live mode. It belongs to the
+    /// setlist (to the app with no setlist chosen), so a tone at a level sounds
+    /// the same in every song of the set.
+    float guitarFader() const noexcept { return guitarLevel; }
     void setGuitarFader (float gain);
 
-    /// The level of the backing's stems as a group, on top of each stem's own.
-    float backingFader() const noexcept { return currentData.backingFader; }
+    /// The level of the backing's stems as a group, on top of each stem's own;
+    /// the setlist's too.
+    float backingFader() const noexcept { return backingLevel; }
     void setBackingFader (float gain);
 
     /// The running chain of a slot, or nullptr for an empty slot.
@@ -271,6 +275,12 @@ private:
     guitarrero::Song currentSong;
     guitarrero::SongUserData currentData;
     bool dataDirty = false;
+
+    // The groups' levels, as the current setlist keeps them; saved along with the song's data.
+    float guitarLevel = 1.0f, backingLevel = 1.0f;
+    bool levelsDirty = false;
+    void loadLevels();
+    void saveLevels();
     int saveCountdown = 0;
 
     Mode currentMode = Mode::practice;

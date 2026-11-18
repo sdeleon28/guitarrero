@@ -61,9 +61,7 @@ struct SongUserData
 {
     int programChange = 0;                       // the player's own, 1..127, or 0 for none
     std::vector<SlotAssignment> slots;           // at most maxSongSlots
-    float guitarFader = 1.0f;                    // the level of the tones as a group, on top of each slot's own
-    std::uint32_t guitarColour = noColour;       // of the group's fader, when the player chose one
-    float backingFader = 1.0f;                   // the level of the stems as a group, on top of each stem's own
+    std::uint32_t guitarColour = noColour;       // of the guitars' group fader, when the player chose one
     std::uint32_t backingColour = noColour;      // of the backing's group fader, when the player chose one
     std::vector<ToneSwitch> switches;            // sorted by beat
     std::vector<AutomationLane> lanes;

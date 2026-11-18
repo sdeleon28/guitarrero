@@ -60,17 +60,12 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
+    // The groups' levels belong to the setlist; a song keeps only the colours of their faders.
+    // A "fader" here was written when each song had levels of its own, and is let go.
     if (const auto guitars = doc.find ("guitars"); guitars != doc.end() && guitars->is_object())
-    {
-        d.guitarFader = std::clamp ((float) jsonutil::numberOr (*guitars, "fader", 1.0), 0.0f, 4.0f);
         d.guitarColour = parseColour (jsonutil::stringOr (*guitars, "color"), noColour);
-    }
-
     if (const auto backing = doc.find ("backing"); backing != doc.end() && backing->is_object())
-    {
-        d.backingFader = std::clamp ((float) jsonutil::numberOr (*backing, "fader", 1.0), 0.0f, 4.0f);
         d.backingColour = parseColour (jsonutil::stringOr (*backing, "color"), noColour);
-    }
 
     if (const auto switches = doc.find ("switches"); switches != doc.end() && switches->is_array())
         for (const auto& item : *switches)
@@ -120,7 +115,7 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
-    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "switches", "automation", "stems" });
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "stems" });
     data = std::move (d);
     return true;
 }
@@ -142,21 +137,10 @@ std::string toJson (const SongUserData& data)
     }
     doc["slots"] = std::move (slots);
 
-    if (data.guitarFader != 1.0f || data.guitarColour != noColour)
-    {
-        Json guitars = { { "fader", data.guitarFader } };
-        if (data.guitarColour != noColour)
-            guitars["color"] = colourToString (data.guitarColour);
-        doc["guitars"] = std::move (guitars);
-    }
-
-    if (data.backingFader != 1.0f || data.backingColour != noColour)
-    {
-        Json backing = { { "fader", data.backingFader } };
-        if (data.backingColour != noColour)
-            backing["color"] = colourToString (data.backingColour);
-        doc["backing"] = std::move (backing);
-    }
+    if (data.guitarColour != noColour)
+        doc["guitars"] = { { "color", colourToString (data.guitarColour) } };
+    if (data.backingColour != noColour)
+        doc["backing"] = { { "color", colourToString (data.backingColour) } };
 
     Json switches = Json::array();
     for (const auto& s : data.switches)

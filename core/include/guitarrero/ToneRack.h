@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -47,6 +48,11 @@ public:
     /// Mix level of a slot as a linear gain. Glides to avoid zipper noise.
     void setFader (int slot, float gain) noexcept;
     float fader (int slot) const noexcept;
+
+    /// Level of every slot together, on top of each one's fader: the guitars'
+    /// group fader. Linear gain; glides to avoid zipper noise.
+    void setLevel (float gain) noexcept { levelTarget.store (std::clamp (gain, 0.0f, 4.0f), std::memory_order_relaxed); }
+    float getLevel() const noexcept { return levelTarget.load (std::memory_order_relaxed); }
 
     /// Input trim of the device, shared by every slot: 0..1 is -18..+18 dB.
     void setInputTrim (float value) noexcept { inputTrim.store (value, std::memory_order_relaxed); }
@@ -111,6 +117,7 @@ private:
     std::array<std::unique_ptr<Slot>, (size_t) numSlots> slots;
     std::atomic<int> requestedSlot { 0 };
     std::atomic<float> inputTrim { 0.5f };
+    std::atomic<float> levelTarget { 1.0f };
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
     std::atomic<int> awakeCount { 0 };
 
@@ -118,7 +125,7 @@ private:
     double beatNow = 0.0, beatStep = 0.0;
     float inputGainStep = 0.0f, changeFadeStep = 0.0f;
     int quietSamplesToSleep = 0, longestTailSamples = 0;
-    OnePole trimSmooth;
+    OnePole trimSmooth, levelSmooth;
     std::vector<float> trimmed, slotIn, slotL, slotR;
 };
 

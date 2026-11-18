@@ -58,7 +58,9 @@ library of songs, setlists and tones in sync.
   guitar. Live sends out the guitar and nothing else.
 - **Mixer.** The backing and the song's tones, each a group: a fader for each
   stem and a mute, a fader for each tone, and one fader that moves the whole
-  group. A stem's fader takes its
+  group. The two group faders belong to the setlist, so a tone sounds as loud
+  in every song of the set: the guitars' is what goes to the front of house
+  (in live mode, the master), the backing's sets the song against it. A stem's fader takes its
   colour from its name when the song is imported (bass blue, vox cyan, click
   yellow and so on); tap a fader's name to give it another.
 - **Reference take.** Record your dry guitar against a song and later listen
