@@ -460,15 +460,21 @@ void Controller::setLoopEnabled (bool enabled)
 bool Controller::giveLoopTo (int slot)
 {
     const auto range = loop();
-    if (! isLoopEnabled() || range.isEmpty() || isRecording() || slotTone (slot) == nullptr)
+    if (! isLoopEnabled() || range.isEmpty() || isRecording() || (slot != guitarrero::silentSlot && slotTone (slot) == nullptr))
         return false;
 
     editSongData ([&] (guitarrero::SongUserData& data) { data.switches = guitarrero::giveStretchTo (data.switches, range, slot); });
 
-    // Standing inside the loop, the tone is heard at once rather than at the next play.
+    // Standing inside the loop, the tone (or the silence) is heard at once rather than at the next play.
     if (range.contains (position()) && ! currentData.switches.empty())
         host.session().selectSlot (guitarrero::slotAt (currentData.switches, position()));
     return true;
+}
+
+bool Controller::loopPlays (int slot) const
+{
+    const auto range = loop();
+    return isLoopEnabled() && ! range.isEmpty() && guitarrero::slotsIn (currentData.switches, range) == std::vector<int> { slot };
 }
 
 // --- tones -----------------------------------------------------------------------------
@@ -515,6 +521,16 @@ bool Controller::duplicateSlot (int from, int to)
         return false;
     libraryEdited();
     editSongData ([&] (guitarrero::SongUserData& data) { guitarrero::copySlot (data, from, to, copyId); });
+    return true;
+}
+
+bool Controller::removeSlot (int slot)
+{
+    if (isRecording() || slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
+        return false;
+
+    // The session puts what the song now plays where it is live as the slot empties: silence, inside its bars.
+    editSongData ([&] (guitarrero::SongUserData& data) { guitarrero::clearSlot (data, slot); });
     return true;
 }
 

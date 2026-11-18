@@ -80,10 +80,14 @@ public:
     void setLoop (guitarrero::BeatRange range);
     void setLoopEnabled (bool enabled);
 
-    /// Gives the looped stretch to a slot's tone: the song plays it there from
-    /// now on and carries on as before after it. Not while recording, and only
-    /// to a slot that has a tone. Returns whether the song now does so.
+    /// Gives the looped stretch to a slot's tone, or with silentSlot to none, leaving
+    /// the guitar silent there: the song does so from now on and carries on as before
+    /// after it. Not while recording, and only to a slot that has a tone. Returns
+    /// whether the song now does so.
     bool giveLoopTo (int slot);
+
+    /// Whether the whole looped stretch already plays a slot (with silentSlot: is silent).
+    bool loopPlays (int slot) const;
 
     // --- tones ---------------------------------------------------------------
     int liveSlot() const noexcept;
@@ -101,6 +105,11 @@ public:
     /// Puts a copy of a slot's tone, made in the library under a name of its
     /// own, in another slot, replacing what was there. Not while recording.
     bool duplicateSlot (int from, int to);
+
+    /// Takes a slot's tone out of the song, with its level, colour and automation;
+    /// the tone stays in the library. The bars the song played it in are silent
+    /// from now on, at once if the song is playing one. Not while recording.
+    bool removeSlot (int slot);
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
 

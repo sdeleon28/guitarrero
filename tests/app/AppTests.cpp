@@ -473,6 +473,88 @@ TEST_CASE ("Controller: the looped stretch can be given to a tone")
     CHECK (guitarrero::slotAt (reopened.loadUserData ("song-1").switches, 10.0) == 1);
 }
 
+TEST_CASE ("Controller: the looped stretch can be left silent, and given back to a tone")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK (! controller.giveLoopTo (guitarrero::silentSlot));     // no loop yet
+
+    controller.setLoop ({ 8.0, 16.0 });
+    runAudio (*rig.host, 0.05);
+    REQUIRE (controller.giveLoopTo (2));
+    CHECK (controller.loopPlays (2));
+    CHECK (! controller.loopPlays (1));
+    CHECK (! controller.loopPlays (guitarrero::silentSlot));
+
+    // Silenced while playing inside it: the guitar goes quiet at once, and the song carries on after it.
+    controller.play (8.0);
+    runAudio (*rig.host, 0.3);
+    CHECK (controller.liveSlot() == 2);
+    REQUIRE (controller.giveLoopTo (guitarrero::silentSlot));
+    CHECK (controller.loopPlays (guitarrero::silentSlot));
+    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    const auto& switches = controller.songData().switches;
+    CHECK (guitarrero::slotAt (switches, 7.9) == 0);
+    CHECK (guitarrero::slotAt (switches, 12.0) == guitarrero::silentSlot);
+    CHECK (guitarrero::slotAt (switches, 16.0) == 0);
+
+    // Round the loop it stays silent; given to a tone again, that tone is heard.
+    runAudio (*rig.host, 0.5);
+    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    REQUIRE (controller.giveLoopTo (1));
+    CHECK (controller.liveSlot() == 1);
+    CHECK (controller.loopPlays (1));
+    controller.stop();
+    runAudio (*rig.host, 0.05);
+
+    controller.setRecording (true);
+    CHECK (! controller.giveLoopTo (guitarrero::silentSlot));
+    controller.setRecording (false);
+}
+
+TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played going silent")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto second = controller.slotTone (1)->id;
+    controller.setSlotFader (1, 0.5f);
+    controller.editSongData ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 }, { 16.0, 0 } }; });
+    controller.play (8.0);
+    runAudio (*rig.host, 0.3);
+    CHECK (controller.liveSlot() == 1);
+
+    // Out of the song, and quiet at once where it was playing; the tone itself stays in the library.
+    REQUIRE (controller.removeSlot (1));
+    CHECK (controller.slotTone (1) == nullptr);
+    CHECK_NEAR (controller.slotFader (1), 1.0, 1e-6);
+    CHECK (! controller.session().rack().isSlotUsed (1));
+    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    CHECK (guitarrero::slotAt (controller.songData().switches, 10.0) == guitarrero::silentSlot);
+    CHECK (guitarrero::slotAt (controller.songData().switches, 16.0) == 0);
+    CHECK (rig.library->findTone (second) != nullptr);
+    CHECK (! controller.removeSlot (1));                  // nothing left there to take out
+
+    // Past its bars the song plays on as before.
+    controller.stop();
+    controller.play (16.0);
+    runAudio (*rig.host, 0.3);
+    CHECK (controller.liveSlot() == 0);
+    controller.stop();
+    runAudio (*rig.host, 0.05);
+
+    controller.setRecording (true);
+    CHECK (! controller.removeSlot (0));
+    controller.setRecording (false);
+
+    // And it is kept with the song.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    const auto saved = reopened.loadUserData ("song-1");
+    CHECK (guitarrero::slotAt (saved.switches, 10.0) == guitarrero::silentSlot);
+    CHECK (saved.slots.size() < 2 || saved.slots[1].tone.empty());
+}
+
 TEST_CASE ("Controller: the groups' levels belong to the setlist, the same in every song of it")
 {
     Rig rig;
