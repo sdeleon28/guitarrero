@@ -64,6 +64,8 @@ namespace
         tone.findBlock ("cab")->choice = cabId;
         tone.findBlock ("volume")->on = true;
         tone.findBlock ("gate")->params["threshold"] = 0.4f;     // the old default
+        for (const auto& [id, value] : blocks::gateTimingsOfOld())
+            tone.findBlock ("gate")->params[id] = value;
         return tone;
     }
 
@@ -108,6 +110,12 @@ namespace
             if (auto* mine = tone.findBlock (block.type))
             {
                 mine->on = block.on;
+                if (block.type == "gate")
+                {
+                    // The factory gates of old all opened here, with the old timings.
+                    mine->params["threshold"] = 0.45f;
+                    continue;
+                }
                 for (const auto& [param, value] : block.params)
                     mine->params[param] = value;
             }
@@ -356,6 +364,11 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
             for (const auto& [id, value] : params->items())
                 if (value.is_number())
                     block.params[id] = std::clamp (value.get<float>(), 0.0f, 1.0f);
+
+        // A gate saved before its timings could be set keeps the ones it had.
+        if (block.type == "gate" && block.params.find ("close") == block.params.end())
+            for (const auto& [id, value] : blocks::gateTimingsOfOld())
+                block.params.try_emplace (id, value);
 
         block.extra = jsonutil::unknownKeys (item, { "id", "type", "choice", "on", "params" });
         t.chain.push_back (std::move (block));

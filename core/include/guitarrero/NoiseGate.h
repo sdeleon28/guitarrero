@@ -29,7 +29,7 @@ public:
     /// How long the gate stays open after the guitar has fallen below the closing level.
     void setHoldMs (float ms) noexcept;
 
-    /// How quickly it fades out once it shuts: the time constant of the fade.
+    /// How long it takes, once it shuts, to fade the guitar 40 dB down. The fade is even in dB.
     void setReleaseMs (float ms) noexcept;
 
     /// How far down a shut gate turns the guitar, in dB. At or below -90 it is silenced.
@@ -52,7 +52,7 @@ private:
     static constexpr int slots = 6;
 
     double sr = 48000.0;
-    float thresholdDb = -60.0f, closeDb = 6.0f, holdMs = 40.0f, releaseMs = 60.0f;
+    float thresholdDb = -60.0f, closeDb = 6.0f, holdMs = 40.0f, releaseMs = 276.0f;
     float openThreshold = 0.0f, closeThreshold = 0.0f, floorGain = 0.0f;
     bool enabled = false, open = true;
     float gain = 1.0f, attackCoeff = 0.0f, releaseCoeff = 0.0f;

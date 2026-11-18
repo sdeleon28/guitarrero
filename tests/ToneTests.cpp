@@ -230,6 +230,45 @@ TEST_CASE ("Tone: a tone saved before chains becomes the chain the fixed signal 
     CHECK (toJson (again) == written);
 }
 
+TEST_CASE ("Tone: a gate saved before its timings could be set keeps the ones it had")
+{
+    const auto checkOldTimings = [] (const Tone& tone)
+    {
+        const auto* gate = tone.findBlock ("gate");
+        REQUIRE (gate != nullptr);
+        const auto* type = findBlockType ("gate");
+        const auto reads = [&] (const char* id) { return type->params[(size_t) type->findParam (id)].text (gate->params.at (id)); };
+        CHECK (reads ("close") == "-6 dB");
+        CHECK (reads ("hold") == "40 ms");
+        CHECK (reads ("release") == "276 ms");
+        CHECK (reads ("depth") == "Full");
+    };
+
+    Tone chained;
+    REQUIRE (parseTone (R"({ "format": 2, "id": "x", "chain": [ { "id": "gate", "type": "gate", "params": { "threshold": 0.5 } } ] })", chained));
+    CHECK_NEAR (chained.get ("gate.threshold"), 0.5, 1e-6);
+    checkOldTimings (chained);
+
+    Tone legacy;
+    REQUIRE (parseTone (R"({ "id": "y", "amp": "modern-raw", "params": { "gate": 0.3 } })", legacy));
+    CHECK_NEAR (legacy.get ("gate.threshold"), 0.3, 1e-6);
+    checkOldTimings (legacy);
+
+    // An old tone that never mentioned its gate had the factory one of the time.
+    REQUIRE (parseTone (R"({ "id": "z", "amp": "modern-raw" })", legacy));
+    CHECK_NEAR (legacy.get ("gate.threshold"), 0.45, 1e-6);
+    checkOldTimings (legacy);
+
+    // A gate made now has the new ones, and keeps them through saving.
+    Tone fresh;
+    fresh.id = "fresh";
+    fresh.chain.push_back (makeBlock (*findBlockType ("gate"), fresh));
+    Tone again;
+    REQUIRE (parseTone (toJson (fresh), again));
+    CHECK (again.findBlock ("gate")->params == fresh.findBlock ("gate")->params);
+    CHECK_NEAR (again.get ("gate.close"), 0.5, 1e-6);
+}
+
 TEST_CASE ("Tone: an old tone with its gate at zero has the gate switched off")
 {
     Tone tone;

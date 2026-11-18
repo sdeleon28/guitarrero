@@ -59,7 +59,8 @@ void NoiseGate::setDepthDb (float db) noexcept
 void NoiseGate::updateTimes() noexcept
 {
     holdSamples = (int) (holdMs * 0.001 * sr);
-    releaseCoeff = (float) (1.0 - std::exp (-1.0 / (releaseMs * 0.001 * sr)));
+    const double timeConstant = releaseMs * 0.001 / (40.0 / (20.0 * std::log10 (std::exp (1.0))));
+    releaseCoeff = (float) (1.0 - std::exp (-1.0 / (timeConstant * sr)));
 }
 
 void NoiseGate::process (float* data, int numSamples) noexcept
@@ -106,7 +107,12 @@ void NoiseGate::process (float* data, int numSamples) noexcept
                 open = false;
         }
 
-        gain += open ? attackCoeff * (1.0f - gain) : releaseCoeff * (floorGain - gain);
+        if (open)
+            gain += attackCoeff * (1.0f - gain);
+        else if (gain - floorGain > 1.0e-6f)
+            gain += releaseCoeff * (floorGain - gain);
+        else
+            gain = floorGain;     // 120 dB down: done, before the fade sinks into denormals
         data[i] = x * gain;
     }
 }

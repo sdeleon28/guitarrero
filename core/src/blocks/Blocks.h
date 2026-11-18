@@ -30,4 +30,8 @@ namespace guitarrero::blocks
 
     /// The graphic EQ's fader nearest to where the old EQ's mid control sat, as a control id.
     std::string graphicEqFaderNearMid (const std::map<std::string, float>& oldEqParams);
+
+    /// The settings of the gate's closing level, hold, release and depth at which it does
+    /// what it did before they could be set, for tones saved without them.
+    std::map<std::string, float> gateTimingsOfOld();
 }

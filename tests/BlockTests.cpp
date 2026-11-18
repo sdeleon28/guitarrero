@@ -90,7 +90,7 @@ TEST_CASE ("Blocks: the ids saved in existing libraries still resolve")
 {
     // Tones and automation on disk refer to these. Entries may be added, never removed or renamed.
     const struct { const char* type; std::initializer_list<const char*> params; } frozen[] = {
-        { "gate", { "threshold" } },
+        { "gate", { "threshold", "close", "hold", "release", "depth" } },
         { "comp", { "amount", "level" } },
         { "soften", { "amount", "time" } },
         { "wah", { "position", "peak", "auto", "mix" } },
@@ -502,6 +502,49 @@ TEST_CASE ("Gate: keeps a high gain amp quiet between notes")
     std::printf ("    idle noise: gate off %.1f dBFS, gate on %.1f dBFS\n", open, gated);
     CHECK (open > -45.0);
     CHECK (gated < open - 40.0);
+}
+
+TEST_CASE ("Gate: out of the box a mute is cut at once and a chord rings on below the threshold")
+{
+    const auto* gate = findBlockType ("gate");
+    const auto reading = [gate] (const char* id, float v) { return gate->params[(size_t) gate->findParam (id)].text (v); };
+    const auto factory = [gate, &reading] (const char* id) { return reading (id, gate->params[(size_t) gate->findParam (id)].defaultValue); };
+    CHECK (factory ("threshold") == "-49 dB");
+    CHECK (factory ("close") == "-15 dB");
+    CHECK (factory ("hold") == "10 ms");
+    CHECK (factory ("release") == "30 ms");
+    CHECK (factory ("depth") == "Full");
+    CHECK (reading ("depth", 0.5f) == "-50 dB");
+    CHECK (reading ("release", 0.0f) == "5 ms");
+    CHECK (reading ("release", 1.0f) == "500 ms");
+
+    // A note, then what is left of it: the low ring of a chord at -58 dBFS, or a mute at -75.
+    const auto afterNote = [] (float leftDb)
+    {
+        auto in = sine (110.0, sr, 24000, dbToGain (-12.0f));
+        const auto rest = sine (110.0, sr, 24000, dbToGain (leftDb));
+        for (int i = 9600; i < 24000; ++i)
+            in[(size_t) i] = rest[(size_t) i];
+        const auto chain = buildChain (toneOf ({ "gate" }));
+        std::vector<float> l, r;
+        runChain (*chain, in, l, r);
+        return l;
+    };
+
+    const auto ringing = afterNote (-58.0f);
+    CHECK_NEAR (db (rms (ringing.data() + 14400, 9600)), -58.0 - 3.0, 0.1);
+
+    const auto muted = afterNote (-75.0f);
+    CHECK (db (rms (muted.data() + 9600 + 3600, 1200)) < -75.0 - 3.0 - 40.0);     // 75 ms after the mute
+    CHECK (db (rms (muted.data() + 14400, 9600)) < -150.0);
+
+    // With some depth left, a shut gate only turns it down.
+    Tone shallow = toneOf ({ "gate" });
+    shallow.set ("gate.depth", 0.25f);
+    const auto chain = buildChain (shallow);
+    std::vector<float> l, r;
+    runChain (*chain, sine (110.0, sr, 24000, dbToGain (-75.0f)), l, r);
+    CHECK_NEAR (db (rms (l.data() + 12000, 12000)), -75.0 - 3.0 - 30.0, 0.2);
 }
 
 TEST_CASE ("Amp: the tone controls shape the sound and the master sets its level")

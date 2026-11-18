@@ -184,9 +184,11 @@ TEST_CASE ("NoiseGate: hold keeps it open, release sets the fade, depth how far 
     stopAfterNote (released);
     released.process (silence.data(), window);
     CHECK (! released.isOpen());
-    CHECK (released.currentGain() > 0.9f);
-    released.process (silence.data(), 4800);          // one time constant later
-    CHECK_NEAR (released.currentGain(), std::exp (-1.0f), 0.05f);
+    CHECK (released.currentGain() > 0.6f);            // only just shut
+    released.process (silence.data(), 4800);          // the release time later: 40 dB down
+    CHECK_NEAR (20.0 * std::log10 (released.currentGain()), -40.0, 2.5);
+    released.process (silence.data(), 24000);
+    CHECK (released.currentGain() == 0.0f);           // and on to silence, not to denormals
 
     NoiseGate shallow;
     shallow.setHoldMs (0.0f);
