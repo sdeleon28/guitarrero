@@ -448,6 +448,30 @@ TEST_CASE ("Phaser: notches where it is set, deeper with feedback, and moving it
     }
 }
 
+TEST_CASE ("Pan: places the guitar between the sides, as loud wherever it is")
+{
+    const auto sides = [] (float position)
+    {
+        Tone tone = toneOf ({ "pan" });
+        tone.set ("pan.position", position);
+        std::vector<float> l, r;
+        runChain (*buildChain (tone), sine (220.0, sr, 9600, 0.1f), l, r);
+        return std::pair<double, double> { rms (l.data() + 4800, 4800), rms (r.data() + 4800, 4800) };
+    };
+
+    const auto centre = sides (0.5f), left = sides (0.0f), right = sides (1.0f), between = sides (0.3f);
+    CHECK_NEAR (centre.first, 0.1 / std::sqrt (2.0), 1e-3);
+    CHECK_NEAR (centre.second, centre.first, 1e-4);
+    CHECK (right.first < 1.0e-4);
+    CHECK (left.second < 1.0e-4);
+    CHECK (between.first > between.second);
+    for (const auto& s : { centre, left, right, between })
+        CHECK_NEAR (s.first * s.first + s.second * s.second, 2.0 * centre.first * centre.first, 1e-4);
+
+    CHECK (findBlockType ("pan")->params[0].text (0.5f) == "Centre");
+    CHECK (findBlockType ("pan")->params[0].text (0.0f) == "L 100");
+}
+
 TEST_CASE ("Performance: an LFO costs a full chain little")
 {
     Tone tone = defaultTone ("modern-raw");

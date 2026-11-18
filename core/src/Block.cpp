@@ -165,6 +165,7 @@ const std::vector<const BlockType*>& blockCatalogue()
         &blocks::delay(),
         &blocks::reverb(),
         &blocks::volume(),
+        &blocks::pan(),
         &blocks::equaliser(),
         &blocks::downtuner(),
         &blocks::uptuner(),
