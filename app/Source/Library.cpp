@@ -1,6 +1,6 @@
 #include "Library.h"
 
-#include "divague/Presets.h"
+#include "guitarrero/Presets.h"
 
 namespace
 {
@@ -29,13 +29,13 @@ namespace
 
     /// Decodes a whole audio file. Stems become 16-bit to halve the memory a song
     /// needs; a guitar take stays in floating point.
-    std::shared_ptr<divague::AudioClip> decode (const juce::File& file, bool asFloat)
+    std::shared_ptr<guitarrero::AudioClip> decode (const juce::File& file, bool asFloat)
     {
         std::unique_ptr<juce::AudioFormatReader> reader (formats().createReaderFor (file));
         if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0)
             return nullptr;
 
-        auto clip = std::make_shared<divague::AudioClip>();
+        auto clip = std::make_shared<guitarrero::AudioClip>();
         clip->channels = asFloat ? 1 : juce::jmin (2, (int) reader->numChannels);
         clip->sampleRate = reader->sampleRate;
 
@@ -76,7 +76,7 @@ namespace
 
 Library::Library (const juce::File& folder) : rootFolder (folder)
 {
-    for (const char* sub : { "songs", "setlists", "tones", "boards", ".divague" })
+    for (const char* sub : { "songs", "setlists", "tones", "boards", ".guitarrero" })
         rootFolder.getChildFile (sub).createDirectory();
 }
 
@@ -85,7 +85,7 @@ juce::File Library::defaultRoot()
    #if JUCE_IOS || JUCE_ANDROID
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
    #else
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Divague");
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Guitarrero");
    #endif
 }
 
@@ -125,46 +125,46 @@ void Library::scan()
 
     for (const auto& folder : rootFolder.getChildFile ("songs").findChildFiles (juce::File::findDirectories, false))
     {
-        divague::Song song;
-        if (divague::parseSong (readText (folder.getChildFile ("song.json")), song)
+        guitarrero::Song song;
+        if (guitarrero::parseSong (readText (folder.getChildFile ("song.json")), song)
             && song.id == folder.getFileName().toStdString())
             allSongs.push_back (std::move (song));
     }
     std::sort (allSongs.begin(), allSongs.end(),
-               [] (const divague::Song& a, const divague::Song& b) { return juce::String (a.title).compareIgnoreCase (juce::String (b.title)) < 0; });
+               [] (const guitarrero::Song& a, const guitarrero::Song& b) { return juce::String (a.title).compareIgnoreCase (juce::String (b.title)) < 0; });
 
     for (const auto& file : rootFolder.getChildFile ("setlists").findChildFiles (juce::File::findFiles, false, "*.json"))
     {
-        divague::Setlist setlist;
-        if (divague::parseSetlist (readText (file), setlist) && setlist.id == file.getFileNameWithoutExtension().toStdString())
+        guitarrero::Setlist setlist;
+        if (guitarrero::parseSetlist (readText (file), setlist) && setlist.id == file.getFileNameWithoutExtension().toStdString())
             allSetlists.push_back (std::move (setlist));
     }
     std::sort (allSetlists.begin(), allSetlists.end(),
-               [] (const divague::Setlist& a, const divague::Setlist& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+               [] (const guitarrero::Setlist& a, const guitarrero::Setlist& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
 
     for (const auto& file : rootFolder.getChildFile ("tones").findChildFiles (juce::File::findFiles, false, "*.json"))
     {
-        divague::Tone tone;
-        if (divague::parseTone (readText (file), tone) && tone.id == file.getFileNameWithoutExtension().toStdString())
+        guitarrero::Tone tone;
+        if (guitarrero::parseTone (readText (file), tone) && tone.id == file.getFileNameWithoutExtension().toStdString())
             allTones.push_back (std::move (tone));
     }
     std::sort (allTones.begin(), allTones.end(),
-               [] (const divague::Tone& a, const divague::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+               [] (const guitarrero::Tone& a, const guitarrero::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
 
     for (const auto& file : rootFolder.getChildFile ("boards").findChildFiles (juce::File::findFiles, false, "*.json"))
     {
-        divague::Pedalboard board;
-        if (divague::parsePedalboard (readText (file), board) && board.id == file.getFileNameWithoutExtension().toStdString())
+        guitarrero::Pedalboard board;
+        if (guitarrero::parsePedalboard (readText (file), board) && board.id == file.getFileNameWithoutExtension().toStdString())
             allBoards.push_back (std::move (board));
     }
     std::sort (allBoards.begin(), allBoards.end(),
-               [] (const divague::Pedalboard& a, const divague::Pedalboard& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+               [] (const guitarrero::Pedalboard& a, const guitarrero::Pedalboard& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
     remember();
 }
 
 // --- songs ---------------------------------------------------------------------
 
-const divague::Song* Library::findSong (const std::string& id) const noexcept
+const guitarrero::Song* Library::findSong (const std::string& id) const noexcept
 {
     for (const auto& song : allSongs)
         if (song.id == id)
@@ -177,18 +177,18 @@ juce::File Library::songFolder (const std::string& id) const
     return rootFolder.getChildFile ("songs").getChildFile (juce::String (id));
 }
 
-divague::SongUserData Library::loadUserData (const std::string& songId) const
+guitarrero::SongUserData Library::loadUserData (const std::string& songId) const
 {
-    divague::SongUserData data;
-    divague::parseSongUserData (readText (songFolder (songId).getChildFile ("user.json")), data);
+    guitarrero::SongUserData data;
+    guitarrero::parseSongUserData (readText (songFolder (songId).getChildFile ("user.json")), data);
     return data;
 }
 
-bool Library::saveUserData (const std::string& songId, const divague::SongUserData& data)
+bool Library::saveUserData (const std::string& songId, const guitarrero::SongUserData& data)
 {
     if (findSong (songId) == nullptr)
         return false;
-    const bool written = writeText (songFolder (songId).getChildFile ("user.json"), divague::toJson (data));
+    const bool written = writeText (songFolder (songId).getChildFile ("user.json"), guitarrero::toJson (data));
     remember();
     return written;
 }
@@ -214,7 +214,7 @@ bool Library::deleteSong (const std::string& id)
 
 // --- setlists --------------------------------------------------------------------
 
-const divague::Setlist* Library::findSetlist (const std::string& id) const noexcept
+const guitarrero::Setlist* Library::findSetlist (const std::string& id) const noexcept
 {
     for (const auto& setlist : allSetlists)
         if (setlist.id == id)
@@ -222,11 +222,11 @@ const divague::Setlist* Library::findSetlist (const std::string& id) const noexc
     return nullptr;
 }
 
-bool Library::saveSetlist (const divague::Setlist& setlist)
+bool Library::saveSetlist (const guitarrero::Setlist& setlist)
 {
     if (setlist.id.empty())
         return false;
-    if (! writeText (rootFolder.getChildFile ("setlists").getChildFile (juce::String (setlist.id) + ".json"), divague::toJson (setlist)))
+    if (! writeText (rootFolder.getChildFile ("setlists").getChildFile (juce::String (setlist.id) + ".json"), guitarrero::toJson (setlist)))
         return false;
     remember();
 
@@ -242,9 +242,9 @@ bool Library::saveSetlist (const divague::Setlist& setlist)
 
 std::string Library::createSetlist (const std::string& name)
 {
-    divague::Setlist setlist;
+    guitarrero::Setlist setlist;
     setlist.name = name.empty() ? "New setlist" : name;
-    setlist.id = divague::uniqueSlug (setlist.name, idsOf (allSetlists));
+    setlist.id = guitarrero::uniqueSlug (setlist.name, idsOf (allSetlists));
     return saveSetlist (setlist) ? setlist.id : std::string();
 }
 
@@ -253,9 +253,9 @@ std::string Library::duplicateSetlist (const std::string& id)
     const auto* original = findSetlist (id);
     if (original == nullptr)
         return {};
-    divague::Setlist copy = *original;
+    guitarrero::Setlist copy = *original;
     copy.name += " copy";
-    copy.id = divague::uniqueSlug (copy.name, idsOf (allSetlists));
+    copy.id = guitarrero::uniqueSlug (copy.name, idsOf (allSetlists));
     return saveSetlist (copy) ? copy.id : std::string();
 }
 
@@ -266,13 +266,13 @@ bool Library::deleteSetlist (const std::string& id)
     rootFolder.getChildFile ("setlists").getChildFile (juce::String (id) + ".json").deleteFile();
     remember();
     allSetlists.erase (std::remove_if (allSetlists.begin(), allSetlists.end(),
-                                       [&id] (const divague::Setlist& s) { return s.id == id; }), allSetlists.end());
+                                       [&id] (const guitarrero::Setlist& s) { return s.id == id; }), allSetlists.end());
     return true;
 }
 
 // --- tones -------------------------------------------------------------------------
 
-const divague::Tone* Library::findTone (const std::string& id) const noexcept
+const guitarrero::Tone* Library::findTone (const std::string& id) const noexcept
 {
     for (const auto& tone : allTones)
         if (tone.id == id)
@@ -280,12 +280,12 @@ const divague::Tone* Library::findTone (const std::string& id) const noexcept
     return nullptr;
 }
 
-bool Library::saveTone (const divague::Tone& tone, bool writeToDisk)
+bool Library::saveTone (const guitarrero::Tone& tone, bool writeToDisk)
 {
     if (tone.id.empty())
         return false;
     if (writeToDisk
-        && ! writeText (rootFolder.getChildFile ("tones").getChildFile (juce::String (tone.id) + ".json"), divague::toJson (tone)))
+        && ! writeText (rootFolder.getChildFile ("tones").getChildFile (juce::String (tone.id) + ".json"), guitarrero::toJson (tone)))
         return false;
     if (writeToDisk)
         remember();
@@ -302,18 +302,18 @@ bool Library::saveTone (const divague::Tone& tone, bool writeToDisk)
 
 std::string Library::createTone (const std::string& name, const std::string& ampId)
 {
-    divague::Tone tone = divague::defaultTone (ampId);
+    guitarrero::Tone tone = guitarrero::defaultTone (ampId);
     if (! name.empty())
         tone.name = name;
-    tone.id = divague::uniqueSlug (tone.name, idsOf (allTones));
+    tone.id = guitarrero::uniqueSlug (tone.name, idsOf (allTones));
     return saveTone (tone) ? tone.id : std::string();
 }
 
-std::string Library::createToneFrom (const divague::Tone& source, const std::string& name)
+std::string Library::createToneFrom (const guitarrero::Tone& source, const std::string& name)
 {
-    divague::Tone tone = source;
+    guitarrero::Tone tone = source;
     tone.name = name.empty() ? source.name : name;
-    tone.id = divague::uniqueSlug (tone.name, idsOf (allTones));
+    tone.id = guitarrero::uniqueSlug (tone.name, idsOf (allTones));
     return saveTone (tone) ? tone.id : std::string();
 }
 
@@ -322,9 +322,9 @@ std::string Library::duplicateTone (const std::string& id)
     const auto* original = findTone (id);
     if (original == nullptr)
         return {};
-    divague::Tone copy = *original;
+    guitarrero::Tone copy = *original;
     copy.name += " copy";
-    copy.id = divague::uniqueSlug (copy.name, idsOf (allTones));
+    copy.id = guitarrero::uniqueSlug (copy.name, idsOf (allTones));
     return saveTone (copy) ? copy.id : std::string();
 }
 
@@ -335,13 +335,13 @@ bool Library::deleteTone (const std::string& id)
     rootFolder.getChildFile ("tones").getChildFile (juce::String (id) + ".json").deleteFile();
     remember();
     allTones.erase (std::remove_if (allTones.begin(), allTones.end(),
-                                    [&id] (const divague::Tone& t) { return t.id == id; }), allTones.end());
+                                    [&id] (const guitarrero::Tone& t) { return t.id == id; }), allTones.end());
     return true;
 }
 
 // --- pedalboards ------------------------------------------------------------------------
 
-const divague::Pedalboard* Library::findBoard (const std::string& id) const noexcept
+const guitarrero::Pedalboard* Library::findBoard (const std::string& id) const noexcept
 {
     for (const auto& board : allBoards)
         if (board.id == id)
@@ -349,11 +349,11 @@ const divague::Pedalboard* Library::findBoard (const std::string& id) const noex
     return nullptr;
 }
 
-bool Library::saveBoard (const divague::Pedalboard& board)
+bool Library::saveBoard (const guitarrero::Pedalboard& board)
 {
     if (board.id.empty())
         return false;
-    if (! writeText (rootFolder.getChildFile ("boards").getChildFile (juce::String (board.id) + ".json"), divague::toJson (board)))
+    if (! writeText (rootFolder.getChildFile ("boards").getChildFile (juce::String (board.id) + ".json"), guitarrero::toJson (board)))
         return false;
     remember();
 
@@ -367,14 +367,14 @@ bool Library::saveBoard (const divague::Pedalboard& board)
     return true;
 }
 
-std::string Library::createBoard (const std::string& name, const std::vector<divague::SlotAssignment>& slots)
+std::string Library::createBoard (const std::string& name, const std::vector<guitarrero::SlotAssignment>& slots)
 {
-    divague::Pedalboard board;
+    guitarrero::Pedalboard board;
     board.name = name.empty() ? "New board" : name;
-    board.id = divague::uniqueSlug (board.name, idsOf (allBoards));
+    board.id = guitarrero::uniqueSlug (board.name, idsOf (allBoards));
     board.slots = slots;
-    if ((int) board.slots.size() > divague::maxSongSlots)
-        board.slots.resize ((size_t) divague::maxSongSlots);
+    if ((int) board.slots.size() > guitarrero::maxSongSlots)
+        board.slots.resize ((size_t) guitarrero::maxSongSlots);
     return saveBoard (board) ? board.id : std::string();
 }
 
@@ -385,7 +385,7 @@ bool Library::deleteBoard (const std::string& id)
     rootFolder.getChildFile ("boards").getChildFile (juce::String (id) + ".json").deleteFile();
     remember();
     allBoards.erase (std::remove_if (allBoards.begin(), allBoards.end(),
-                                     [&id] (const divague::Pedalboard& b) { return b.id == id; }), allBoards.end());
+                                     [&id] (const guitarrero::Pedalboard& b) { return b.id == id; }), allBoards.end());
     return true;
 }
 
@@ -393,34 +393,34 @@ void Library::installPresets()
 {
     // What this library was last given is noted beside it, not in it: every
     // device installs for itself, and they all write the same files.
-    const auto marker = rootFolder.getChildFile (".divague").getChildFile ("presets.json");
+    const auto marker = rootFolder.getChildFile (".guitarrero").getChildFile ("presets.json");
     const int given = (int) juce::JSON::parse (marker)["version"];
-    if (given >= divague::presetVersion)
+    if (given >= guitarrero::presetVersion)
         return;
 
-    for (const auto& tone : divague::presetTones())
-        if (divague::presetIntroducedIn (tone.id) > given && findTone (tone.id) == nullptr)
+    for (const auto& tone : guitarrero::presetTones())
+        if (guitarrero::presetIntroducedIn (tone.id) > given && findTone (tone.id) == nullptr)
             saveTone (tone);
-    for (const auto& board : divague::presetBoards())
-        if (divague::presetIntroducedIn (board.id) > given && findBoard (board.id) == nullptr)
+    for (const auto& board : guitarrero::presetBoards())
+        if (guitarrero::presetIntroducedIn (board.id) > given && findBoard (board.id) == nullptr)
             saveBoard (board);
 
     std::sort (allTones.begin(), allTones.end(),
-               [] (const divague::Tone& a, const divague::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+               [] (const guitarrero::Tone& a, const guitarrero::Tone& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
     std::sort (allBoards.begin(), allBoards.end(),
-               [] (const divague::Pedalboard& a, const divague::Pedalboard& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
+               [] (const guitarrero::Pedalboard& a, const guitarrero::Pedalboard& b) { return juce::String (a.name).compareIgnoreCase (juce::String (b.name)) < 0; });
 
     auto note = std::make_unique<juce::DynamicObject>();
-    note->setProperty ("version", divague::presetVersion);
+    note->setProperty ("version", guitarrero::presetVersion);
     marker.getParentDirectory().createDirectory();
     marker.replaceWithText (juce::JSON::toString (juce::var (note.release())));
 }
 
 // --- audio ---------------------------------------------------------------------------
 
-std::shared_ptr<const divague::StemSet> Library::loadStems (const divague::Song& song) const
+std::shared_ptr<const guitarrero::StemSet> Library::loadStems (const guitarrero::Song& song) const
 {
-    auto set = std::make_shared<divague::StemSet>();
+    auto set = std::make_shared<guitarrero::StemSet>();
     set->bpm = song.bpm;
     set->audioOffsetSeconds = song.audioOffsetSeconds;
     for (const auto& stem : song.stems)
@@ -438,12 +438,12 @@ bool Library::hasTake (const std::string& songId) const
     return ! songId.empty() && takeFile (songId).existsAsFile();
 }
 
-std::shared_ptr<divague::AudioClip> Library::loadTake (const std::string& songId) const
+std::shared_ptr<guitarrero::AudioClip> Library::loadTake (const std::string& songId) const
 {
     return hasTake (songId) ? decode (takeFile (songId), true) : nullptr;
 }
 
-bool Library::saveTake (const std::string& songId, const divague::AudioClip& take) const
+bool Library::saveTake (const std::string& songId, const guitarrero::AudioClip& take) const
 {
     if (songId.empty() || ! take.isFloat() || take.pcmFloat.empty())
         return false;
@@ -489,7 +489,7 @@ juce::File DiskSyncStorage::fileFor (const std::string& path) const
     return root.getChildFile (juce::String::fromUTF8 (path.data(), (int) path.size()));
 }
 
-bool DiskSyncStorage::index (divague::SyncIndex& out)
+bool DiskSyncStorage::index (guitarrero::SyncIndex& out)
 {
     const juce::ScopedLock sl (lock);
     out.device = device.toStdString();
@@ -497,7 +497,7 @@ bool DiskSyncStorage::index (divague::SyncIndex& out)
     out.files.clear();
 
     // Cache: path -> size, modified, hash.
-    const auto cacheFile = root.getChildFile (".divague").getChildFile ("hashes.json");
+    const auto cacheFile = root.getChildFile (".guitarrero").getChildFile ("hashes.json");
     auto cached = juce::JSON::parse (cacheFile);
     auto* known = cached.getDynamicObject();
     auto fresh = std::make_unique<juce::DynamicObject>();
@@ -508,10 +508,10 @@ bool DiskSyncStorage::index (divague::SyncIndex& out)
         {
             const auto file = entry.getFile();
             const auto path = file.getRelativePathFrom (root).replaceCharacter ('\\', '/').toStdString();
-            if (! divague::isSyncPath (path))
+            if (! guitarrero::isSyncPath (path))
                 continue;
 
-            divague::SyncFile item;
+            guitarrero::SyncFile item;
             item.path = path;
             item.size = (std::uint64_t) file.getSize();
             item.modified = file.getLastModificationTime().toMilliseconds();
@@ -529,7 +529,7 @@ bool DiskSyncStorage::index (divague::SyncIndex& out)
                 juce::FileInputStream stream (file);
                 if (! stream.openedOk())
                     continue;
-                divague::ContentHash hash;
+                guitarrero::ContentHash hash;
                 juce::HeapBlock<char> buffer (1 << 16);
                 for (;;)
                 {
@@ -558,7 +558,7 @@ bool DiskSyncStorage::index (divague::SyncIndex& out)
 
 bool DiskSyncStorage::read (const std::string& path, std::string& data, std::int64_t& modified)
 {
-    if (! divague::isSyncPath (path))
+    if (! guitarrero::isSyncPath (path))
         return false;
     const auto file = fileFor (path);
     juce::MemoryBlock block;
@@ -571,7 +571,7 @@ bool DiskSyncStorage::read (const std::string& path, std::string& data, std::int
 
 bool DiskSyncStorage::write (const std::string& path, const std::string& data, std::int64_t modified)
 {
-    if (! divague::isSyncPath (path))
+    if (! guitarrero::isSyncPath (path))
         return false;
     const auto file = fileFor (path);
     file.getParentDirectory().createDirectory();
@@ -592,14 +592,14 @@ bool DiskSyncStorage::write (const std::string& path, const std::string& data, s
 
 bool DiskSyncStorage::remove (const std::string& path)
 {
-    if (! divague::isSyncPath (path))
+    if (! guitarrero::isSyncPath (path))
         return false;
     const auto file = fileFor (path);
     if (! file.existsAsFile())
         return false;
 
     // Sync never destroys anything outright: deleted files wait in the trash.
-    const auto trash = root.getChildFile (".divague").getChildFile ("trash")
+    const auto trash = root.getChildFile (".guitarrero").getChildFile ("trash")
                            .getChildFile (juce::Time::getCurrentTime().formatted ("%Y-%m-%d"))
                            .getChildFile (juce::String::fromUTF8 (path.data(), (int) path.size()));
     trash.getParentDirectory().createDirectory();
@@ -621,9 +621,9 @@ bool DiskSyncStorage::remove (const std::string& path)
 
 void DiskSyncStorage::keepConflict (const std::string& path, const std::string& data)
 {
-    if (! divague::isSyncPath (path))
+    if (! guitarrero::isSyncPath (path))
         return;
-    const auto target = root.getChildFile (".divague").getChildFile ("conflicts")
+    const auto target = root.getChildFile (".guitarrero").getChildFile ("conflicts")
                             .getChildFile (juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S"))
                             .getChildFile (juce::String::fromUTF8 (path.data(), (int) path.size()));
     target.getParentDirectory().createDirectory();

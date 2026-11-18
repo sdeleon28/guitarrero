@@ -5,9 +5,9 @@
 #include <map>
 #include <string>
 
-#include "divague/Block.h"
+#include "guitarrero/Block.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
     const BlockType& gate();
     const BlockType& compressor();

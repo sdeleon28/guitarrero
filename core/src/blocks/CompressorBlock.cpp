@@ -1,8 +1,8 @@
 #include "Blocks.h"
 
-#include "divague/Compressor.h"
+#include "guitarrero/Compressor.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -63,4 +63,4 @@ const BlockType& compressor()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

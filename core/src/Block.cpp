@@ -1,4 +1,4 @@
-#include "divague/Block.h"
+#include "guitarrero/Block.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 
 #include "blocks/Blocks.h"
 
-namespace divague
+namespace guitarrero
 {
 
 // --- Resources ----------------------------------------------------------------
@@ -170,4 +170,4 @@ std::string readings::decibels (float db)
     return text;
 }
 
-} // namespace divague
+} // namespace guitarrero

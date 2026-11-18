@@ -1,6 +1,6 @@
 #include "ToneProcessor.h"
 
-#include "DivagueAssets.h"
+#include "GuitarreroAssets.h"
 
 ToneProcessor::ToneProcessor (const juce::File& libraryRoot)
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -8,13 +8,13 @@ ToneProcessor::ToneProcessor (const juce::File& libraryRoot)
       lib (libraryRoot)
 {
     // The same captures and cabinets as the app, bundled into the plugin.
-    for (const auto& amp : divague::ampCatalogue())
+    for (const auto& amp : guitarrero::ampCatalogue())
     {
         int size = 0;
         if (const char* data = Assets::getNamedResource ((juce::String (amp.asset) + "_nam").toRawUTF8(), size))
             resources.addCapture (amp.id, std::string (data, (size_t) size));
     }
-    for (const auto& cab : divague::cabCatalogue())
+    for (const auto& cab : guitarrero::cabCatalogue())
     {
         int size = 0;
         if (const char* data = Assets::getNamedResource ((juce::String (cab.asset) + "_f32").toRawUTF8(), size))
@@ -36,7 +36,7 @@ ToneProcessor::ToneProcessor (const juce::File& libraryRoot)
     lastMacro.fill (-1.0f);
 
     lib.scan();
-    ownTone = divague::defaultTone ("modern-raw");
+    ownTone = guitarrero::defaultTone ("modern-raw");
     ownTone.id = "untitled";        // a tone needs an id to be written down; the library gives it a real one
     ownTone.name = "Untitled";
     rebuild();
@@ -48,7 +48,7 @@ ToneProcessor::~ToneProcessor() = default;
 
 void ToneProcessor::rebuild()
 {
-    playing = divague::Chain::build (ownTone, resources, rate, playing);
+    playing = guitarrero::Chain::build (ownTone, resources, rate, playing);
     rack.setChain (0, playing);
     rack.selectSlot (0);
     updateMacroMap();
@@ -71,12 +71,12 @@ void ToneProcessor::takeValuesFromChain()
         return;
     for (auto& block : ownTone.chain)
     {
-        const auto* type = divague::findBlockType (block.type);
+        const auto* type = guitarrero::findBlockType (block.type);
         if (type == nullptr || playing->findBlock (block.id) < 0)
             continue;
-        block.on = playing->get (divague::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f) > 0.5f;
+        block.on = playing->get (guitarrero::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f) > 0.5f;
         for (const auto& spec : type->params)
-            block.params[spec.id] = playing->get (divague::makeKey (block.id, spec.id), spec.defaultValue);
+            block.params[spec.id] = playing->get (guitarrero::makeKey (block.id, spec.id), spec.defaultValue);
     }
 }
 
@@ -96,7 +96,7 @@ void ToneProcessor::setValue (const std::string& key, float newValue)
         macroKnobs[(size_t) macro]->setValueNotifyingHost (newValue);
 }
 
-void ToneProcessor::edit (const std::function<void (divague::Tone&)>& change)
+void ToneProcessor::edit (const std::function<void (guitarrero::Tone&)>& change)
 {
     takeValuesFromChain();
     change (ownTone);
@@ -134,14 +134,14 @@ namespace
 {
     /// A hash of what a tone sounds like, the same however it happens to be
     /// written down: a control left out of a file counts as its default.
-    std::string soundOf (divague::Tone tone)
+    std::string soundOf (guitarrero::Tone tone)
     {
         for (auto& block : tone.chain)
-            if (const auto* type = divague::findBlockType (block.type))
+            if (const auto* type = guitarrero::findBlockType (block.type))
                 for (const auto& spec : type->params)
                     block.params.emplace (spec.id, spec.defaultValue);
         tone.extra.clear();
-        return divague::hashOf (divague::toJson (tone));
+        return guitarrero::hashOf (guitarrero::toJson (tone));
     }
 }
 
@@ -205,7 +205,7 @@ void ToneProcessor::saveAsNew (const juce::String& name)
         taken.push_back (existing.id);
 
     ownTone.name = name.toStdString();
-    ownTone.id = divague::uniqueSlug (ownTone.name, taken);
+    ownTone.id = guitarrero::uniqueSlug (ownTone.name, taken);
     if (lib.saveTone (ownTone))
     {
         linkedId = ownTone.id;
@@ -247,7 +247,7 @@ void ToneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     // Macro knobs the host moved since the last block.
     {
-        const divague::RtShared<const MacroMap>::Use map (macroMap);
+        const guitarrero::RtShared<const MacroMap>::Use map (macroMap);
         for (int i = 0; i < numMacroKnobs; ++i)
         {
             const float now = macroKnobs[(size_t) i]->get();
@@ -262,7 +262,7 @@ void ToneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     // Tempo-matched blocks follow the host's timeline while it plays, tick on at its
     // tempo while it is stopped, and at the default tempo under a host that gives none.
     {
-        double step = divague::defaultTempo / (60.0 * getSampleRate());
+        double step = guitarrero::defaultTempo / (60.0 * getSampleRate());
         bool placed = false;
         if (auto* playHead = getPlayHead())
             if (const auto position = playHead->getPosition())
@@ -321,7 +321,7 @@ void ToneProcessor::getStateInformation (juce::MemoryBlock& destination)
     auto state = std::make_unique<juce::DynamicObject>();
     if (ownTone.id.empty())
         ownTone.id = "untitled";
-    state->setProperty ("tone", juce::String::fromUTF8 (divague::toJson (ownTone).c_str()));
+    state->setProperty ("tone", juce::String::fromUTF8 (guitarrero::toJson (ownTone).c_str()));
     state->setProperty ("linkedId", juce::String (linkedId));
     state->setProperty ("linkedHash", juce::String (linkedHash));
     juce::Array<juce::var> keys;
@@ -336,8 +336,8 @@ void ToneProcessor::getStateInformation (juce::MemoryBlock& destination)
 void ToneProcessor::setStateInformation (const void* data, int size)
 {
     const auto state = juce::JSON::parse (juce::String::fromUTF8 (static_cast<const char*> (data), size));
-    divague::Tone restored;
-    if (! state.isObject() || ! divague::parseTone (state["tone"].toString().toStdString(), restored))
+    guitarrero::Tone restored;
+    if (! state.isObject() || ! guitarrero::parseTone (state["tone"].toString().toStdString(), restored))
         return;     // not ours, or damaged: keep what we have
 
     ownTone = std::move (restored);

@@ -1,10 +1,10 @@
-#include "divague/ToneRack.h"
+#include "guitarrero/ToneRack.h"
 
 #include <algorithm>
 #include <cmath>
 #include <thread>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -308,4 +308,4 @@ void ToneRack::processChunk (const float* input, float* outLeft, float* outRight
     awakeCount.store (awake, std::memory_order_relaxed);
 }
 
-} // namespace divague
+} // namespace guitarrero

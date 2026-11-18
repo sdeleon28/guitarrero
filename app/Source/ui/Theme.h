@@ -32,10 +32,10 @@ namespace theme
     juce::Colour textOn (juce::Colour fill);
 }
 
-class DivagueLookAndFeel final : public juce::LookAndFeel_V4
+class GuitarreroLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
-    DivagueLookAndFeel();
+    GuitarreroLookAndFeel();
 
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
     void drawButtonText (juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;

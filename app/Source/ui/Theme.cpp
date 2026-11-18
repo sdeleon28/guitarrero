@@ -19,7 +19,7 @@ juce::Colour theme::textOn (juce::Colour fill)
     return fill.getPerceivedBrightness() > 0.55f ? juce::Colour (0xff101114) : juce::Colour (0xfff4f5f7);
 }
 
-DivagueLookAndFeel::DivagueLookAndFeel()
+GuitarreroLookAndFeel::GuitarreroLookAndFeel()
 {
     setColour (juce::ResizableWindow::backgroundColourId, theme::background);
     setColour (juce::Label::textColourId, theme::text);
@@ -49,7 +49,7 @@ DivagueLookAndFeel::DivagueLookAndFeel()
     setColour (juce::ScrollBar::thumbColourId, theme::line);
 }
 
-void DivagueLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool, bool down)
+void GuitarreroLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool, bool down)
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
     const float radius = juce::jmin (theme::corner, bounds.getHeight() * 0.5f);
@@ -74,12 +74,12 @@ void DivagueLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
     }
 }
 
-juce::Font DivagueLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
+juce::Font GuitarreroLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
     return theme::font (juce::jlimit (12.0f, 15.0f, (float) buttonHeight * 0.36f), true);
 }
 
-void DivagueLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
+void GuitarreroLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
 {
     const bool on = button.getToggleState();
     const bool danger = (bool) button.getProperties().getWithDefault (buttonStyle::danger, false);
@@ -98,23 +98,23 @@ void DivagueLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& bu
     g.drawFittedText (button.getButtonText(), button.getLocalBounds().reduced (6, 0), juce::Justification::centred, wraps ? 2 : 1, 0.8f);
 }
 
-juce::Font DivagueLookAndFeel::getPopupMenuFont()          { return theme::font (16.0f); }
-juce::Font DivagueLookAndFeel::getAlertWindowTitleFont()   { return theme::font (18.0f, true); }
-juce::Font DivagueLookAndFeel::getAlertWindowMessageFont() { return theme::font (15.0f); }
-juce::Font DivagueLookAndFeel::getAlertWindowFont()        { return theme::font (15.0f); }
-juce::Font DivagueLookAndFeel::getLabelFont (juce::Label& label)
+juce::Font GuitarreroLookAndFeel::getPopupMenuFont()          { return theme::font (16.0f); }
+juce::Font GuitarreroLookAndFeel::getAlertWindowTitleFont()   { return theme::font (18.0f, true); }
+juce::Font GuitarreroLookAndFeel::getAlertWindowMessageFont() { return theme::font (15.0f); }
+juce::Font GuitarreroLookAndFeel::getAlertWindowFont()        { return theme::font (15.0f); }
+juce::Font GuitarreroLookAndFeel::getLabelFont (juce::Label& label)
 {
     return theme::font (label.getFont().getHeight());
 }
 
-void DivagueLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+void GuitarreroLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
 {
     g.fillAll (theme::raised);
     g.setColour (theme::line);
     g.drawRect (0, 0, width, height, 1);
 }
 
-void DivagueLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height, bool vertical,
+void GuitarreroLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height, bool vertical,
                                         int thumbStart, int thumbSize, bool, bool)
 {
     if (thumbSize <= 0)
@@ -125,7 +125,7 @@ void DivagueLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int
     g.fillRoundedRectangle (thumb.toFloat(), 2.0f);
 }
 
-void DivagueLookAndFeel::drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& layout)
+void GuitarreroLookAndFeel::drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& layout)
 {
     const auto bounds = alert.getLocalBounds().toFloat();
     g.setColour (theme::surface);

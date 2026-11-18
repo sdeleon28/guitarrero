@@ -1,8 +1,8 @@
 #include "TestFramework.h"
 
-#include "divague/Song.h"
+#include "guitarrero/Song.h"
 
-using namespace divague;
+using namespace guitarrero;
 
 static const char* const comeOutAndPlay = R"({
   "format": 1,

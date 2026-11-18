@@ -4,10 +4,10 @@
 
 #include "../app/Source/Library.h"
 #include "../app/Source/ui/ToneBuilder.h"
-#include "divague/RtShared.h"
-#include "divague/ToneRack.h"
+#include "guitarrero/RtShared.h"
+#include "guitarrero/ToneRack.h"
 
-/// Divague's tone builder as a plugin: one tone, played through the same
+/// Guitarrero's tone builder as a plugin: one tone, played through the same
 /// chain of blocks as in the app, taken from and saved to the same library.
 ///
 /// A project keeps its own copy of the tone it uses, so an old mix always
@@ -52,13 +52,13 @@ public:
     void saveAsNew (const juce::String& name);
 
     // --- ToneHost ---------------------------------------------------------------
-    const divague::Tone* tone() const override { return &ownTone; }
+    const guitarrero::Tone* tone() const override { return &ownTone; }
     float value (const std::string& key) const override;
     void setValue (const std::string& key, float value) override;
-    void edit (const std::function<void (divague::Tone&)>& change) override;
-    std::shared_ptr<divague::Chain> chain() const override { return playing; }
+    void edit (const std::function<void (guitarrero::Tone&)>& change) override;
+    std::shared_ptr<guitarrero::Chain> chain() const override { return playing; }
     bool supportsMod() const override { return true; }
-    void setMod (const divague::ModControl& mod) override { ownTone.mod = mod; }
+    void setMod (const guitarrero::ModControl& mod) override { ownTone.mod = mod; }
     int numMacros() const override { return numMacroKnobs; }
     int macroFor (const std::string& key) const override;
     void assignMacro (const std::string& key, int macro) override;
@@ -72,7 +72,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "Divague Tone"; }
+    const juce::String getName() const override { return "Guitarrero Tone"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
@@ -90,7 +90,7 @@ private:
     /// Which control each macro knob moves, looked up in the chain that is playing.
     struct MacroMap
     {
-        std::shared_ptr<divague::Chain> chain;
+        std::shared_ptr<guitarrero::Chain> chain;
         std::array<int, (size_t) numMacroKnobs> block {}, param {};
         std::array<bool, (size_t) numMacroKnobs> assigned {};
     };
@@ -100,18 +100,18 @@ private:
     void takeValuesFromChain();
     std::string fingerprint();
 
-    divague::Resources resources;
-    divague::ToneRack rack;
+    guitarrero::Resources resources;
+    guitarrero::ToneRack rack;
     Library lib;
 
-    divague::Tone ownTone;
+    guitarrero::Tone ownTone;
     std::string linkedId, linkedHash;
-    std::shared_ptr<divague::Chain> playing;
+    std::shared_ptr<guitarrero::Chain> playing;
     double rate = 48000.0;
 
     std::array<juce::AudioParameterFloat*, (size_t) numMacroKnobs> macroKnobs {};
     std::array<std::string, (size_t) numMacroKnobs> macroKeys;
-    divague::RtShared<const MacroMap> macroMap;
+    guitarrero::RtShared<const MacroMap> macroMap;
 
     // Audio thread state
     std::array<float, (size_t) numMacroKnobs> lastMacro {};

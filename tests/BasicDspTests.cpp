@@ -3,14 +3,14 @@
 
 #include <cstring>
 
-#include "divague/Biquad.h"
-#include "divague/Boost.h"
-#include "divague/CabConvolver.h"
-#include "divague/Delay.h"
-#include "divague/NoiseGate.h"
-#include "divague/Reverb.h"
+#include "guitarrero/Biquad.h"
+#include "guitarrero/Boost.h"
+#include "guitarrero/CabConvolver.h"
+#include "guitarrero/Delay.h"
+#include "guitarrero/NoiseGate.h"
+#include "guitarrero/Reverb.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 static const double sr = 48000.0;

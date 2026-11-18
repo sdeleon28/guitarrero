@@ -1,8 +1,8 @@
 #include "Blocks.h"
 
-#include "divague/NoiseGate.h"
+#include "guitarrero/NoiseGate.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -53,4 +53,4 @@ const BlockType& gate()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

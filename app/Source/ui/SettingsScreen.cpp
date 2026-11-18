@@ -1,6 +1,6 @@
 #include "SettingsScreen.h"
 
-#include "divague/Block.h"
+#include "guitarrero/Block.h"
 
 class SettingsScreen::Content final : public juce::Component
 {
@@ -132,7 +132,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     programChannelsButton.onClick = [this] { chooseProgramChannels(); };
     clickButton.onClick = [this] { chooseClickChannel(); };
 
-    trimBar.format = [] (float v) { return juce::String (divague::readings::decibels (-18.0f + 36.0f * v)); };
+    trimBar.format = [] (float v) { return juce::String (guitarrero::readings::decibels (-18.0f + 36.0f * v)); };
     trimBar.setDefaultValue (0.5f);
     trimBar.onChange = [this] (float v) { controller.setInputTrim (v); };
 
@@ -161,7 +161,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     hostButton.onClick = [this]
     {
-        ui::askForText ("Address of the Divague server", sync.savedHost(), [this] (juce::String host)
+        ui::askForText ("Address of the Guitarrero server", sync.savedHost(), [this] (juce::String host)
         {
             controller.settings()->setValue ("syncHost", host);
             refresh();

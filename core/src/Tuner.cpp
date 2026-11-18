@@ -1,9 +1,9 @@
-#include "divague/Tuner.h"
+#include "guitarrero/Tuner.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -138,4 +138,4 @@ Tuner::Reading Tuner::read()
     return describe (analysisRate / exactPeriod, reference.load (std::memory_order_relaxed));
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -1,8 +1,8 @@
-#include "divague/Boost.h"
+#include "guitarrero/Boost.h"
 
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -72,4 +72,4 @@ void Boost::process (float* data, int numSamples) noexcept
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

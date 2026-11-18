@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ToneBuilder.h"
-#include "divague/Chain.h"
+#include "guitarrero/Chain.h"
 
 /// A live picture of what one block is doing to the guitar, drawn above the
 /// block's controls. It has two views, and a tap goes from one to the other:
@@ -16,7 +16,7 @@
 class BlockScope final : public juce::Component, private juce::Timer
 {
 public:
-    BlockScope (ToneHost& hostToUse, std::string blockToWatch, const divague::BlockType& typeToShow);
+    BlockScope (ToneHost& hostToUse, std::string blockToWatch, const guitarrero::BlockType& typeToShow);
     ~BlockScope() override;
 
     void paint (juce::Graphics&) override;
@@ -42,7 +42,7 @@ private:
 
     ToneHost& host;
     const std::string blockId;
-    const divague::BlockType& type;
+    const guitarrero::BlockType& type;
 
     std::vector<Frame> history;
     int oldest = 0;                                     // where the next frame goes
@@ -53,7 +53,7 @@ private:
 
     // The spectrum view: the last stretch of samples, and what the analyser made of them.
     bool showingSpectrum = false;
-    divague::SpectrumAnalyser analyser;
+    guitarrero::SpectrumAnalyser analyser;
     std::vector<float> recentIn, recentOut, straightened;
     int recentAt = 0;
     double sampleRateHeard = 48000.0;

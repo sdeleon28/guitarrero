@@ -1,6 +1,6 @@
 #include "AppTestHelpers.h"
 
-#include "divague/Presets.h"
+#include "guitarrero/Presets.h"
 
 #include <thread>
 
@@ -34,8 +34,8 @@ TEST_CASE ("Library: a folder is scanned into songs, setlists and tones")
 
     CHECK (library.tones().empty());
     library.installPresets();
-    CHECK (library.tones().size() == divague::presetTones().size());
-    CHECK (library.boards().size() == divague::presetBoards().size());
+    CHECK (library.tones().size() == guitarrero::presetTones().size());
+    CHECK (library.boards().size() == guitarrero::presetBoards().size());
     CHECK (temp.folder.getChildFile ("tones/metalcore-rhythm.json").existsAsFile());
     CHECK (temp.folder.getChildFile ("boards/reggae-board.json").existsAsFile());
 
@@ -117,7 +117,7 @@ TEST_CASE ("Library: a song's user data is saved beside it, and deleting a song 
     Library library (temp.folder);
     library.scan();
 
-    divague::SongUserData data;
+    guitarrero::SongUserData data;
     data.programChange = 7;
     data.switches = { { 8.0, 1 } };
     CHECK (library.saveUserData ("a", data));
@@ -167,7 +167,7 @@ TEST_CASE ("Library: stems are decoded and a guitar take survives being saved an
     CHECK (! library.hasTake ("a"));
     CHECK (library.loadTake ("a") == nullptr);
 
-    divague::AudioClip take;
+    guitarrero::AudioClip take;
     take.sampleRate = 48000.0;
     take.pcmFloat.resize (4800);
     for (size_t i = 0; i < take.pcmFloat.size(); ++i)
@@ -198,20 +198,20 @@ TEST_CASE ("DiskSyncStorage: lists, reads, writes and removes library files only
 {
     TempFolder temp;
     addSong (temp.folder, "a", "A", 32.0, false);
-    temp.folder.getChildFile (".divague/secret.json").create();
+    temp.folder.getChildFile (".guitarrero/secret.json").create();
     temp.folder.getChildFile ("bitwig/export.json").create();
     temp.folder.getChildFile ("songs/a/.DS_Store").create();
 
     DiskSyncStorage storage (temp.folder, "Test device");
-    divague::SyncIndex index;
+    guitarrero::SyncIndex index;
     REQUIRE (storage.index (index));
     CHECK (index.device == "Test device");
     REQUIRE (index.files.size() == 1);
     CHECK (index.files[0].path == "songs/a/song.json");
-    CHECK (index.files[0].hash == divague::hashOf (temp.folder.getChildFile ("songs/a/song.json").loadFileAsString().toStdString()));
+    CHECK (index.files[0].hash == guitarrero::hashOf (temp.folder.getChildFile ("songs/a/song.json").loadFileAsString().toStdString()));
 
     // The cached hash is reused, and noticed to be stale when the file changes.
-    divague::SyncIndex cached;
+    guitarrero::SyncIndex cached;
     REQUIRE (storage.index (cached));
     CHECK (cached.files[0].hash == index.files[0].hash);
     juce::Thread::sleep (1100);
@@ -224,7 +224,7 @@ TEST_CASE ("DiskSyncStorage: lists, reads, writes and removes library files only
     CHECK (storage.read ("songs/a/song.json", data, modified));
     CHECK (modified > 0);
     CHECK (! storage.read ("../outside.txt", data, modified));
-    CHECK (! storage.read (".divague/secret.json", data, modified));
+    CHECK (! storage.read (".guitarrero/secret.json", data, modified));
     CHECK (! storage.read ("songs/a/missing.json", data, modified));
 
     CHECK (storage.write ("tones/new.json", "{tone}", 1700000000000));
@@ -237,13 +237,13 @@ TEST_CASE ("DiskSyncStorage: lists, reads, writes and removes library files only
     CHECK (storage.remove ("songs/a/song.json"));
     CHECK (! temp.folder.getChildFile ("songs/a").exists());
     CHECK (temp.folder.getChildFile ("songs").isDirectory());
-    CHECK (temp.folder.getChildFile (".divague/trash").findChildFiles (juce::File::findFiles, true).size() == 1);
+    CHECK (temp.folder.getChildFile (".guitarrero/trash").findChildFiles (juce::File::findFiles, true).size() == 1);
     CHECK (! storage.remove ("songs/a/song.json"));
-    CHECK (! storage.remove (".divague/secret.json"));
-    CHECK (temp.folder.getChildFile (".divague/secret.json").existsAsFile());
+    CHECK (! storage.remove (".guitarrero/secret.json"));
+    CHECK (temp.folder.getChildFile (".guitarrero/secret.json").existsAsFile());
 
     storage.keepConflict ("tones/new.json", "{older}");
-    CHECK (temp.folder.getChildFile (".divague/conflicts").findChildFiles (juce::File::findFiles, true).size() == 1);
+    CHECK (temp.folder.getChildFile (".guitarrero/conflicts").findChildFiles (juce::File::findFiles, true).size() == 1);
 }
 
 namespace
@@ -271,7 +271,7 @@ namespace
         for (const char* top : { "songs", "setlists", "tones" })
             for (const auto& file : root.getChildFile (top).findChildFiles (juce::File::findFiles, true))
                 if (! file.getFileName().startsWithChar ('.'))
-                    paths.add (file.getRelativePathFrom (root) + " " + juce::String (divague::hashOf (
+                    paths.add (file.getRelativePathFrom (root) + " " + juce::String (guitarrero::hashOf (
                         [&file] { juce::MemoryBlock block; file.loadFileAsData (block); return std::string ((const char*) block.getData(), block.getSize()); }())));
         paths.sort (false);
         return paths;
@@ -486,7 +486,7 @@ TEST_CASE ("Controller: a song's own program change is shown, and positions it d
     auto& controller = *rig.controller;
 
     controller.selectSong (2);
-    controller.editSongData ([] (divague::SongUserData& data) { data.programChange = 1; });
+    controller.editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 1; });
     rig.stop();
     rig.start();
 
@@ -503,10 +503,10 @@ TEST_CASE ("Controller: a song answers to the program change it was imported wit
     rig.stop();
 
     const auto file = rig.temp.folder.getChildFile ("songs/song-3/song.json");
-    divague::Song song;
-    REQUIRE (divague::parseSong (file.loadFileAsString().toStdString(), song));
+    guitarrero::Song song;
+    REQUIRE (guitarrero::parseSong (file.loadFileAsString().toStdString(), song));
     song.programChange = 1;
-    file.replaceWithText (juce::String (divague::toJson (song)));
+    file.replaceWithText (juce::String (guitarrero::toJson (song)));
     rig.start();
 
     CHECK (rig.controller->programFor (2) == 1);     // the import's
@@ -515,14 +515,14 @@ TEST_CASE ("Controller: a song answers to the program change it was imported wit
 
     rig.controller->selectSong (2);
     CHECK (rig.controller->song().programChange == 1);
-    rig.controller->editSongData ([] (divague::SongUserData& data) { data.programChange = 7; });
+    rig.controller->editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 7; });
     rig.stop();
     rig.start();
     CHECK (rig.controller->programFor (2) == 7);     // the player's
     CHECK (rig.controller->programFor (0) == 1);
 
     rig.controller->selectSong (2);
-    rig.controller->editSongData ([] (divague::SongUserData& data) { data.programChange = 0; });
+    rig.controller->editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 0; });
     rig.stop();
     rig.start();
     CHECK (rig.controller->programFor (2) == 1);     // back to the import's
@@ -598,7 +598,7 @@ TEST_CASE ("Controller: a control moved during a pass becomes automation; otherw
     CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), masterBefore, 1e-6);
     const auto* lane = controller.songData().findLane (0, "amp.master");
     REQUIRE (lane != nullptr);
-    CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.6f, false), 0.8, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (lane->points, 1.5, 0.6f, false), 0.8, 1e-6);
 
     // The edited tone is written to disk when the app closes.
     rig.stop();
@@ -645,10 +645,10 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
 
     // Give the tone another amp and an extra block while it sits in the slot: the slot gets a new chain.
     const auto before = controller.slotChain (1);
-    controller.editTone (lead, [] (divague::Tone& t)
+    controller.editTone (lead, [] (guitarrero::Tone& t)
     {
         t.findBlock ("amp")->choice = "clean-twin";
-        t.chain.push_back (divague::makeBlock (*divague::findBlockType ("delay"), t));
+        t.chain.push_back (guitarrero::makeBlock (*guitarrero::findBlockType ("delay"), t));
     });
     CHECK (rig.library->findTone (lead)->firstOfType ("amp")->choice == "clean-twin");
     REQUIRE (controller.slotChain (1) != nullptr);
@@ -685,7 +685,7 @@ TEST_CASE ("Controller: auditioning a tone borrows the live slot and gives it ba
     CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.11, 1e-6);
 
     // Editing the auditioned tone is heard at once.
-    controller.editTone (lead, [] (divague::Tone& t) { t.set ("amp.gain", 0.22f); });
+    controller.editTone (lead, [] (guitarrero::Tone& t) { t.set ("amp.gain", 0.22f); });
     CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.22, 1e-6);
 
     controller.endAudition();
@@ -897,14 +897,14 @@ TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone"
     CHECK (controller.stemMix (1).mute);
 
     // A fader is the colour its stem was imported with until the player picks another.
-    CHECK (controller.stemColour (0) == divague::noColour);
+    CHECK (controller.stemColour (0) == guitarrero::noColour);
     CHECK (controller.stemColour (1) == 0x2f6fe6);
-    CHECK (controller.stemColour (7) == divague::noColour);
+    CHECK (controller.stemColour (7) == guitarrero::noColour);
     mix.colour = 0xe63cc8;
     controller.setStemMix (1, mix);
     CHECK (controller.stemColour (1) == 0xe63cc8);
     CHECK (controller.stemMix (1).mute);
-    mix.colour = divague::noColour;
+    mix.colour = guitarrero::noColour;
     controller.setStemMix (1, mix);
     CHECK (controller.stemColour (1) == 0x2f6fe6);
 
@@ -947,7 +947,7 @@ TEST_CASE ("Controller: tuning silences the guitar and gives the tone back after
 
     controller.setTuning (true);
     CHECK (controller.isTuning());
-    CHECK (controller.liveSlot() == divague::ToneRack::noSlot);
+    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
 
     // The tuner hears the guitar even though the audience does not.
     constexpr int block = 512;
@@ -1067,7 +1067,7 @@ TEST_CASE ("Library: notices files changed by another program, but not its own w
     // Its own edits are not news to it.
     const auto id = library.createTone ("Mine", "clean-twin");
     library.createSetlist ("Set");
-    divague::SongUserData data;
+    guitarrero::SongUserData data;
     data.programChange = 4;
     library.saveUserData ("a", data);
     CHECK (! library.changedOutside());
@@ -1123,7 +1123,7 @@ TEST_CASE ("SyncService: on the server's own machine there is nothing to sync")
     const auto outcome = syncAndWait (app, "127.0.0.1:" + juce::String (testPort + 2), server.pairingCode());
     CHECK (outcome.succeeded);
     CHECK (outcome.message.containsIgnoreCase ("server's own"));
-    CHECK (! shared.folder.getChildFile (".divague/conflicts").exists());
+    CHECK (! shared.folder.getChildFile (".guitarrero/conflicts").exists());
 }
 
 TEST_CASE ("SyncService: with a server saved, syncing happens without being asked")
@@ -1182,7 +1182,7 @@ TEST_CASE ("Library: presets are given once and never put back or overwritten")
     CHECK (library.findTone ("reggae-lead") != nullptr);
     CHECK (library.findBoard ("metalcore-board") != nullptr);
     CHECK (library.findTone ("glass-clean")->name == "My own glass clean");      // the player's tone with that id is left alone
-    CHECK (library.tones().size() == divague::presetTones().size() + 1);
+    CHECK (library.tones().size() == guitarrero::presetTones().size() + 1);
 
     // Every board's tones are there to be found.
     for (const auto& board : library.boards())
@@ -1216,7 +1216,7 @@ TEST_CASE ("Library: a library that has the first presets is given only the ones
         library.deleteTone ("punk-crunch");
     }
     // As the first version of the presets left it.
-    temp.folder.getChildFile (".divague/presets.json").replaceWithText (R"({ "version": 1 })");
+    temp.folder.getChildFile (".guitarrero/presets.json").replaceWithText (R"({ "version": 1 })");
 
     Library library (temp.folder);
     library.scan();
@@ -1225,7 +1225,7 @@ TEST_CASE ("Library: a library that has the first presets is given only the ones
     REQUIRE (library.findTone ("reggae-skank") != nullptr);
     CHECK (library.findTone ("reggae-skank")->style == "Reggae");
     CHECK (library.findTone ("punk-crunch") == nullptr);        // deleted by the player, and not a new one
-    CHECK (library.tones().size() == divague::presetTones().size() - 1);
+    CHECK (library.tones().size() == guitarrero::presetTones().size() - 1);
 }
 
 TEST_CASE ("Library: pedalboards can be created, changed and deleted")
@@ -1260,7 +1260,7 @@ TEST_CASE ("Library: pedalboards can be created, changed and deleted")
 
     // Boards sync like the rest of the library.
     DiskSyncStorage storage (temp.folder, "Test");
-    divague::SyncIndex index;
+    guitarrero::SyncIndex index;
     REQUIRE (storage.index (index));
     CHECK (index.find ("boards/live-rig-2.json") != nullptr);
 }
@@ -1293,7 +1293,7 @@ TEST_CASE ("Controller: a board saved in one song is recalled in another")
     controller.selectSong (1);
     CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
     controller.selectSlot (3);
-    controller.editSongData ([] (divague::SongUserData& data) { data.slots[1].colour = 0x00e0d6; });
+    controller.editSongData ([] (guitarrero::SongUserData& data) { data.slots[1].colour = 0x00e0d6; });
     controller.loadBoard (id);
     CHECK (controller.songData().slots[1].colour == 0x00e0d6);     // the board brings tones and levels, not colours
     CHECK (controller.slotTone (0)->id == "reggae-rhythm");
@@ -1352,7 +1352,7 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
     runAudio (*rig.host, 0.2);
     const auto* lane = controller.songData().findLane (0, "delay.mix");
     REQUIRE (lane != nullptr);
-    CHECK_NEAR (divague::valueAt (lane->points, 1.5, 0.22f, false), 0.5, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (lane->points, 1.5, 0.22f, false), 0.5, 1e-6);
 
     // An empty slot, a tone without a mod control, and nonsense slots have no strip.
     controller.assignTone (3, {});
@@ -1362,18 +1362,18 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
     controller.setModPosition (-1, 0.5f);
 
     // Choosing another control, or none, in the tone builder is followed at once.
-    controller.editTone ("metalcore-lead", [] (divague::Tone& tone) { tone.mod = { "amp.gain", 0.2f, 0.8f }; });
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.mod = { "amp.gain", 0.2f, 0.8f }; });
     CHECK (controller.mod (0).name == "Amp Gain");
     controller.setModPosition (0, 0.5f);
     CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.5, 1e-6);
-    controller.editTone ("metalcore-lead", [] (divague::Tone& tone) { tone.mod = {}; });
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.mod = {}; });
     CHECK (! controller.mod (0).available);
 
     // A mod control whose block has been removed from the chain simply goes quiet.
-    controller.editTone ("metalcore-lead", [] (divague::Tone& tone)
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone)
     {
         tone.mod = { "delay.mix", 0.0f, 1.0f };
-        tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(), [] (const divague::BlockState& b) { return b.id == "delay"; }), tone.chain.end());
+        tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(), [] (const guitarrero::BlockState& b) { return b.id == "delay"; }), tone.chain.end());
     });
     CHECK (! controller.mod (0).available);
 }
@@ -1431,5 +1431,5 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     controller.stop();
     runAudio (*rig.host, 0.2);
     REQUIRE (controller.songData().findLane (0, "delay.mix") != nullptr);
-    CHECK_NEAR (divague::valueAt (controller.songData().findLane (0, "delay.mix")->points, 1.6, 0.22f, false), 0.5, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (controller.songData().findLane (0, "delay.mix")->points, 1.6, 0.22f, false), 0.5, 1e-6);
 }

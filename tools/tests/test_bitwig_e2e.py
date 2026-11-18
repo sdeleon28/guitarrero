@@ -12,7 +12,7 @@ np = pytest.importorskip("numpy")
 sf = pytest.importorskip("soundfile")
 
 from conftest import RATE, TOOLS, dominant_frequency, read_json, tone, write_audio  # noqa: E402
-from divague_prep.cli import main  # noqa: E402
+from guitarrero_prep.cli import main  # noqa: E402
 
 BPM = 120.0  # 2 beats per second
 
@@ -496,14 +496,14 @@ def test_errors_are_reported_without_traceback(tmp_path, library, capsys):
 
 def test_list_and_module_entry_point(tmp_path, library, stems_dir):
     run_two_songs(tmp_path, library, stems_dir)
-    result = subprocess.run([sys.executable, "-m", "divague_prep", "list", "--library", str(library)],
+    result = subprocess.run([sys.executable, "-m", "guitarrero_prep", "list", "--library", str(library)],
                             cwd=TOOLS, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "Songs (2):" in result.stdout and "Setlists (1):" in result.stdout
     assert "cancion-n-1  Canción Nº 1  [120 bpm, 0:04, 2 sections, 2 stems]" in result.stdout
     assert "setlist-niceto  Setlist Niceto: cancion-n-1, self-esteem" in result.stdout
 
-    result = subprocess.run([sys.executable, "-m", "divague_prep", "--help"],
+    result = subprocess.run([sys.executable, "-m", "guitarrero_prep", "--help"],
                             cwd=TOOLS, capture_output=True, text=True)
     assert result.returncode == 0
     for command in ("bitwig", "stems", "split", "list"):

@@ -64,14 +64,14 @@ private:
     void refresh();
     void rebuildStems();
 
-    /// Offers the colours for a fader; apply gets the choice, or divague::noColour for the one it comes with.
+    /// Offers the colours for a fader; apply gets the choice, or guitarrero::noColour for the one it comes with.
     void chooseColour (MixerStrip& strip, std::uint32_t current, std::function<void (std::uint32_t)> apply);
 
     Controller& controller;
 
     Caption backingCaption { "Backing" }, guitarsCaption { "Guitars" };
     juce::OwnedArray<MixerStrip> stemStrips;
-    std::array<MixerStrip, (size_t) divague::ToneRack::numSlots> toneStrips;
+    std::array<MixerStrip, (size_t) guitarrero::ToneRack::numSlots> toneStrips;
     MixerStrip groupStrip;
 
     juce::String note;                  // why there is nothing to mix, or nothing to hear of it

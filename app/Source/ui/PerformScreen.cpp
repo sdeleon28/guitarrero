@@ -1,6 +1,6 @@
 #include "PerformScreen.h"
 
-using divague::ToneRack;
+using guitarrero::ToneRack;
 
 namespace
 {
@@ -9,7 +9,7 @@ namespace
 
     /// A section's name as shown. A song imported from Bitwig opens with the
     /// marker that names the song itself; on screen that stretch is the intro.
-    juce::String sectionLabel (const divague::Song& song, int index)
+    juce::String sectionLabel (const guitarrero::Song& song, int index)
     {
         const auto& name = song.sections[(size_t) index].name;
         if (index == 0 && (name == song.title || name.empty()) && song.sections.size() > 1)
@@ -32,17 +32,17 @@ void PadGrid::rebuild()
     // A new song starts at the finest zoom that fits; a zoom chosen by hand is kept within a song.
     if (laidOutSong != song.id || ! zoomedByHand)
     {
-        barsEach = divague::fitBarsPerPad (song, largestPadCount);
+        barsEach = guitarrero::fitBarsPerPad (song, largestPadCount);
         zoomedByHand = false;
         loopAnchor = -1;
     }
     laidOutSong = song.id;
-    pads = divague::buildPads (song, barsEach);
+    pads = guitarrero::buildPads (song, barsEach);
 
     switchSlots.assign (pads.size(), -1);
     for (const auto& change : controller.songData().switches)
     {
-        const int pad = divague::padAt (pads, change.beat);
+        const int pad = guitarrero::padAt (pads, change.beat);
         if (pad >= 0)
             switchSlots[(size_t) pad] = change.slot;
     }
@@ -54,18 +54,18 @@ void PadGrid::rebuild()
 
 bool PadGrid::canZoom (int direction) const noexcept
 {
-    return direction > 0 ? barsEach > divague::minBarsPerPad : barsEach < divague::maxBarsPerPad;
+    return direction > 0 ? barsEach > guitarrero::minBarsPerPad : barsEach < guitarrero::maxBarsPerPad;
 }
 
 void PadGrid::zoom (int direction)
 {
-    const int wanted = direction > 0 ? divague::finerBarsPerPad (barsEach) : divague::coarserBarsPerPad (barsEach);
+    const int wanted = direction > 0 ? guitarrero::finerBarsPerPad (barsEach) : guitarrero::coarserBarsPerPad (barsEach);
     if (wanted == barsEach)
         return;
     barsEach = wanted;
     zoomedByHand = true;
     laidOutSong = controller.song().id;
-    pads = divague::buildPads (controller.song(), barsEach);
+    pads = guitarrero::buildPads (controller.song(), barsEach);
     rebuild();
 }
 
@@ -109,9 +109,9 @@ int PadGrid::padAtPoint (juce::Point<int> point) const
 void PadGrid::tick()
 {
     ++blink;
-    const int playing = divague::padAt (pads, controller.position());
+    const int playing = guitarrero::padAt (pads, controller.position());
     const auto& transport = controller.session().transport();
-    const int pending = transport.hasPendingSeek() ? divague::padAt (pads, transport.pendingSeek()) : -1;
+    const int pending = transport.hasPendingSeek() ? guitarrero::padAt (pads, transport.pendingSeek()) : -1;
     const auto loop = controller.loop();
     const bool loopOn = controller.isLoopEnabled();
 
@@ -210,7 +210,7 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    controller.setLoop (divague::rangeOfPads (pads, loopAnchor, index));
+    controller.setLoop (guitarrero::rangeOfPads (pads, loopAnchor, index));
     selectingLoop = false;
     loopAnchor = -1;
     repaint();

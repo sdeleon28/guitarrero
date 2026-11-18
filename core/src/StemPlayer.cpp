@@ -1,10 +1,10 @@
-#include "divague/StemPlayer.h"
+#include "guitarrero/StemPlayer.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
-namespace divague
+namespace guitarrero
 {
 
 void StemPlayer::prepare (double newSampleRate) noexcept
@@ -113,4 +113,4 @@ void StemPlayer::render (const Transport::Span& span, float* outLeft, float* out
     wasPlaying = span.playing;
 }
 
-} // namespace divague
+} // namespace guitarrero

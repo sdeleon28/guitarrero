@@ -1,8 +1,8 @@
 #include "TestFramework.h"
 
-#include "divague/SongGrid.h"
+#include "guitarrero/SongGrid.h"
 
-using namespace divague;
+using namespace guitarrero;
 
 namespace
 {

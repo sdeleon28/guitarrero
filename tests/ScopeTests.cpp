@@ -1,10 +1,10 @@
 #include "TestFramework.h"
 #include "TestHelpers.h"
 
-#include "divague/Chain.h"
-#include "divague/Scope.h"
+#include "guitarrero/Chain.h"
+#include "guitarrero/Scope.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

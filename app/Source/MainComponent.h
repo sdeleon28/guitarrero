@@ -29,7 +29,7 @@ private:
 
     Controller& controller;
     SyncService& sync;
-    DivagueLookAndFeel lookAndFeel;
+    GuitarreroLookAndFeel lookAndFeel;
 
     std::array<juce::TextButton, (size_t) numScreens> railButtons;
     std::array<std::unique_ptr<juce::Component>, (size_t) numScreens> screens;

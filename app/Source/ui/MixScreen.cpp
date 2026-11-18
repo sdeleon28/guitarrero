@@ -1,7 +1,7 @@
 #include "MixScreen.h"
 
 
-using divague::ToneRack;
+using guitarrero::ToneRack;
 
 namespace
 {
@@ -13,11 +13,11 @@ namespace
 
     juce::String faderText (float position)
     {
-        return juce::String (divague::findBlockType ("volume")->params.front().text (position));
+        return juce::String (guitarrero::findBlockType ("volume")->params.front().text (position));
     }
 
     // The colours a fader can be given. The first eight are the ones the import
-    // gives stems by name (tools/divague_prep/core.py).
+    // gives stems by name (tools/guitarrero_prep/core.py).
     struct NamedColour { const char* name; std::uint32_t rgb; };
     const NamedColour palette[] = {
         { "Blue", 0x2f6fe6 }, { "Cyan", 0x00e0d6 }, { "Yellow", 0xf0d000 }, { "Light blue", 0x7ab8ff },
@@ -29,7 +29,7 @@ namespace
 
     juce::Colour stripColour (std::uint32_t rgb)
     {
-        return rgb == divague::noColour ? theme::faint : theme::sectionColour (rgb);
+        return rgb == guitarrero::noColour ? theme::faint : theme::sectionColour (rgb);
     }
 
     // How far up its travel a fader sits at a level in dB, for the scale beside it.
@@ -225,7 +225,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
                 return;
             chooseColour (toneStrips[(size_t) i], controller.songData().slots[(size_t) i].colour, [this, i] (std::uint32_t chosen)
             {
-                controller.editSongData ([i, chosen] (divague::SongUserData& data)
+                controller.editSongData ([i, chosen] (guitarrero::SongUserData& data)
                 {
                     if (i < (int) data.slots.size())
                         data.slots[(size_t) i].colour = chosen;
@@ -241,7 +241,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     {
         chooseColour (groupStrip, controller.songData().guitarColour, [this] (std::uint32_t chosen)
         {
-            controller.editSongData ([chosen] (divague::SongUserData& data) { data.guitarColour = chosen; });
+            controller.editSongData ([chosen] (guitarrero::SongUserData& data) { data.guitarColour = chosen; });
         });
     };
     addAndMakeVisible (groupStrip);
@@ -280,7 +280,7 @@ void MixScreen::chooseColour (MixerStrip& strip, std::uint32_t current, std::fun
     };
 
     juce::PopupMenu menu;
-    menu.addItem (1, "Automatic", true, current == divague::noColour);
+    menu.addItem (1, "Automatic", true, current == guitarrero::noColour);
     menu.addSeparator();
     const int count = (int) std::size (palette);
     for (int i = 0; i < count; ++i)
@@ -290,7 +290,7 @@ void MixScreen::chooseColour (MixerStrip& strip, std::uint32_t current, std::fun
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (target), [apply = std::move (apply), count] (int result)
     {
         if (result == 1)
-            apply (divague::noColour);
+            apply (guitarrero::noColour);
         else if (result >= 2 && result - 2 < count)
             apply (palette[result - 2].rgb);
     });
@@ -360,17 +360,17 @@ void MixScreen::refresh()
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
         const auto* tone = controller.slotTone (i);
-        const auto chosen = i < (int) data.slots.size() ? data.slots[(size_t) i].colour : divague::noColour;
+        const auto chosen = i < (int) data.slots.size() ? data.slots[(size_t) i].colour : guitarrero::noColour;
         auto& strip = toneStrips[(size_t) i];
         strip.setName (tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String ("None"));
-        strip.setTint (stripColour (chosen != divague::noColour ? chosen : guitarColour));
+        strip.setTint (stripColour (chosen != guitarrero::noColour ? chosen : guitarColour));
         if (! strip.isBeingDragged())
             strip.setValue (gainToFader (controller.slotFader (i)));
         strip.setDimmed (tone == nullptr);
         strip.setButton (slotLetters[i], tone != nullptr && i == controller.liveSlot());
     }
 
-    groupStrip.setTint (stripColour (data.guitarColour != divague::noColour ? data.guitarColour : guitarColour));
+    groupStrip.setTint (stripColour (data.guitarColour != guitarrero::noColour ? data.guitarColour : guitarColour));
     if (! groupStrip.isBeingDragged())
         groupStrip.setValue (gainToFader (controller.guitarFader()));
 

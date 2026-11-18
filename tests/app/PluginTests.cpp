@@ -71,7 +71,7 @@ TEST_CASE ("Plugin: the tone can be edited and its chain rebuilt while it plays"
     CHECK (levelDb (*processor) < before - 6.0);
 
     // Add a volume block at the end and turn it right down.
-    processor->edit ([] (divague::Tone& tone) { tone.chain.push_back (divague::makeBlock (*divague::findBlockType ("volume"), tone)); });
+    processor->edit ([] (guitarrero::Tone& tone) { tone.chain.push_back (guitarrero::makeBlock (*guitarrero::findBlockType ("volume"), tone)); });
     CHECK (processor->tone()->findBlock ("volume") != nullptr);
     CHECK_NEAR (processor->value ("amp.master"), 0.2, 1e-6);         // settings survive the rebuild
     processor->setValue ("volume.level", 0.0f);
@@ -115,7 +115,7 @@ TEST_CASE ("Plugin: a macro knob moves the control it is assigned to")
 
     // A knob with nothing assigned, or assigned to a block that has been removed, does no harm.
     processor->assignMacro ("gate.threshold", 0);
-    processor->edit ([] (divague::Tone& tone) { tone.chain.erase (tone.chain.begin()); });
+    processor->edit ([] (guitarrero::Tone& tone) { tone.chain.erase (tone.chain.begin()); });
     knobs[0]->setValue (0.6f);
     knobs[15]->setValue (0.2f);
     CHECK (levelDb (*processor) > -80.0);
@@ -127,11 +127,11 @@ TEST_CASE ("Plugin: a project recalls its tone exactly, macro assignments and al
     juce::MemoryBlock saved;
     {
         auto processor = makeProcessor (library.folder);
-        processor->edit ([] (divague::Tone& tone)
+        processor->edit ([] (guitarrero::Tone& tone)
         {
             tone.name = "Solo";
             tone.findBlock ("amp")->choice = "boogie-mark";
-            tone.chain.push_back (divague::makeBlock (*divague::findBlockType ("delay"), tone));
+            tone.chain.push_back (guitarrero::makeBlock (*guitarrero::findBlockType ("delay"), tone));
         });
         processor->setValue ("delay.mix", 0.6f);
         processor->assignMacro ("delay.mix", 2);
@@ -218,7 +218,7 @@ TEST_CASE ("Plugin: tones go to and come from the library, and the project keeps
     processor->loadFromLibrary ("rehearsal-lead");
 
     // A tone made in the project becomes available everywhere once saved as new.
-    processor->edit ([] (divague::Tone& tone) { tone.chain.push_back (divague::makeBlock (*divague::findBlockType ("reverb"), tone)); });
+    processor->edit ([] (guitarrero::Tone& tone) { tone.chain.push_back (guitarrero::makeBlock (*guitarrero::findBlockType ("reverb"), tone)); });
     processor->saveAsNew ("Studio Lead");
     CHECK (processor->linkedTone() == "studio-lead");
     CHECK (processor->link() == ToneProcessor::Link::same);

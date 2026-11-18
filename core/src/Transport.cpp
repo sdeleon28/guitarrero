@@ -1,9 +1,9 @@
-#include "divague/Transport.h"
+#include "guitarrero/Transport.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -231,4 +231,4 @@ Transport::Span Transport::advance (int maxSamples, double splitAtBeat) noexcept
     return span;
 }
 
-} // namespace divague
+} // namespace guitarrero

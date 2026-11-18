@@ -1,4 +1,4 @@
-#include "divague/Tone.h"
+#include "guitarrero/Tone.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include "JsonUtil.h"
 #include "blocks/Blocks.h"
 
-namespace divague
+namespace guitarrero
 {
 
 using jsonutil::Json;
@@ -406,4 +406,4 @@ std::string toJson (const Tone& tone)
     return jsonutil::write (doc);
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -1,10 +1,10 @@
-#include "divague/Presets.h"
+#include "guitarrero/Presets.h"
 
 #include <cmath>
 
-#include "divague/Song.h"
+#include "guitarrero/Song.h"
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -253,4 +253,4 @@ int presetIntroducedIn (const std::string& id) noexcept
     return id == "reggae-skank" ? 2 : 1;
 }
 
-} // namespace divague
+} // namespace guitarrero

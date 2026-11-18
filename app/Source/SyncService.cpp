@@ -58,7 +58,7 @@ namespace
         return true;
     }
 
-    juce::String describe (const divague::SyncResult& result)
+    juce::String describe (const guitarrero::SyncResult& result)
     {
         if (! result.reachedHost)
             return "Could not reach the other device.";
@@ -85,7 +85,7 @@ namespace
 class SyncService::Listener final : private juce::Thread
 {
 public:
-    Listener (SyncService& ownerToUse, int portToUse) : Thread ("Divague sync host"), owner (ownerToUse), port (portToUse)
+    Listener (SyncService& ownerToUse, int portToUse) : Thread ("Guitarrero sync host"), owner (ownerToUse), port (portToUse)
     {
         started = socket.createListener (port);
         if (started)
@@ -123,15 +123,15 @@ private:
 
     void serve (juce::StreamingSocket& connection, DiskSyncStorage& storage)
     {
-        divague::HttpRequest request;
+        guitarrero::HttpRequest request;
         std::string head, body;
         std::size_t expected = 0;
 
         const auto parse = [&request] (const std::string& data, std::size_t& bodySize)
         {
-            const int size = divague::parseHttpRequestHead (data, request);
+            const int size = guitarrero::parseHttpRequestHead (data, request);
             if (size > 0)
-                bodySize = divague::contentLength (request.headers);
+                bodySize = guitarrero::contentLength (request.headers);
             return size;
         };
 
@@ -139,8 +139,8 @@ private:
             return;
         request.body = std::move (body);
 
-        const auto response = divague::handleSyncRequest (request, storage, owner.hostKey.toStdString());
-        writeAll (connection, divague::toWire (response));
+        const auto response = guitarrero::handleSyncRequest (request, storage, owner.hostKey.toStdString());
+        writeAll (connection, guitarrero::toWire (response));
 
         const bool changed = (request.method == "PUT" || request.method == "DELETE") && response.status < 300;
         {
@@ -180,7 +180,7 @@ class SyncService::Client final : private juce::Thread
 public:
     Client (SyncService& ownerToUse, juce::String hostToUse, int portToUse, juce::String codeToUse,
             std::function<void (const juce::String&)> progressToUse, std::function<void (Outcome)> doneToUse)
-        : Thread ("Divague sync"), owner (ownerToUse), hostName (std::move (hostToUse)), port (portToUse),
+        : Thread ("Guitarrero sync"), owner (ownerToUse), hostName (std::move (hostToUse)), port (portToUse),
           code (std::move (codeToUse)), progress (std::move (progressToUse)), done (std::move (doneToUse))
     {
         startThread();
@@ -192,21 +192,21 @@ public:
     }
 
 private:
-    bool send (const divague::HttpRequest& request, divague::HttpResponse& response)
+    bool send (const guitarrero::HttpRequest& request, guitarrero::HttpResponse& response)
     {
         juce::StreamingSocket socket;
         if (! socket.connect (hostName, port, 5000))
             return false;
-        if (! writeAll (socket, divague::toWire (request, hostName.toStdString() + ":" + std::to_string (port))))
+        if (! writeAll (socket, guitarrero::toWire (request, hostName.toStdString() + ":" + std::to_string (port))))
             return false;
 
         std::string head, body;
         std::size_t expected = 0;
         const auto parse = [&response] (const std::string& data, std::size_t& bodySize)
         {
-            const int size = divague::parseHttpResponseHead (data, response);
+            const int size = guitarrero::parseHttpResponseHead (data, response);
             if (size > 0)
-                bodySize = divague::contentLength (response.headers);
+                bodySize = guitarrero::contentLength (response.headers);
             return size;
         };
 
@@ -219,21 +219,21 @@ private:
     void run() override
     {
         DiskSyncStorage here (owner.root, owner.deviceName);
-        divague::RemoteLibrary host ([this] (const divague::HttpRequest& request, divague::HttpResponse& response)
+        guitarrero::RemoteLibrary host ([this] (const guitarrero::HttpRequest& request, guitarrero::HttpResponse& response)
                                      { return send (request, response); },
                                      code.toStdString());
 
         // What the two libraries shared after the last sync with this host.
-        const auto baseFile = owner.root.getChildFile (".divague")
-                                  .getChildFile ("sync-" + juce::String (divague::slugify (hostName.toStdString())) + ".json");
-        divague::SyncBase base;
-        divague::parseSyncBase (baseFile.loadFileAsString().toStdString(), base);
+        const auto baseFile = owner.root.getChildFile (".guitarrero")
+                                  .getChildFile ("sync-" + juce::String (guitarrero::slugify (hostName.toStdString())) + ".json");
+        guitarrero::SyncBase base;
+        guitarrero::parseSyncBase (baseFile.loadFileAsString().toStdString(), base);
 
         juce::WeakReference<SyncService> weak (&owner);
 
         // On the server's own machine the app and the server share one folder:
         // there is nothing to sync, and the app picks changes up from the folder itself.
-        divague::SyncIndex theirs;
+        guitarrero::SyncIndex theirs;
         if (host.index (theirs) && theirs.device == owner.deviceName.toStdString()
             && theirs.library == owner.root.getFullPathName().toStdString())
         {
@@ -252,10 +252,10 @@ private:
         }
 
         const auto report = progress;
-        const auto result = divague::runSync (here, host, base, [&] (const divague::SyncStep& step, int index, int total)
+        const auto result = guitarrero::runSync (here, host, base, [&] (const guitarrero::SyncStep& step, int index, int total)
         {
-            const char* verb = step.action == divague::SyncAction::upload ? "Sending"
-                             : step.action == divague::SyncAction::download ? "Receiving" : "Removing";
+            const char* verb = step.action == guitarrero::SyncAction::upload ? "Sending"
+                             : step.action == guitarrero::SyncAction::download ? "Receiving" : "Removing";
             const juce::String line = juce::String (verb) + " " + juce::String (index + 1) + " of " + juce::String (total) + ": "
                                       + juce::String::fromUTF8 (step.path.c_str()).fromLastOccurrenceOf ("/", false, false);
             juce::MessageManager::callAsync ([weak, report, line]
@@ -269,7 +269,7 @@ private:
         if (result.reachedHost)
         {
             baseFile.getParentDirectory().createDirectory();
-            baseFile.replaceWithText (juce::String (divague::toJson (base)));
+            baseFile.replaceWithText (juce::String (guitarrero::toJson (base)));
         }
 
         Outcome outcome;

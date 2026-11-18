@@ -7,7 +7,7 @@
 #include "SyncService.h"
 #include "ui/ToneBuilder.h"
 
-class DivagueApplication final : public juce::JUCEApplication
+class GuitarreroApplication final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
@@ -32,7 +32,7 @@ public:
         const bool smokeTest = has ("--smoke-test");
 
         juce::PropertiesFile::Options options;
-        options.applicationName = "Divague";
+        options.applicationName = "Guitarrero";
         options.filenameSuffix = ".settings";
         options.osxLibrarySubFolder = "Application Support";
         options.millisecondsBeforeSaving = 800;
@@ -167,7 +167,7 @@ private:
     {
     public:
         MainWindow (Controller& controller, SyncService& sync, const juce::String& error)
-            : DocumentWindow ("Divague", theme::background, DocumentWindow::allButtons)
+            : DocumentWindow ("Guitarrero", theme::background, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent (controller, sync, error), true);
@@ -208,4 +208,4 @@ private:
     std::unique_ptr<MainWindow> window;
 };
 
-START_JUCE_APPLICATION (DivagueApplication)
+START_JUCE_APPLICATION (GuitarreroApplication)

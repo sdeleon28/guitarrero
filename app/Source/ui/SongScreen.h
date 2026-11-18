@@ -27,7 +27,7 @@ private:
     Caption tonesCaption { "Tones" }, programCaption { "Program change" },
             takeCaption { "Reference take" }, recordCaption { "Tone changes snap to" };
 
-    std::array<juce::TextButton, (size_t) divague::ToneRack::numSlots> toneButtons;
+    std::array<juce::TextButton, (size_t) guitarrero::ToneRack::numSlots> toneButtons;
 
     juce::TextButton boardsButton { "Boards" };
     juce::TextButton programDown { "-" }, programUp { "+" };

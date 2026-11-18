@@ -3,10 +3,10 @@
 #include <cmath>
 #include <cstdio>
 
-#include "divague/Biquad.h"
-#include "divague/Reverb.h"
+#include "guitarrero/Biquad.h"
+#include "guitarrero/Reverb.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -82,4 +82,4 @@ const BlockType& reverb()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

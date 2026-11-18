@@ -1,11 +1,11 @@
-#include "divague/SongData.h"
+#include "guitarrero/SongData.h"
 
 #include <algorithm>
 #include <cmath>
 
 #include "JsonUtil.h"
 
-namespace divague
+namespace guitarrero
 {
 
 using jsonutil::Json;
@@ -462,4 +462,4 @@ bool AutomationRecorder::finish (SongUserData& data, const std::function<float (
     return changed;
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -9,13 +9,13 @@
 #include <stdexcept>
 #include <vector>
 
-#include "divague/Chain.h"
-#include "divague/Tone.h"
+#include "guitarrero/Chain.h"
+#include "guitarrero/Tone.h"
 
 namespace helpers
 {
 
-inline std::string assetPath (const std::string& relative) { return std::string (DIVAGUE_ASSET_DIR) + "/" + relative; }
+inline std::string assetPath (const std::string& relative) { return std::string (GUITARRERO_ASSET_DIR) + "/" + relative; }
 
 inline std::string readFile (const std::string& path)
 {
@@ -66,14 +66,14 @@ inline float peak (const std::vector<float>& v)
 }
 
 /// Every capture and cabinet of the catalogue, loaded once for all tests.
-inline const divague::Resources& resources()
+inline const guitarrero::Resources& resources()
 {
-    static divague::Resources shared;
+    static guitarrero::Resources shared;
     static const bool loaded = []
     {
-        for (const auto& amp : divague::ampCatalogue())
+        for (const auto& amp : guitarrero::ampCatalogue())
             shared.addCapture (amp.id, readFile (assetPath (std::string ("models/") + amp.asset + ".nam")));
-        for (const auto& cab : divague::cabCatalogue())
+        for (const auto& cab : guitarrero::cabCatalogue())
             shared.addCabinet (cab.id, readFloats (assetPath (std::string ("cabs/processed/") + cab.asset + ".f32")), 48000.0);
         return true;
     }();
@@ -82,13 +82,13 @@ inline const divague::Resources& resources()
 }
 
 /// The chain of a tone, ready to play.
-inline std::shared_ptr<divague::Chain> buildChain (const divague::Tone& tone, double sampleRate = 48000.0)
+inline std::shared_ptr<guitarrero::Chain> buildChain (const guitarrero::Tone& tone, double sampleRate = 48000.0)
 {
-    return divague::Chain::build (tone, resources(), sampleRate);
+    return guitarrero::Chain::build (tone, resources(), sampleRate);
 }
 
 /// Runs a signal through a chain in blocks, as the rack does.
-inline void runChain (divague::Chain& chain, const std::vector<float>& in, std::vector<float>& left, std::vector<float>& right,
+inline void runChain (guitarrero::Chain& chain, const std::vector<float>& in, std::vector<float>& left, std::vector<float>& right,
                       double beatsPerSample = 0.0, double startBeat = 0.0)
 {
     left.resize (in.size());

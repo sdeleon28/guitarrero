@@ -4,12 +4,12 @@
 #include <chrono>
 #include <set>
 
-#include "divague/AmpModel.h"
-#include "divague/Compressor.h"
-#include "divague/Song.h"
-#include "divague/Stutter.h"
+#include "guitarrero/AmpModel.h"
+#include "guitarrero/Compressor.h"
+#include "guitarrero/Song.h"
+#include "guitarrero/Stutter.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

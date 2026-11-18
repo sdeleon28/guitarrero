@@ -1,9 +1,9 @@
-#include "divague/Scope.h"
+#include "guitarrero/Scope.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 // --- ScopeTap -----------------------------------------------------------------
@@ -133,4 +133,4 @@ void SpectrumAnalyser::analyse (const float* samples, double sampleRate, double 
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

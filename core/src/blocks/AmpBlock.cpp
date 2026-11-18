@@ -2,11 +2,11 @@
 
 #include <cmath>
 
-#include "divague/AmpModel.h"
-#include "divague/Biquad.h"
-#include "divague/Catalogue.h"
+#include "guitarrero/AmpModel.h"
+#include "guitarrero/Biquad.h"
+#include "guitarrero/Catalogue.h"
 
-namespace divague
+namespace guitarrero
 {
 
 const std::vector<AmpInfo>& ampCatalogue()
@@ -156,4 +156,4 @@ const BlockType& amp()
 }
 
 } // namespace blocks
-} // namespace divague
+} // namespace guitarrero

@@ -1,4 +1,4 @@
-#include "divague/CabConvolver.h"
+#include "guitarrero/CabConvolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
  #include <Accelerate/Accelerate.h>
 #endif
 
-namespace divague
+namespace guitarrero
 {
 
 void CabConvolver::setImpulseResponse (const float* ir, int numSamples, double irSampleRate)
@@ -102,4 +102,4 @@ void CabConvolver::process (float* data, int numSamples) noexcept
         std::memmove (history.data(), history.data() + numSamples, (size_t) past * sizeof (float));
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -4,9 +4,9 @@
 #include <chrono>
 #include <memory>
 
-#include "divague/ToneRack.h"
+#include "guitarrero/ToneRack.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

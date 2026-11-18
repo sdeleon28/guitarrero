@@ -2,9 +2,9 @@
 
 #include <cmath>
 
-#include "divague/Biquad.h"
+#include "guitarrero/Biquad.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -57,4 +57,4 @@ const BlockType& volume()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

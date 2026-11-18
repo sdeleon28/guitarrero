@@ -1,4 +1,4 @@
-# Divague build recipes. Run `just` to list them.
+# Guitarrero build recipes. Run `just` to list them.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -6,16 +6,16 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 config := "Release"
 
 # Apple development team used to sign the iOS app (override: just team=XXXXXXXXXX ios-deploy)
-team := env_var_or_default("DIVAGUE_TEAM", "83M987DC28")
+team := env_var_or_default("GUITARRERO_TEAM", "83M987DC28")
 
 # iOS build configuration
 ios_config := "Release"
 
-bundle_id := "com.sdeleon.divague"
+bundle_id := "com.sdeleon.guitarrero"
 desktop_dir := "build/macos"
 ios_dir := "build/ios"
-mac_app := desktop_dir / "app/Divague_artefacts" / config / "Divague.app"
-ios_app := ios_dir / "app/Divague_artefacts" / ios_config / "Divague.app"
+mac_app := desktop_dir / "app/Guitarrero_artefacts" / config / "Guitarrero.app"
+ios_app := ios_dir / "app/Guitarrero_artefacts" / ios_config / "Guitarrero.app"
 
 # List the available recipes
 default:
@@ -37,44 +37,44 @@ build: _configured
 
 # Build and run the unit tests (optionally only those whose name contains FILTER)
 test filter="": _configured
-    cmake --build {{desktop_dir}} --target divague_tests
-    {{desktop_dir}}/tests/divague_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
+    cmake --build {{desktop_dir}} --target guitarrero_tests
+    {{desktop_dir}}/tests/guitarrero_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
 
 # Build and run the app-level tests: library files, sync over the network, the controller
 test-app filter="": _configured
-    cmake --build {{desktop_dir}} --target divague_app_tests
-    {{desktop_dir}}/app/divague_app_tests_artefacts/{{config}}/divague_app_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
+    cmake --build {{desktop_dir}} --target guitarrero_app_tests
+    {{desktop_dir}}/app/guitarrero_app_tests_artefacts/{{config}}/guitarrero_app_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
 
 # Build and run the plugin's tests: its state, macro knobs and link to the library
 test-plugin filter="": _configured
-    cmake --build {{desktop_dir}} --target divague_plugin_tests
-    {{desktop_dir}}/app/divague_plugin_tests_artefacts/{{config}}/divague_plugin_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
+    cmake --build {{desktop_dir}} --target guitarrero_plugin_tests
+    {{desktop_dir}}/app/guitarrero_plugin_tests_artefacts/{{config}}/guitarrero_plugin_tests {{ if filter == "" { "" } else { "'" + filter + "'" } }}
 
 # Build the tone builder plugin (VST3 and AU) and put it where DAWs look for plugins
 plugin-install: _configured
-    cmake --build {{desktop_dir}} --target DivagueTone_VST3 DivagueTone_AU
+    cmake --build {{desktop_dir}} --target GuitarreroTone_VST3 GuitarreroTone_AU
     mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3" "$HOME/Library/Audio/Plug-Ins/Components"
-    rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Divague Tone.component"
-    cp -R "{{desktop_dir}}/plugin/DivagueTone_artefacts/{{config}}/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/"
-    cp -R "{{desktop_dir}}/plugin/DivagueTone_artefacts/{{config}}/AU/Divague Tone.component" "$HOME/Library/Audio/Plug-Ins/Components/"
-    codesign --force --deep --sign - "$HOME/Library/Audio/Plug-Ins/VST3/Divague Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Divague Tone.component"
-    @echo "installed Divague Tone; rescan plugins in your DAW"
+    rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Guitarrero Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Guitarrero Tone.component"
+    cp -R "{{desktop_dir}}/plugin/GuitarreroTone_artefacts/{{config}}/VST3/Guitarrero Tone.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/"
+    cp -R "{{desktop_dir}}/plugin/GuitarreroTone_artefacts/{{config}}/AU/Guitarrero Tone.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+    codesign --force --deep --sign - "$HOME/Library/Audio/Plug-Ins/VST3/Guitarrero Tone.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Guitarrero Tone.component"
+    @echo "installed Guitarrero Tone; rescan plugins in your DAW"
 
 # Build and launch the macOS app
 run: _configured
-    cmake --build {{desktop_dir}} --target Divague
+    cmake --build {{desktop_dir}} --target Guitarrero
     open {{mac_app}}
 
 # Render one screen (play, mix, song, setlists, tones, tuner, settings) to a PNG without opening a window
 snapshot file="build/ui.png" screen="play": _configured
-    cmake --build {{desktop_dir}} --target Divague
-    {{mac_app}}/Contents/MacOS/Divague --snapshot {{file}} --screen {{screen}}
+    cmake --build {{desktop_dir}} --target Guitarrero
+    {{mac_app}}/Contents/MacOS/Guitarrero --snapshot {{file}} --screen {{screen}}
     @echo "wrote {{file}}"
 
 # Start the real app on the real audio device for a few seconds, silent, and report how it ran
 smoke: _configured
-    cmake --build {{desktop_dir}} --target Divague
-    {{mac_app}}/Contents/MacOS/Divague --smoke-test
+    cmake --build {{desktop_dir}} --target Guitarrero
+    {{mac_app}}/Contents/MacOS/Guitarrero --smoke-test
 
 # Generate the Xcode project for iOS
 ios-configure:
@@ -83,12 +83,12 @@ ios-configure:
         -DCMAKE_OSX_SYSROOT=iphoneos \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
-        -DDIVAGUE_BUILD_TESTS=OFF \
-        -DDIVAGUE_DEVELOPMENT_TEAM={{team}}
+        -DGUITARRERO_BUILD_TESTS=OFF \
+        -DGUITARRERO_DEVELOPMENT_TEAM={{team}}
 
 # Build the iOS app for the connected device
 ios-build: _ios_configured
-    env -u SDKROOT xcodebuild -project {{ios_dir}}/Divague.xcodeproj -target Divague -configuration {{ios_config}} \
+    env -u SDKROOT xcodebuild -project {{ios_dir}}/Guitarrero.xcodeproj -target Guitarrero -configuration {{ios_config}} \
         -destination "id=$(just _device)" -allowProvisioningUpdates build \
         | (grep -E "error:|warning: unable|BUILD|Signing Identity|Provisioning Profile" || true)
     @test -d {{ios_app}} || (echo "build failed: {{ios_app}} is missing" && exit 1)
@@ -107,34 +107,34 @@ ios-console:
 
 # Open the iOS project in Xcode
 ios-xcode: _ios_configured
-    open {{ios_dir}}/Divague.xcodeproj
+    open {{ios_dir}}/Guitarrero.xcodeproj
 
-server_bin := desktop_dir / "app/divague-server_artefacts" / config / "divague-server"
-server_agent := env_var('HOME') / "Library/LaunchAgents/com.sdeleon.divague-server.plist"
+server_bin := desktop_dir / "app/guitarrero-server_artefacts" / config / "guitarrero-server"
+server_agent := env_var('HOME') / "Library/LaunchAgents/com.sdeleon.guitarrero-server.plist"
 
 # Run the tone server in this terminal: it serves the library to the app on other devices (Ctrl-C stops it)
 server *args: _configured
-    cmake --build {{desktop_dir}} --target divague-server
+    cmake --build {{desktop_dir}} --target guitarrero-server
     {{server_bin}} {{args}}
 
 # Have the tone server start by itself whenever you log in to this Mac (undo with `just server-uninstall`)
 server-install: _configured
-    cmake --build {{desktop_dir}} --target divague-server
-    mkdir -p "$HOME/Library/Application Support/Divague" "$HOME/Library/Logs"
-    cp {{server_bin}} "$HOME/Library/Application Support/Divague/divague-server"
-    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict>' '<key>Label</key><string>com.sdeleon.divague-server</string>' "<key>ProgramArguments</key><array><string>$HOME/Library/Application Support/Divague/divague-server</string></array>" '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>' "<key>StandardOutPath</key><string>$HOME/Library/Logs/divague-server.log</string>" "<key>StandardErrorPath</key><string>$HOME/Library/Logs/divague-server.log</string>" '</dict></plist>' > "{{server_agent}}"
+    cmake --build {{desktop_dir}} --target guitarrero-server
+    mkdir -p "$HOME/Library/Application Support/Guitarrero" "$HOME/Library/Logs"
+    cp {{server_bin}} "$HOME/Library/Application Support/Guitarrero/guitarrero-server"
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict>' '<key>Label</key><string>com.sdeleon.guitarrero-server</string>' "<key>ProgramArguments</key><array><string>$HOME/Library/Application Support/Guitarrero/guitarrero-server</string></array>" '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>' "<key>StandardOutPath</key><string>$HOME/Library/Logs/guitarrero-server.log</string>" "<key>StandardErrorPath</key><string>$HOME/Library/Logs/guitarrero-server.log</string>" '</dict></plist>' > "{{server_agent}}"
     launchctl unload "{{server_agent}}" 2>/dev/null || true
     launchctl load "{{server_agent}}"
-    @sleep 1 && echo "running; address and pairing code:" && tail -5 "$HOME/Library/Logs/divague-server.log"
+    @sleep 1 && echo "running; address and pairing code:" && tail -5 "$HOME/Library/Logs/guitarrero-server.log"
 
 # Stop the tone server from starting at login
 server-uninstall:
     launchctl unload "{{server_agent}}" 2>/dev/null || true
     rm -f "{{server_agent}}"
 
-# Prepare songs for the library, e.g. `just prep bitwig ~/Music/Divague/bitwig/Set.json --stems ~/bounces` (run `just prep --help`)
+# Prepare songs for the library, e.g. `just prep bitwig ~/Music/Guitarrero/bitwig/Set.json --stems ~/bounces` (run `just prep --help`)
 prep *args:
-    cd tools && python3 -m divague_prep {{args}}
+    cd tools && python3 -m guitarrero_prep {{args}}
 
 # Run the song preparation tool's tests (needs numpy, soundfile and pytest)
 prep-test:
@@ -156,13 +156,13 @@ _configured:
     @test -f {{desktop_dir}}/build.ninja || just config={{config}} configure
 
 _ios_configured:
-    @test -d {{ios_dir}}/Divague.xcodeproj || just team={{team}} ios-configure
+    @test -d {{ios_dir}}/Guitarrero.xcodeproj || just team={{team}} ios-configure
 
-# UDID of the single connected device (override with DIVAGUE_DEVICE)
+# UDID of the single connected device (override with GUITARRERO_DEVICE)
 _device:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ -n "${DIVAGUE_DEVICE:-}" ]; then echo "$DIVAGUE_DEVICE"; exit 0; fi
+    if [ -n "${GUITARRERO_DEVICE:-}" ]; then echo "$GUITARRERO_DEVICE"; exit 0; fi
     json="$(mktemp)"
     xcrun devicectl list devices --json-output "$json" > /dev/null 2>&1
     python3 - "$json" <<'PY'
@@ -170,7 +170,7 @@ _device:
     devices = json.load(open(sys.argv[1]))["result"]["devices"]
     devices = [d for d in devices if d.get("connectionProperties", {}).get("tunnelState") != "unavailable"]
     if len(devices) != 1:
-        sys.exit("Expected exactly one connected device, found %d. Set DIVAGUE_DEVICE to its UDID." % len(devices))
+        sys.exit("Expected exactly one connected device, found %d. Set GUITARRERO_DEVICE to its UDID." % len(devices))
     print(devices[0]["hardwareProperties"]["udid"])
     PY
     rm -f "$json"

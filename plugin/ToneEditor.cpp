@@ -107,7 +107,7 @@ void ToneEditor::refresh()
         const auto& tone = tones[(size_t) i];
         juce::String detail;
         if (const auto* amp = tone.firstOfType ("amp"))
-            if (const auto* option = divague::findBlockType ("amp")->findChoice (amp->choice))
+            if (const auto* option = guitarrero::findBlockType ("amp")->findChoice (amp->choice))
                 detail = text (option->name);
         detail += (detail.isEmpty() ? "" : "   ") + juce::String ((int) tone.chain.size()) + (tone.chain.size() == 1 ? " block" : " blocks");
         items.push_back ({ text (tone.name), detail, tone.id == processor.linkedTone() ? juce::String ("In use") : juce::String(), {}, false });

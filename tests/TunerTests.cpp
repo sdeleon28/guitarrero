@@ -1,9 +1,9 @@
 #include "TestFramework.h"
 #include "TestHelpers.h"
 
-#include "divague/Tuner.h"
+#include "guitarrero/Tuner.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

@@ -25,7 +25,7 @@ public:
 
     AudioHost& audio() noexcept { return host; }
     Library& library() noexcept { return lib; }
-    divague::Session& session() noexcept { return host.session(); }
+    guitarrero::Session& session() noexcept { return host.session(); }
 
     /// A setlist or the tone library was edited through the library directly:
     /// brings the song list, the program change list and the screens up to date.
@@ -43,7 +43,7 @@ public:
     void selectSetlist (const std::string& id);
 
     /// The songs of the current setlist in playing order (every song when no setlist is chosen).
-    std::vector<const divague::Song*> songList() const;
+    std::vector<const guitarrero::Song*> songList() const;
 
     /// Position of the current song in songList(), or -1 when no song is loaded.
     int songIndex() const noexcept { return currentIndex; }
@@ -54,11 +54,11 @@ public:
 
     /// The current song. With no song loaded this is an empty stand-in that
     /// still has tone slots, so the app is always a playable amp.
-    const divague::Song& song() const noexcept { return currentSong; }
-    const divague::SongUserData& songData() const noexcept { return currentData; }
+    const guitarrero::Song& song() const noexcept { return currentSong; }
+    const guitarrero::SongUserData& songData() const noexcept { return currentData; }
 
     /// Changes the current song's data, saves it and updates what is playing.
-    void editSongData (const std::function<void (divague::SongUserData&)>& edit);
+    void editSongData (const std::function<void (guitarrero::SongUserData&)>& edit);
 
     /// The program change that launches a song of the current list: its own
     /// (the player's, or else the one it was imported with), or its position;
@@ -75,9 +75,9 @@ public:
     /// A pad was tapped: starts playing from there, or while playing jumps there at the next bar line.
     void padTapped (double beat);
 
-    divague::BeatRange loop() const noexcept;
+    guitarrero::BeatRange loop() const noexcept;
     bool isLoopEnabled() const noexcept;
-    void setLoop (divague::BeatRange range);
+    void setLoop (guitarrero::BeatRange range);
     void setLoopEnabled (bool enabled);
 
     // --- tones ---------------------------------------------------------------
@@ -85,7 +85,7 @@ public:
     void selectSlot (int slot);
 
     /// The tone in a slot of the current song, or nullptr for an empty slot.
-    const divague::Tone* slotTone (int slot) const;
+    const guitarrero::Tone* slotTone (int slot) const;
     void assignTone (int slot, const std::string& toneId);
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
@@ -95,7 +95,7 @@ public:
     void setGuitarFader (float gain);
 
     /// The running chain of a slot, or nullptr for an empty slot.
-    std::shared_ptr<divague::Chain> slotChain (int slot) const;
+    std::shared_ptr<guitarrero::Chain> slotChain (int slot) const;
 
     /// Where a control of a slot stands right now, automation included. The
     /// key is "blockId.paramId", or "blockId.on" for a block's switch.
@@ -115,11 +115,11 @@ public:
     /// Changes a tone of the library: a control, or its chain (blocks added,
     /// removed, moved, given another variant). Heard at once wherever the tone
     /// is playing, and written to disk a moment later.
-    void editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit);
+    void editTone (const std::string& toneId, const std::function<void (guitarrero::Tone&)>& edit);
     void deleteTone (const std::string& toneId);
 
     /// The chain an auditioned tone is playing through.
-    std::shared_ptr<divague::Chain> auditionChain() const;
+    std::shared_ptr<guitarrero::Chain> auditionChain() const;
 
     // --- pedalboards ------------------------------------------------------------
 
@@ -179,11 +179,11 @@ public:
     Mode mode() const noexcept { return currentMode; }
     void setMode (Mode newMode);
     bool areStemsLoading() const noexcept { return stemsLoading; }
-    divague::StemMix stemMix (int stemIndex) const;
-    void setStemMix (int stemIndex, divague::StemMix mix);
+    guitarrero::StemMix stemMix (int stemIndex) const;
+    void setStemMix (int stemIndex, guitarrero::StemMix mix);
 
     /// The colour of a stem's fader: the player's choice, else the one the song
-    /// came with, else divague::noColour.
+    /// came with, else guitarrero::noColour.
     std::uint32_t stemColour (int stemIndex) const;
 
     // --- program change -----------------------------------------------------------
@@ -222,7 +222,7 @@ public:
 private:
     struct LaunchList
     {
-        std::vector<std::shared_ptr<const divague::PreparedSong>> songs;
+        std::vector<std::shared_ptr<const guitarrero::PreparedSong>> songs;
         std::vector<int> programs;       // each song's own program change, 0 for none
         std::vector<double> bpms;
     };
@@ -233,12 +233,12 @@ private:
     struct CachedChain
     {
         std::string shape;                  // the tone's blocks: ids, kinds and variants, in order
-        std::shared_ptr<divague::Chain> chain;
+        std::shared_ptr<guitarrero::Chain> chain;
     };
 
-    void loadSong (const divague::Song* songToLoad, bool alreadyInSession);
-    std::shared_ptr<const divague::PreparedSong> prepare (const divague::Song& song, const divague::SongUserData& data);
-    std::shared_ptr<divague::Chain> chainFor (const divague::Tone& tone, const std::string& use);
+    void loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession);
+    std::shared_ptr<const guitarrero::PreparedSong> prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data);
+    std::shared_ptr<guitarrero::Chain> chainFor (const guitarrero::Tone& tone, const std::string& use);
     void dropChains();
     void refreshModTargets();
     void pushSongToSession (bool reload);
@@ -249,8 +249,8 @@ private:
     void applyStemMix();
     void finishRecordingPass();
     void finishTake();
-    divague::SongUserData loadJamData() const;
-    int slotCount() const noexcept { return divague::ToneRack::numSlots; }
+    guitarrero::SongUserData loadJamData() const;
+    int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
 
     AudioHost& host;
     Library& lib;
@@ -258,8 +258,8 @@ private:
 
     std::string setlistId;
     int currentIndex = -1;
-    divague::Song currentSong;
-    divague::SongUserData currentData;
+    guitarrero::Song currentSong;
+    guitarrero::SongUserData currentData;
     bool dataDirty = false;
     int saveCountdown = 0;
 
@@ -270,7 +270,7 @@ private:
     bool tuning = false;
     int slotBeforeTuning = 0;
 
-    divague::AutomationRecorder recorder;
+    guitarrero::AutomationRecorder recorder;
     bool recordArmed = false;          // record was pressed while stopped: starts with playback
 
     bool takeArmed = false, takeAvailable = false, takeDirty = false;
@@ -292,12 +292,12 @@ private:
     {
         struct Target
         {
-            std::shared_ptr<divague::Chain> chain;
+            std::shared_ptr<guitarrero::Chain> chain;
             std::string key;
             int block = 0, param = 0;
-            divague::ModControl range;
+            guitarrero::ModControl range;
         };
-        std::array<Target, (size_t) divague::ToneRack::numSlots> slots;
+        std::array<Target, (size_t) guitarrero::ToneRack::numSlots> slots;
     };
 
     // Shared with the MIDI thread

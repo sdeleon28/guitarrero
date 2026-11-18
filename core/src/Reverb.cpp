@@ -1,9 +1,9 @@
-#include "divague/Reverb.h"
+#include "guitarrero/Reverb.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -100,4 +100,4 @@ void Reverb::process (const float* input, float* wetLeft, float* wetRight, int n
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

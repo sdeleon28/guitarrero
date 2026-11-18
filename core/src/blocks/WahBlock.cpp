@@ -4,9 +4,9 @@
 #include <cmath>
 #include <cstdio>
 
-#include "divague/Biquad.h"
+#include "guitarrero/Biquad.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -125,4 +125,4 @@ const BlockType& wah()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

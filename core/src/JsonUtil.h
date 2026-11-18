@@ -7,7 +7,7 @@
 
 #include "json.hpp"
 
-namespace divague::jsonutil
+namespace guitarrero::jsonutil
 {
 
 using Json = nlohmann::json;
@@ -69,4 +69,4 @@ inline Json startDocument (const std::string& extra)
 
 inline std::string write (const Json& doc) { return doc.dump (2) + "\n"; }
 
-} // namespace divague::jsonutil
+} // namespace guitarrero::jsonutil

@@ -2,7 +2,7 @@
 
 #include <juce_events/juce_events.h>
 
-#include "DivagueAssets.h"
+#include "GuitarreroAssets.h"
 
 #if JUCE_IOS
  #include "AudioRouting.h"
@@ -35,7 +35,7 @@ juce::String AudioHost::loadAssets()
     if (assetsLoaded)
         return {};
 
-    for (const auto& amp : divague::ampCatalogue())
+    for (const auto& amp : guitarrero::ampCatalogue())
     {
         int size = 0;
         const char* data = Assets::getNamedResource ((juce::String (amp.asset) + "_nam").toRawUTF8(), size);
@@ -44,7 +44,7 @@ juce::String AudioHost::loadAssets()
         bundled.addCapture (amp.id, std::string (data, (size_t) size));
     }
 
-    for (const auto& cab : divague::cabCatalogue())
+    for (const auto& cab : guitarrero::cabCatalogue())
     {
         int size = 0;
         const char* data = Assets::getNamedResource ((juce::String (cab.asset) + "_f32").toRawUTF8(), size);

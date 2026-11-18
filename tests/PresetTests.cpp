@@ -3,13 +3,13 @@
 
 #include <set>
 
-#include "divague/Pedalboard.h"
-#include "divague/Presets.h"
-#include "divague/Song.h"
-#include "divague/Sync.h"
-#include "divague/Tuner.h"
+#include "guitarrero/Pedalboard.h"
+#include "guitarrero/Presets.h"
+#include "guitarrero/Song.h"
+#include "guitarrero/Sync.h"
+#include "guitarrero/Tuner.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

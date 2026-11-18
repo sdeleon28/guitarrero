@@ -18,7 +18,7 @@ private:
     void refresh();
 
     ToneProcessor& processor;
-    DivagueLookAndFeel lookAndFeel;
+    GuitarreroLookAndFeel lookAndFeel;
 
     Caption libraryCaption { "Tone library" };
     RowList rows;

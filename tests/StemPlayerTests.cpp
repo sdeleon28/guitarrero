@@ -4,9 +4,9 @@
 #include <chrono>
 #include <memory>
 
-#include "divague/StemPlayer.h"
+#include "guitarrero/StemPlayer.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

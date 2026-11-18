@@ -1,9 +1,9 @@
-#include "divague/AudioClip.h"
+#include "guitarrero/AudioClip.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -93,4 +93,4 @@ void mixClip (const AudioClip& clip, double startFrame, double step,
              gainStart, gainEnd, envelopeStart, envelopeStep, outLeft, outRight, numSamples);
 }
 
-} // namespace divague
+} // namespace guitarrero

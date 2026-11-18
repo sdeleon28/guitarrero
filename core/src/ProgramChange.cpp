@@ -1,9 +1,9 @@
-#include "divague/ProgramChange.h"
+#include "guitarrero/ProgramChange.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 int songForProgram (const std::vector<int>& explicitPrograms, int program) noexcept
@@ -214,4 +214,4 @@ bool ClickLatencyMeter::finish() noexcept
     return true;
 }
 
-} // namespace divague
+} // namespace guitarrero

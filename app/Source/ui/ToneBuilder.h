@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Widgets.h"
-#include "divague/Chain.h"
-#include "divague/Tone.h"
+#include "guitarrero/Chain.h"
+#include "guitarrero/Tone.h"
 
 /// What a tone builder edits. The app implements it for a slot of the current
 /// song and for a tone of the library; the plugin implements it for the tone
@@ -13,7 +13,7 @@ public:
     virtual ~ToneHost() = default;
 
     /// The tone being edited, or nullptr when there is none.
-    virtual const divague::Tone* tone() const = 0;
+    virtual const guitarrero::Tone* tone() const = 0;
 
     /// Where a control stands right now ("blockId.paramId", or "blockId.on").
     virtual float value (const std::string& key) const = 0;
@@ -22,11 +22,11 @@ public:
     virtual void setValue (const std::string& key, float value) = 0;
 
     /// Changes the chain itself: a block added, removed, moved or given another variant.
-    virtual void edit (const std::function<void (divague::Tone&)>& change) = 0;
+    virtual void edit (const std::function<void (guitarrero::Tone&)>& change) = 0;
 
     /// The chain that is playing the tone, for the builder to show what a block is
     /// doing to the guitar; nullptr when the tone is not being played.
-    virtual std::shared_ptr<divague::Chain> chain() const { return nullptr; }
+    virtual std::shared_ptr<guitarrero::Chain> chain() const { return nullptr; }
 
     /// Whether a control is automated by the song, which the builder marks.
     virtual bool isAutomated (const std::string& /*key*/) const { return false; }
@@ -34,7 +34,7 @@ public:
     /// The one control of the tone that the mod strip and an expression pedal
     /// move. A host that has no use for it leaves these alone.
     virtual bool supportsMod() const { return false; }
-    virtual void setMod (const divague::ModControl& /*mod*/) {}
+    virtual void setMod (const guitarrero::ModControl& /*mod*/) {}
 
     /// Macro knobs a control can be assigned to (the plugin's host-automatable
     /// controls). None in the app.
@@ -80,7 +80,7 @@ private:
 
     struct Chip
     {
-        const divague::BlockType* type = nullptr;
+        const guitarrero::BlockType* type = nullptr;
         juce::Rectangle<float> bounds;
     };
 
@@ -108,7 +108,7 @@ private:
 
     // A drag in progress: an existing tile being moved, or a new block coming from the palette.
     int draggedTile = -1;
-    const divague::BlockType* draggedType = nullptr;
+    const guitarrero::BlockType* draggedType = nullptr;
     bool dragging = false;
     juce::Point<float> dragPosition;
 };

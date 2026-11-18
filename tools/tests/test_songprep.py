@@ -9,8 +9,8 @@ np = pytest.importorskip("numpy")
 sf = pytest.importorskip("soundfile")
 
 from conftest import RATE, read_json, tone, write_audio  # noqa: E402
-from divague_prep import core, separate, songprep  # noqa: E402
-from divague_prep.cli import main  # noqa: E402
+from guitarrero_prep import core, separate, songprep  # noqa: E402
+from guitarrero_prep.cli import main  # noqa: E402
 
 HAVE_LIBROSA = importlib.util.find_spec("librosa") is not None
 HAVE_DEMUCS = importlib.util.find_spec("demucs") is not None
@@ -112,7 +112,7 @@ def test_split_with_real_demucs(tmp_path, library):
 # ---------------------------------------------------------------- autodetection
 
 def test_label_segments_groups_similar_vectors():
-    from divague_prep import autodetect
+    from guitarrero_prep import autodetect
     a, b = np.array([1.0, 0.0, 0.2]), np.array([0.0, 1.0, -0.3])
     assert autodetect.label_segments(np.stack([a, b, a * 3, b + 0.05, -a])) == [0, 1, 0, 1, 2]
     assert [autodetect.label_name(n) for n in (0, 1, 25, 26)] == ["A", "B", "Z", "A2"]
@@ -140,7 +140,7 @@ def click_song(bpm=120.0, bars=32, lead_in=0.25, rate=22050):
 
 @needs_librosa
 def test_detect_tempo_and_first_beat():
-    from divague_prep import autodetect
+    from guitarrero_prep import autodetect
     y, rate = click_song()
     bpm, first = autodetect.detect_tempo(y, rate)
     assert bpm == round(bpm, 2)
@@ -153,7 +153,7 @@ def test_detect_tempo_and_first_beat():
 
 @needs_librosa
 def test_detect_structure_is_bar_aligned_and_labelled():
-    from divague_prep import autodetect
+    from guitarrero_prep import autodetect
     y, rate = click_song()
     sections = autodetect.detect_structure(y, rate, 120.0, 0.25, 4.0, 128.0)
     assert sections[0]["name"] == "A" and sections[0]["beat"] == 0.0

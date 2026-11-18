@@ -1,4 +1,4 @@
-#include "divague/Sync.h"
+#include "guitarrero/Sync.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -7,7 +7,7 @@
 
 #include "JsonUtil.h"
 
-namespace divague
+namespace guitarrero
 {
 
 using jsonutil::Json;
@@ -533,7 +533,7 @@ std::string toWire (const HttpResponse& response)
 
 HttpResponse handleSyncRequest (const HttpRequest& request, SyncStorage& library, const std::string& pairingKey)
 {
-    const auto key = request.headers.find ("x-divague-key");
+    const auto key = request.headers.find ("x-guitarrero-key");
     if (pairingKey.empty() || key == request.headers.end() || key->second != pairingKey)
         return plainResponse (401, "Wrong pairing code.");
 
@@ -565,14 +565,14 @@ HttpResponse handleSyncRequest (const HttpRequest& request, SyncStorage& library
         if (! library.read (path, response.body, modified))
             return plainResponse (404);
         response.headers["content-type"] = "application/octet-stream";
-        response.headers["x-divague-modified"] = std::to_string (modified);
+        response.headers["x-guitarrero-modified"] = std::to_string (modified);
         return response;
     }
 
     if (request.method == "PUT")
     {
         std::int64_t modified = 0;
-        if (const auto it = request.headers.find ("x-divague-modified"); it != request.headers.end())
+        if (const auto it = request.headers.find ("x-guitarrero-modified"); it != request.headers.end())
             modified = std::strtoll (it->second.c_str(), nullptr, 10);
         return plainResponse (library.write (path, request.body, modified) ? 204 : 500);
     }
@@ -592,7 +592,7 @@ RemoteLibrary::RemoteLibrary (HttpTransport transportToUse, std::string pairingK
 
 bool RemoteLibrary::send (HttpRequest& request, HttpResponse& response)
 {
-    request.headers["x-divague-key"] = key;
+    request.headers["x-guitarrero-key"] = key;
     status = 0;
     if (! transport || ! transport (request, response))
         return false;
@@ -621,7 +621,7 @@ bool RemoteLibrary::read (const std::string& path, std::string& data, std::int64
         return false;
 
     data = std::move (response.body);
-    if (const auto it = response.headers.find ("x-divague-modified"); it != response.headers.end())
+    if (const auto it = response.headers.find ("x-guitarrero-modified"); it != response.headers.end())
         modified = std::strtoll (it->second.c_str(), nullptr, 10);
     else if (const auto known = modifiedTimes.find (path); known != modifiedTimes.end())
         modified = known->second;
@@ -631,7 +631,7 @@ bool RemoteLibrary::read (const std::string& path, std::string& data, std::int64
 bool RemoteLibrary::write (const std::string& path, const std::string& data, std::int64_t modified)
 {
     HttpRequest request { "PUT", "files/" + path, {}, data };
-    request.headers["x-divague-modified"] = std::to_string (modified);
+    request.headers["x-guitarrero-modified"] = std::to_string (modified);
     request.headers["content-type"] = "application/octet-stream";
     HttpResponse response;
     return send (request, response) && (response.status == 200 || response.status == 204);
@@ -644,4 +644,4 @@ bool RemoteLibrary::remove (const std::string& path)
     return send (request, response) && (response.status == 200 || response.status == 204 || response.status == 404);
 }
 
-} // namespace divague
+} // namespace guitarrero

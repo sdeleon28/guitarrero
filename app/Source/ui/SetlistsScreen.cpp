@@ -53,7 +53,7 @@ SetlistsScreen::SetlistsScreen (Controller& controllerToUse, std::function<void(
         if (const auto* setlist = current())
             ui::askForText ("Rename setlist", text (setlist->name), [this] (juce::String name)
             {
-                editCurrent ([&name] (divague::Setlist& s) { s.name = name.toStdString(); });
+                editCurrent ([&name] (guitarrero::Setlist& s) { s.name = name.toStdString(); });
             });
     };
 
@@ -77,7 +77,7 @@ SetlistsScreen::SetlistsScreen (Controller& controllerToUse, std::function<void(
     repeatButton.onClick = [this]
     {
         const int index = controller.songIndex();
-        editCurrent ([index] (divague::Setlist& s)
+        editCurrent ([index] (guitarrero::Setlist& s)
         {
             if (index >= 0 && index < (int) s.songs.size())
                 s.songs.insert (s.songs.begin() + index + 1, s.songs[(size_t) index]);
@@ -92,7 +92,7 @@ SetlistsScreen::SetlistsScreen (Controller& controllerToUse, std::function<void(
 
         if (current() != nullptr)
         {
-            editCurrent ([index] (divague::Setlist& s)
+            editCurrent ([index] (guitarrero::Setlist& s)
             {
                 if (index < (int) s.songs.size())
                     s.songs.erase (s.songs.begin() + index);
@@ -134,17 +134,17 @@ void SetlistsScreen::visibilityChanged()
         refresh();
 }
 
-const divague::Setlist* SetlistsScreen::current() const
+const guitarrero::Setlist* SetlistsScreen::current() const
 {
     return controller.library().findSetlist (controller.currentSetlistId());
 }
 
-void SetlistsScreen::editCurrent (const std::function<void (divague::Setlist&)>& edit)
+void SetlistsScreen::editCurrent (const std::function<void (guitarrero::Setlist&)>& edit)
 {
     const auto* setlist = current();
     if (setlist == nullptr)
         return;
-    divague::Setlist edited = *setlist;
+    guitarrero::Setlist edited = *setlist;
     edit (edited);
     controller.library().saveSetlist (edited);
     controller.libraryEdited();
@@ -168,7 +168,7 @@ void SetlistsScreen::addSong()
         if (safe == nullptr || result <= 0)
             return;
         const std::string id = safe->controller.library().songs()[(size_t) result - 1].id;
-        safe->editCurrent ([&id] (divague::Setlist& s) { s.songs.push_back (id); });
+        safe->editCurrent ([&id] (guitarrero::Setlist& s) { s.songs.push_back (id); });
     });
 }
 
@@ -180,7 +180,7 @@ void SetlistsScreen::moveSong (int delta)
     if (setlist == nullptr || from < 0 || to < 0 || to >= (int) setlist->songs.size())
         return;
 
-    divague::Setlist edited = *setlist;
+    guitarrero::Setlist edited = *setlist;
     std::swap (edited.songs[(size_t) from], edited.songs[(size_t) to]);
     controller.library().saveSetlist (edited);
     controller.libraryEdited();

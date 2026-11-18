@@ -1,6 +1,6 @@
 #include "Controller.h"
 
-using divague::ToneRack;
+using guitarrero::ToneRack;
 
 namespace
 {
@@ -138,9 +138,9 @@ void Controller::selectSetlist (const std::string& id)
     selectSong (songList().empty() ? -1 : 0);
 }
 
-std::vector<const divague::Song*> Controller::songList() const
+std::vector<const guitarrero::Song*> Controller::songList() const
 {
-    std::vector<const divague::Song*> list;
+    std::vector<const guitarrero::Song*> list;
     if (const auto* setlist = lib.findSetlist (setlistId))
     {
         for (const auto& id : setlist->songs)
@@ -178,11 +178,11 @@ void Controller::selectSongById (const std::string& id)
             return selectSong (i);
 }
 
-divague::SongUserData Controller::loadJamData() const
+guitarrero::SongUserData Controller::loadJamData() const
 {
-    divague::SongUserData data;
+    guitarrero::SongUserData data;
     if (props != nullptr)
-        divague::parseSongUserData (toStd (props->getValue ("freePlay")), data);
+        guitarrero::parseSongUserData (toStd (props->getValue ("freePlay")), data);
 
     // Nothing chosen yet: start on a board that covers the usual ground, or failing that the first tones there are.
     if (data.slots.empty())
@@ -196,7 +196,7 @@ divague::SongUserData Controller::loadJamData() const
     return data;
 }
 
-void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSession)
+void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession)
 {
     finishRecordingPass();
     recordArmed = false;
@@ -215,7 +215,7 @@ void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSessio
     }
     else
     {
-        currentSong = divague::Song();
+        currentSong = guitarrero::Song();
         currentSong.title = "Free play";
         currentData = loadJamData();
     }
@@ -226,7 +226,7 @@ void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSessio
     if (! alreadyInSession)
         host.session().loadSong (prepare (currentSong, currentData));
 
-    host.session().setGuitarSource (divague::Session::GuitarSource::live);
+    host.session().setGuitarSource (guitarrero::Session::GuitarSource::live);
     refreshModTargets();
     lastFinishedCount = host.session().transport().finishedCount();
     loadBackingAndTake();
@@ -236,7 +236,7 @@ void Controller::loadSong (const divague::Song* songToLoad, bool alreadyInSessio
 namespace
 {
     /// What decides whether a tone needs a new chain: its blocks, not their settings.
-    std::string shapeOf (const divague::Tone& tone)
+    std::string shapeOf (const guitarrero::Tone& tone)
     {
         std::string shape;
         for (const auto& block : tone.chain)
@@ -245,7 +245,7 @@ namespace
     }
 }
 
-std::shared_ptr<divague::Chain> Controller::chainFor (const divague::Tone& tone, const std::string& use)
+std::shared_ptr<guitarrero::Chain> Controller::chainFor (const guitarrero::Tone& tone, const std::string& use)
 {
     const double rate = host.getSampleRate();
     if (std::abs (rate - chainRate) > 0.5)
@@ -259,7 +259,7 @@ std::shared_ptr<divague::Chain> Controller::chainFor (const divague::Tone& tone,
     if (cached.chain == nullptr || cached.shape != shape)
     {
         // Blocks that are the same as before carry over, tails and all.
-        cached.chain = divague::Chain::build (tone, host.resources(), rate, cached.chain);
+        cached.chain = guitarrero::Chain::build (tone, host.resources(), rate, cached.chain);
         cached.shape = shape;
     }
     return cached.chain;
@@ -270,13 +270,13 @@ void Controller::dropChains()
     chains.clear();
 }
 
-std::shared_ptr<const divague::PreparedSong> Controller::prepare (const divague::Song& song, const divague::SongUserData& data)
+std::shared_ptr<const guitarrero::PreparedSong> Controller::prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data)
 {
     // A tone used in two slots of one song needs a chain for each.
     std::map<std::string, int> uses;
-    return divague::prepareSong (song, data,
+    return guitarrero::prepareSong (song, data,
                                  [this] (const std::string& id) { return lib.findTone (id); },
-                                 [this, &uses] (const divague::Tone& tone, int) { return chainFor (tone, std::to_string (uses[tone.id]++)); });
+                                 [this, &uses] (const guitarrero::Tone& tone, int) { return chainFor (tone, std::to_string (uses[tone.id]++)); });
 }
 
 void Controller::pushSongToSession (bool reload)
@@ -294,7 +294,7 @@ void Controller::pushSongToSession (bool reload)
     refreshModTargets();
 }
 
-void Controller::editSongData (const std::function<void (divague::SongUserData&)>& edit)
+void Controller::editSongData (const std::function<void (guitarrero::SongUserData&)>& edit)
 {
     edit (currentData);
     dataDirty = true;
@@ -319,7 +319,7 @@ void Controller::flushSongData()
     if (hasSong())
         lib.saveUserData (currentSong.id, currentData);
     else if (props != nullptr)
-        props->setValue ("freePlay", juce::String (divague::toJson (currentData)));
+        props->setValue ("freePlay", juce::String (guitarrero::toJson (currentData)));
 
     // Tones edited by hand were only changed in memory; write them out now, and
     // let the song's automation and the program change list take up their new values.
@@ -342,7 +342,7 @@ int Controller::programFor (int indexInList) const
         return launchList->programs[(size_t) indexInList];
 
     // Its place in the list, unless another song has claimed that number for itself.
-    return divague::songForProgram (launchList->programs, indexInList + 1) == indexInList ? indexInList + 1 : 0;
+    return guitarrero::songForProgram (launchList->programs, indexInList + 1) == indexInList ? indexInList + 1 : 0;
 }
 
 void Controller::rebuildLaunchList()
@@ -352,11 +352,11 @@ void Controller::rebuildLaunchList()
 
     for (const auto* song : songList())
     {
-        divague::SongUserData data = song->id == currentSong.id ? currentData : lib.loadUserData (song->id);
+        guitarrero::SongUserData data = song->id == currentSong.id ? currentData : lib.loadUserData (song->id);
         if (data.slots.empty())
             data.slots = jamSlots;
         list->songs.push_back (prepare (*song, data));
-        list->programs.push_back (divague::programChangeOf (*song, data));
+        list->programs.push_back (guitarrero::programChangeOf (*song, data));
         list->bpms.push_back (song->bpm);
     }
 
@@ -398,10 +398,10 @@ void Controller::padTapped (double beat)
         host.session().transport().play (beat);
 }
 
-divague::BeatRange Controller::loop() const noexcept   { return host.session().transport().loop(); }
+guitarrero::BeatRange Controller::loop() const noexcept   { return host.session().transport().loop(); }
 bool Controller::isLoopEnabled() const noexcept        { return host.session().transport().isLoopEnabled(); }
 
-void Controller::setLoop (divague::BeatRange range)
+void Controller::setLoop (guitarrero::BeatRange range)
 {
     host.session().transport().setLoop (range);
     host.session().transport().setLoopEnabled (! range.isEmpty());
@@ -427,7 +427,7 @@ void Controller::selectSlot (int slot)
     sendChangeMessage();
 }
 
-const divague::Tone* Controller::slotTone (int slot) const
+const guitarrero::Tone* Controller::slotTone (int slot) const
 {
     if (slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
         return nullptr;
@@ -438,7 +438,7 @@ void Controller::assignTone (int slot, const std::string& toneId)
 {
     if (slot < 0 || slot >= slotCount())
         return;
-    editSongData ([&] (divague::SongUserData& data)
+    editSongData ([&] (guitarrero::SongUserData& data)
     {
         if ((int) data.slots.size() <= slot)
             data.slots.resize ((size_t) slot + 1);
@@ -475,7 +475,7 @@ void Controller::setGuitarFader (float gain)
     saveSongDataSoon();
 }
 
-std::shared_ptr<divague::Chain> Controller::slotChain (int slot) const
+std::shared_ptr<guitarrero::Chain> Controller::slotChain (int slot) const
 {
     return host.session().rack().chain (slot);
 }
@@ -508,17 +508,17 @@ void Controller::moveControl (int slot, const std::string& key, float value)
         return;
     }
 
-    editTone (tone->id, [&key, value] (divague::Tone& t) { t.set (key, value); });
+    editTone (tone->id, [&key, value] (guitarrero::Tone& t) { t.set (key, value); });
 }
 
-void Controller::editTone (const std::string& toneId, const std::function<void (divague::Tone&)>& edit)
+void Controller::editTone (const std::string& toneId, const std::function<void (guitarrero::Tone&)>& edit)
 {
     const auto* existing = lib.findTone (toneId);
     if (existing == nullptr)
         return;
 
-    const divague::Tone before = *existing;
-    divague::Tone after = before;
+    const guitarrero::Tone before = *existing;
+    guitarrero::Tone after = before;
     edit (after);
     after.id = before.id;
     lib.saveTone (after, false);
@@ -544,9 +544,9 @@ void Controller::editTone (const std::string& toneId, const std::function<void (
                 continue;
             for (const auto& block : after.chain)
             {
-                cached.chain->set (divague::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f);
+                cached.chain->set (guitarrero::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f);
                 for (const auto& [param, value] : block.params)
-                    cached.chain->set (divague::makeKey (block.id, param), value);
+                    cached.chain->set (guitarrero::makeKey (block.id, param), value);
             }
         }
     }
@@ -588,7 +588,7 @@ void Controller::auditionTone (const std::string& toneId)
     sendChangeMessage();
 }
 
-std::shared_ptr<divague::Chain> Controller::auditionChain() const
+std::shared_ptr<guitarrero::Chain> Controller::auditionChain() const
 {
     const auto it = chains.find (auditionId + "#audition");
     return ! auditionId.empty() && it != chains.end() ? it->second.chain : nullptr;
@@ -623,7 +623,7 @@ void Controller::loadBoard (const std::string& boardId)
         return;
 
     const auto slots = board->slots;
-    editSongData ([&slots] (divague::SongUserData& data)
+    editSongData ([&slots] (guitarrero::SongUserData& data)
     {
         // A fader's colour belongs to the song's mixer, not to the board.
         const auto before = data.slots;
@@ -663,7 +663,7 @@ void Controller::refreshModTargets()
         const auto chain = slotChain (slot);
         auto& target = targets->slots[(size_t) slot];
         if (tone == nullptr || chain == nullptr || ! tone->mod.isSet()
-            || ! chain->resolve (tone->mod.control, target.block, target.param) || target.param == divague::Chain::switchIndex)
+            || ! chain->resolve (tone->mod.control, target.block, target.param) || target.param == guitarrero::Chain::switchIndex)
             continue;
         target.chain = chain;
         target.key = tone->mod.control;
@@ -839,7 +839,7 @@ void Controller::setRecordGrid (double beats)
 
 void Controller::clearAutomation()
 {
-    editSongData ([] (divague::SongUserData& data)
+    editSongData ([] (guitarrero::SongUserData& data)
     {
         data.switches.clear();
         data.lanes.clear();
@@ -872,18 +872,18 @@ void Controller::setTakeRecording (bool shouldRecord)
     auto take = session.take();
     if (take == nullptr || ! take->isFloat() || take->channels != 1 || std::abs (take->sampleRate - rate) > 0.5)
     {
-        take = std::make_shared<divague::AudioClip>();
+        take = std::make_shared<guitarrero::AudioClip>();
         take->sampleRate = rate;
         take->pcmFloat.assign (needed, 0.0f);
     }
     else if (take->pcmFloat.size() < needed)
     {
-        auto longer = std::make_shared<divague::AudioClip> (*take);
+        auto longer = std::make_shared<guitarrero::AudioClip> (*take);
         longer->pcmFloat.resize (needed, 0.0f);
         take = longer;
     }
 
-    session.setGuitarSource (divague::Session::GuitarSource::live);
+    session.setGuitarSource (guitarrero::Session::GuitarSource::live);
     session.setTake (take);
     session.takeWasWritten();
     session.setTakeRecording (true);
@@ -911,22 +911,22 @@ void Controller::finishTake()
     {
         // The audio thread may still be finishing the block it was writing.
         juce::Thread::sleep (100);
-        const divague::AudioClip copy = *take;
+        const guitarrero::AudioClip copy = *take;
         library->saveTake (songId, copy);
     });
 }
 
 bool Controller::isPlayingTake() const noexcept
 {
-    return host.session().getGuitarSource() == divague::Session::GuitarSource::take;
+    return host.session().getGuitarSource() == guitarrero::Session::GuitarSource::take;
 }
 
 void Controller::setPlayingTake (bool shouldPlayTake)
 {
     if (shouldPlayTake)
         setTakeRecording (false);
-    host.session().setGuitarSource (shouldPlayTake && takeAvailable ? divague::Session::GuitarSource::take
-                                                                    : divague::Session::GuitarSource::live);
+    host.session().setGuitarSource (shouldPlayTake && takeAvailable ? guitarrero::Session::GuitarSource::take
+                                                                    : guitarrero::Session::GuitarSource::live);
     sendChangeMessage();
 }
 
@@ -957,14 +957,14 @@ void Controller::setMode (Mode newMode)
     sendChangeMessage();
 }
 
-divague::StemMix Controller::stemMix (int stemIndex) const
+guitarrero::StemMix Controller::stemMix (int stemIndex) const
 {
     if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
         return {};
     return currentData.stemMix (currentSong.stems[(size_t) stemIndex].file);
 }
 
-void Controller::setStemMix (int stemIndex, divague::StemMix mix)
+void Controller::setStemMix (int stemIndex, guitarrero::StemMix mix)
 {
     if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
         return;
@@ -977,9 +977,9 @@ void Controller::setStemMix (int stemIndex, divague::StemMix mix)
 std::uint32_t Controller::stemColour (int stemIndex) const
 {
     if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
-        return divague::noColour;
+        return guitarrero::noColour;
     const auto chosen = stemMix (stemIndex).colour;
-    return chosen != divague::noColour ? chosen : currentSong.stems[(size_t) stemIndex].colour;
+    return chosen != guitarrero::noColour ? chosen : currentSong.stems[(size_t) stemIndex].colour;
 }
 
 void Controller::applyStemMix()
@@ -1002,7 +1002,7 @@ void Controller::loadBackingAndTake()
     if (! wantStems && ! takeAvailable)
         return;
 
-    const divague::Song song = currentSong;
+    const guitarrero::Song song = currentSong;
     Library* library = &lib;
     juce::WeakReference<Controller> weak (this);
     const bool wantTake = takeAvailable;
@@ -1037,7 +1037,7 @@ void Controller::handleProgramChange (int channel, int program)
     if (host.getClickChannel() >= 0)
         host.clickMeter().arm();
 
-    if (! divague::listensToChannel (channelMask.load(), channel))
+    if (! guitarrero::listensToChannel (channelMask.load(), channel))
         return;
 
     auto& session = host.session();
@@ -1055,7 +1055,7 @@ void Controller::handleProgramChange (int channel, int program)
     if (list == nullptr)
         return;
 
-    const int index = divague::songForProgram (list->programs, program);
+    const int index = guitarrero::songForProgram (list->programs, program);
     if (index < 0)
         return;
 

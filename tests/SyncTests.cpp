@@ -3,9 +3,9 @@
 #include <map>
 #include <set>
 
-#include "divague/Sync.h"
+#include "guitarrero/Sync.h"
 
-using namespace divague;
+using namespace guitarrero;
 
 namespace
 {
@@ -148,7 +148,7 @@ TEST_CASE ("Sync: only paths inside the library can be synced")
     CHECK (! isSyncPath ("songs"));
     CHECK (! isSyncPath ("songs/"));
     CHECK (! isSyncPath ("bitwig/project.json"));
-    CHECK (! isSyncPath (".divague/base.json"));
+    CHECK (! isSyncPath (".guitarrero/base.json"));
     CHECK (! isSyncPath ("/songs/x/song.json"));
     CHECK (! isSyncPath ("songs/../../etc/passwd"));
     CHECK (! isSyncPath ("songs/x/../../../secret"));
@@ -169,7 +169,7 @@ TEST_CASE ("Sync: an index survives being written and read, and bad entries are 
 {
     SyncIndex index;
     index.device = "Studio \"Mac\"";
-    index.library = "/Users/someone/Music/Divague";
+    index.library = "/Users/someone/Music/Guitarrero";
     index.files = { { "songs/a/song.json", 812, 1794700800000, "9f2c0a1b44d0e7c3" }, { "tones/lead.json", 100, 5, "0000000000000001" } };
 
     SyncIndex again;
@@ -187,7 +187,7 @@ TEST_CASE ("Sync: an index survives being written and read, and bad entries are 
     // A hostile or broken index cannot name files outside the library.
     REQUIRE (parseSyncIndex (R"({ "files": [
         { "path": "../../etc/passwd", "hash": "aa" }, { "path": "songs/ok.json", "hash": "bb" },
-        { "path": "songs/nohash.json" }, "junk", { "path": ".divague/base.json", "hash": "cc" } ] })", again));
+        { "path": "songs/nohash.json" }, "junk", { "path": ".guitarrero/base.json", "hash": "cc" } ] })", again));
     REQUIRE (again.files.size() == 1);
     CHECK (again.files[0].path == "songs/ok.json");
 
@@ -553,7 +553,7 @@ TEST_CASE ("Sync: a failed deletion is not forgotten")
 
 TEST_CASE ("Http: a request head is parsed once it has fully arrived")
 {
-    const std::string wire = "PUT /files/songs/a%20b/Drum%20Kit.flac?x=1 HTTP/1.1\r\nHost: mac.local\r\nX-Divague-Key:  123456 \r\nContent-Length: 5\r\n\r\nhello";
+    const std::string wire = "PUT /files/songs/a%20b/Drum%20Kit.flac?x=1 HTTP/1.1\r\nHost: mac.local\r\nX-Guitarrero-Key:  123456 \r\nContent-Length: 5\r\n\r\nhello";
 
     HttpRequest request;
     CHECK (parseHttpRequestHead (wire.substr (0, 20), request) == 0);
@@ -563,7 +563,7 @@ TEST_CASE ("Http: a request head is parsed once it has fully arrived")
     REQUIRE (head > 0);
     CHECK (request.method == "PUT");
     CHECK (request.path == "files/songs/a b/Drum Kit.flac");
-    CHECK (request.headers["x-divague-key"] == "123456");
+    CHECK (request.headers["x-guitarrero-key"] == "123456");
     CHECK (request.headers["host"] == "mac.local");
     CHECK (contentLength (request.headers) == 5);
     CHECK (wire.substr ((size_t) head) == "hello");
@@ -590,7 +590,7 @@ TEST_CASE ("Http: malformed heads are refused")
 
 TEST_CASE ("Http: messages survive the trip over the wire, binary bodies included")
 {
-    HttpRequest request { "PUT", "files/songs/caf\xC3\xA9 #1/a b.flac", { { "x-divague-modified", "12345" } }, std::string ("\0\r\n\r\n\xff binary", 13) };
+    HttpRequest request { "PUT", "files/songs/caf\xC3\xA9 #1/a b.flac", { { "x-guitarrero-modified", "12345" } }, std::string ("\0\r\n\r\n\xff binary", 13) };
     const std::string wire = toWire (request, "mac.local:7355");
     CHECK (wire.find ("Host: mac.local:7355\r\n") != std::string::npos);
     CHECK (wire.find (' ', 4) > wire.find ("HTTP/1.1") - 2);   // the path has no raw spaces
@@ -600,7 +600,7 @@ TEST_CASE ("Http: messages survive the trip over the wire, binary bodies include
     REQUIRE (head > 0);
     CHECK (received.method == "PUT");
     CHECK (received.path == request.path);
-    CHECK (received.headers["x-divague-modified"] == "12345");
+    CHECK (received.headers["x-guitarrero-modified"] == "12345");
     CHECK (wire.substr ((size_t) head) == request.body);
     CHECK (contentLength (received.headers) == request.body.size());
 
@@ -622,7 +622,7 @@ TEST_CASE ("Http: the host answers index, read, write and delete requests")
     MemoryLibrary mac;
     mac.device = "Studio Mac";
     mac.put ("tones/lead.json", "{lead}", 777);
-    const std::map<std::string, std::string> auth = { { "x-divague-key", "123456" } };
+    const std::map<std::string, std::string> auth = { { "x-guitarrero-key", "123456" } };
 
     HttpResponse response = handleSyncRequest ({ "GET", "index.json", auth, {} }, mac, "123456");
     CHECK (response.status == 200);
@@ -635,10 +635,10 @@ TEST_CASE ("Http: the host answers index, read, write and delete requests")
     response = handleSyncRequest ({ "GET", "files/tones/lead.json", auth, {} }, mac, "123456");
     CHECK (response.status == 200);
     CHECK (response.body == "{lead}");
-    CHECK (response.headers["x-divague-modified"] == "777");
+    CHECK (response.headers["x-guitarrero-modified"] == "777");
 
     auto headers = auth;
-    headers["x-divague-modified"] = "888";
+    headers["x-guitarrero-modified"] = "888";
     response = handleSyncRequest ({ "PUT", "files/tones/new.json", headers, "{new}" }, mac, "123456");
     CHECK (response.status == 204);
     CHECK (mac.get ("tones/new.json") == "{new}");
@@ -661,13 +661,13 @@ TEST_CASE ("Http: the host refuses a wrong pairing code and paths outside the li
     mac.put ("tones/lead.json", "{lead}");
 
     CHECK (handleSyncRequest ({ "GET", "index.json", {}, {} }, mac, "123456").status == 401);
-    CHECK (handleSyncRequest ({ "GET", "index.json", { { "x-divague-key", "000000" } }, {} }, mac, "123456").status == 401);
-    CHECK (handleSyncRequest ({ "DELETE", "files/tones/lead.json", { { "x-divague-key", "" } }, {} }, mac, "123456").status == 401);
-    CHECK (handleSyncRequest ({ "GET", "index.json", { { "x-divague-key", "" } }, {} }, mac, "").status == 401);   // a host with no code set accepts nobody
+    CHECK (handleSyncRequest ({ "GET", "index.json", { { "x-guitarrero-key", "000000" } }, {} }, mac, "123456").status == 401);
+    CHECK (handleSyncRequest ({ "DELETE", "files/tones/lead.json", { { "x-guitarrero-key", "" } }, {} }, mac, "123456").status == 401);
+    CHECK (handleSyncRequest ({ "GET", "index.json", { { "x-guitarrero-key", "" } }, {} }, mac, "").status == 401);   // a host with no code set accepts nobody
     CHECK (mac.has ("tones/lead.json"));
 
-    const std::map<std::string, std::string> auth = { { "x-divague-key", "123456" } };
-    for (const char* path : { "files/../../etc/passwd", "files/.divague/base.json", "files/bitwig/x.json", "files/songs/../../x", "files/", "files/songs/a/.hidden" })
+    const std::map<std::string, std::string> auth = { { "x-guitarrero-key", "123456" } };
+    for (const char* path : { "files/../../etc/passwd", "files/.guitarrero/base.json", "files/bitwig/x.json", "files/songs/../../x", "files/", "files/songs/a/.hidden" })
     {
         CHECK (handleSyncRequest ({ "GET", path, auth, {} }, mac, "123456").status == 400);
         CHECK (handleSyncRequest ({ "PUT", path, auth, "evil" }, mac, "123456").status == 400);
@@ -679,7 +679,7 @@ TEST_CASE ("Http: the host refuses a wrong pairing code and paths outside the li
 
     // The same escape attempt, percent-encoded, as it would arrive from a socket.
     HttpRequest sneaky;
-    REQUIRE (parseHttpRequestHead ("GET /files/songs/%2e%2e/%2e%2e/secret HTTP/1.1\r\nX-Divague-Key: 123456\r\n\r\n", sneaky) > 0);
+    REQUIRE (parseHttpRequestHead ("GET /files/songs/%2e%2e/%2e%2e/secret HTTP/1.1\r\nX-Guitarrero-Key: 123456\r\n\r\n", sneaky) > 0);
     CHECK (handleSyncRequest (sneaky, mac, "123456").status == 400);
 }
 

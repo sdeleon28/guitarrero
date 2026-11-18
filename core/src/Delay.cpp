@@ -1,9 +1,9 @@
-#include "divague/Delay.h"
+#include "guitarrero/Delay.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 void Delay::prepare (double sampleRate)
@@ -69,4 +69,4 @@ void Delay::process (const float* input, float* wetLeft, float* wetRight, int nu
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

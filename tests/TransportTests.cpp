@@ -4,10 +4,10 @@
 #include <thread>
 #include <vector>
 
-#include "divague/CommandQueue.h"
-#include "divague/Transport.h"
+#include "guitarrero/CommandQueue.h"
+#include "guitarrero/Transport.h"
 
-using namespace divague;
+using namespace guitarrero;
 
 namespace
 {

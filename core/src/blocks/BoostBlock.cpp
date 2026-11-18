@@ -1,8 +1,8 @@
 #include "Blocks.h"
 
-#include "divague/Boost.h"
+#include "guitarrero/Boost.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -52,4 +52,4 @@ const BlockType& boost()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

@@ -1,9 +1,9 @@
-#include "divague/SongGrid.h"
+#include "guitarrero/SongGrid.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 std::vector<Pad> buildPads (const Song& song, int barsPerPad)
@@ -76,4 +76,4 @@ BeatRange rangeOfPads (const std::vector<Pad>& pads, int first, int second) noex
     return { a.startBeat, b.endBeat };
 }
 
-} // namespace divague
+} // namespace guitarrero

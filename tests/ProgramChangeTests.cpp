@@ -3,9 +3,9 @@
 #include <cmath>
 #include <vector>
 
-#include "divague/ProgramChange.h"
+#include "guitarrero/ProgramChange.h"
 
-using namespace divague;
+using namespace guitarrero;
 
 namespace
 {

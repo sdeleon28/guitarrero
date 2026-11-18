@@ -1,9 +1,9 @@
 #include "Blocks.h"
 
-#include "divague/Biquad.h"
-#include "divague/Delay.h"
+#include "guitarrero/Biquad.h"
+#include "guitarrero/Delay.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -98,4 +98,4 @@ const BlockType& delay()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks

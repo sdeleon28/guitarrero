@@ -1,8 +1,8 @@
-#include "divague/NoiseGate.h"
+#include "guitarrero/NoiseGate.h"
 
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 void NoiseGate::prepare (double sampleRate) noexcept
@@ -68,4 +68,4 @@ void NoiseGate::process (float* data, int numSamples) noexcept
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -1,4 +1,4 @@
-# Divague
+# Guitarrero
 
 A live guitar rig for iPhone: plug an audio interface into the phone, bring a
 guitar, and the phone does the rest of the set. It holds your setlists, follows
@@ -47,7 +47,7 @@ library of songs, setlists and tones in sync.
   Play screen, which is played like a mod wheel; a MIDI expression pedal moves
   the same control. The tone builder sets which control it is and how far it
   travels.
-- **In the DAW too.** The same tone builder is a VST3 and AU plugin, *Divague
+- **In the DAW too.** The same tone builder is a VST3 and AU plugin, *Guitarrero
   Tone*, reading and writing the same library. A project keeps its own copy of
   the tone it uses, so old mixes recall exactly; the plugin says when the
   library's version has moved on and updates on request. Sixteen macro knobs
@@ -76,16 +76,16 @@ library of songs, setlists and tones in sync.
 
 ## Getting songs in
 
-Songs are prepared on the Mac and land in the library at `~/Music/Divague`,
+Songs are prepared on the Mac and land in the library at `~/Music/Guitarrero`,
 which the Mac app, the prep tool and GroupCtl share.
 
 1. **From Bitwig.** GroupCtl writes the open project's markers, tempo and time
-   signature to `~/Music/Divague/bitwig/<project>.json` whenever they change.
+   signature to `~/Music/Guitarrero/bitwig/<project>.json` whenever they change.
    Bounce each song's stems, starting at its `{` marker, into a folder named
    after the song, and write the song's tempo in a `tempo.txt` beside them.
    With all those folders inside one folder:
 
-       just prep bitwig ~/Music/Divague/bitwig/MySet.json --stems ~/bounces/MySet
+       just prep bitwig ~/Music/Guitarrero/bitwig/MySet.json --stems ~/bounces/MySet
 
        ~/bounces/MySet/
          01-TA-INCENDIAO/   tempo.txt  drums.wav  bass.wav  vox.wav
@@ -104,7 +104,7 @@ which the Mac app, the prep tool and GroupCtl share.
 
    To bring in one song by itself, name it with `--song`:
 
-       just prep bitwig ~/Music/Divague/bitwig/MySet.json --stems ~/bounces/MySet --song 01-TA-INCENDIAO
+       just prep bitwig ~/Music/Guitarrero/bitwig/MySet.json --stems ~/bounces/MySet --song 01-TA-INCENDIAO
 
    The folders of the other songs are not read, so only that song's stems have
    to be on the disk: the rest can stay in the cloud, or not be bounced yet.
@@ -156,7 +156,7 @@ Run `just` for the full list.
 - `plugin/` the tone builder as a VST3/AU plugin, made of the core, the app's
   library code and the app's tone builder interface
 - `server/` the tone server, a headless program built from the app's library and sync code
-- `tools/divague_prep/` the song preparation tool (Python)
+- `tools/guitarrero_prep/` the song preparation tool (Python)
 - `assets/` amp captures, cabinet impulse responses, icon
 - `docs/` the library and sync formats
 

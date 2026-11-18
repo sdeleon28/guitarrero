@@ -1,11 +1,12 @@
-# Divague's tone builder as a plugin for a DAW. It is made of the same parts as
+# Guitarrero's tone builder as a plugin for a DAW. It is made of the same parts as
 # the app: the core's blocks and chain, the app's library on disk, and the tone
 # builder interface.
 
-juce_add_plugin(DivagueTone
-    PRODUCT_NAME "Divague Tone"
-    COMPANY_NAME "Divague"
-    BUNDLE_ID "com.sdeleon.divague.tone"
+juce_add_plugin(GuitarreroTone
+    PRODUCT_NAME "Guitarrero Tone"
+    COMPANY_NAME "Guitarrero"
+    BUNDLE_ID "com.sdeleon.guitarrero.tone"
+    # The codes predate the name Guitarrero; DAW projects find the plugin by them.
     PLUGIN_MANUFACTURER_CODE Dvge
     PLUGIN_CODE Dvtn
     FORMATS VST3 AU
@@ -17,7 +18,7 @@ juce_add_plugin(DivagueTone
     VST3_CATEGORIES Fx Distortion
     AU_MAIN_TYPE kAudioUnitType_Effect)
 
-target_sources(DivagueTone PRIVATE
+target_sources(GuitarreroTone PRIVATE
     ToneEditor.cpp
     ToneProcessor.cpp
     ../app/Source/Library.cpp
@@ -26,16 +27,16 @@ target_sources(DivagueTone PRIVATE
     ../app/Source/ui/ToneBuilder.cpp
     ../app/Source/ui/Widgets.cpp)
 
-target_compile_definitions(DivagueTone PUBLIC
+target_compile_definitions(GuitarreroTone PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
-target_link_libraries(DivagueTone
+target_link_libraries(GuitarreroTone
     PRIVATE
-        divague_core
-        DivagueAssets
+        guitarrero_core
+        GuitarreroAssets
         juce::juce_audio_formats
         juce::juce_audio_utils
         juce::juce_data_structures
@@ -44,9 +45,9 @@ target_link_libraries(DivagueTone
         juce::juce_recommended_lto_flags)
 
 # A development aid: renders the plugin's window to an image without a host.
-juce_add_console_app(divague_plugin_snapshot PRODUCT_NAME "divague_plugin_snapshot")
+juce_add_console_app(guitarrero_plugin_snapshot PRODUCT_NAME "guitarrero_plugin_snapshot")
 
-target_sources(divague_plugin_snapshot PRIVATE
+target_sources(guitarrero_plugin_snapshot PRIVATE
     SnapshotMain.cpp
     ToneEditor.cpp
     ToneProcessor.cpp
@@ -56,15 +57,15 @@ target_sources(divague_plugin_snapshot PRIVATE
     ../app/Source/ui/ToneBuilder.cpp
     ../app/Source/ui/Widgets.cpp)
 
-target_compile_definitions(divague_plugin_snapshot PRIVATE
+target_compile_definitions(guitarrero_plugin_snapshot PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_USE_CURL=0)
 
-target_link_libraries(divague_plugin_snapshot
+target_link_libraries(guitarrero_plugin_snapshot
     PRIVATE
-        divague_core
-        DivagueAssets
+        guitarrero_core
+        GuitarreroAssets
         juce::juce_audio_formats
         juce::juce_audio_utils
         juce::juce_data_structures

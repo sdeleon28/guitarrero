@@ -15,13 +15,13 @@ namespace
 class ToneBuilder::Panel final : public juce::Component
 {
 public:
-    Panel (ToneBuilder& ownerToUse, const divague::BlockState& block) : owner (ownerToUse), blockId (block.id)
+    Panel (ToneBuilder& ownerToUse, const guitarrero::BlockState& block) : owner (ownerToUse), blockId (block.id)
     {
-        type = divague::findBlockType (block.type);
+        type = guitarrero::findBlockType (block.type);
 
         onButton.onClick = [this]
         {
-            const auto key = divague::makeKey (blockId, "on");
+            const auto key = guitarrero::makeKey (blockId, "on");
             owner.host.setValue (key, owner.host.value (key) > 0.5f ? 0.0f : 1.0f);
             owner.refresh();
         };
@@ -34,10 +34,10 @@ public:
             const std::string id = blockId;
             auto& builder = owner;
             builder.select ({});        // destroys this panel
-            builder.host.edit ([&id] (divague::Tone& tone)
+            builder.host.edit ([&id] (guitarrero::Tone& tone)
             {
                 tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(),
-                                                  [&id] (const divague::BlockState& b) { return b.id == id; }), tone.chain.end());
+                                                  [&id] (const guitarrero::BlockState& b) { return b.id == id; }), tone.chain.end());
             });
             builder.refresh();
         };
@@ -70,7 +70,7 @@ public:
         for (const auto& spec : type->params)
         {
             auto* bar = bars.add (new ValueBar (spec.name));
-            const std::string key = divague::makeKey (blockId, spec.id);
+            const std::string key = guitarrero::makeKey (blockId, spec.id);
             const auto reading = spec.text;
             if (type->faders)
             {
@@ -95,7 +95,7 @@ public:
 
     void refresh()
     {
-        const bool on = owner.host.value (divague::makeKey (blockId, "on")) > 0.5f;
+        const bool on = owner.host.value (guitarrero::makeKey (blockId, "on")) > 0.5f;
         onButton.setToggleState (on, juce::dontSendNotification);
         onButton.setButtonText (on ? "On" : "Off");
 
@@ -109,7 +109,7 @@ public:
 
         for (int i = 0; i < bars.size(); ++i)
         {
-            const std::string key = divague::makeKey (blockId, type->params[(size_t) i].id);
+            const std::string key = guitarrero::makeKey (blockId, type->params[(size_t) i].id);
             if (! bars[i]->isBeingDragged())
                 bars[i]->setValue (owner.host.value (key));
             bars[i]->setDimmed (! on);
@@ -129,7 +129,7 @@ public:
         {
             g.setFont (theme::font (15.0f));
             g.setColour (theme::dim);
-            g.drawText ("This block needs a newer version of Divague. It is kept in the tone but not played.",
+            g.drawText ("This block needs a newer version of Guitarrero. It is kept in the tone but not played.",
                         getLocalBounds().withTrimmedTop (48), juce::Justification::centredTop);
         }
         else if (bars.isEmpty() && type->choiceName != nullptr)
@@ -259,7 +259,7 @@ private:
                 return;
             const std::string id = safe->blockId, choice = safe->type->choices[(size_t) result - 1].id;
             auto& builder = safe->owner;
-            builder.host.edit ([&id, &choice] (divague::Tone& tone)
+            builder.host.edit ([&id, &choice] (guitarrero::Tone& tone)
             {
                 if (auto* block = tone.findBlock (id))
                     block->choice = choice;
@@ -298,7 +298,7 @@ private:
             if (safe == nullptr || result <= 0)
                 return;
             if (result == 1000)
-                safe->owner.host.setMod (isMod ? divague::ModControl() : divague::ModControl { key, 0.0f, 1.0f });
+                safe->owner.host.setMod (isMod ? guitarrero::ModControl() : guitarrero::ModControl { key, 0.0f, 1.0f });
             else
                 safe->owner.host.assignMacro (key, result - 2);
             safe->owner.refresh();
@@ -307,7 +307,7 @@ private:
 
     ToneBuilder& owner;
     const std::string blockId;
-    const divague::BlockType* type = nullptr;
+    const guitarrero::BlockType* type = nullptr;
     juce::TextButton onButton, choiceButton, removeButton, doneButton, viewButton;
     bool showingScope = false;      // where there is room for the controls or the display but not both
     juce::OwnedArray<ValueBar> bars;
@@ -318,7 +318,7 @@ private:
 
 ToneBuilder::ToneBuilder (ToneHost& hostToUse) : host (hostToUse)
 {
-    for (const auto* type : divague::blockCatalogue())
+    for (const auto* type : guitarrero::blockCatalogue())
         if (! type->retired)
             chips.push_back ({ type, {} });
 
@@ -346,7 +346,7 @@ void ToneBuilder::timerCallback()
     {
         shape = text (tone->id) + "/";
         for (const auto& block : tone->chain)
-            shape += text (block.id + ":" + block.type + ":" + block.choice + (host.value (divague::makeKey (block.id, "on")) > 0.5f ? "+" : "-") + "|");
+            shape += text (block.id + ":" + block.type + ":" + block.choice + (host.value (guitarrero::makeKey (block.id, "on")) > 0.5f ? "+" : "-") + "|");
     }
     if (shape != shownShape)
         refresh();
@@ -367,8 +367,8 @@ void ToneBuilder::refresh()
         {
             Tile tile;
             tile.blockId = block.id;
-            tile.on = host.value (divague::makeKey (block.id, "on")) > 0.5f;
-            if (const auto* type = divague::findBlockType (block.type))
+            tile.on = host.value (guitarrero::makeKey (block.id, "on")) > 0.5f;
+            if (const auto* type = guitarrero::findBlockType (block.type))
             {
                 tile.name = type->name;
                 if (const auto* option = type->findChoice (block.choice))
@@ -413,8 +413,8 @@ juce::String ToneBuilder::describeMod() const
         return "Mod strip: nothing yet";
 
     std::string blockId, paramId;
-    const auto* block = divague::splitKey (tone->mod.control, blockId, paramId) ? tone->findBlock (blockId) : nullptr;
-    const auto* type = block != nullptr ? divague::findBlockType (block->type) : nullptr;
+    const auto* block = guitarrero::splitKey (tone->mod.control, blockId, paramId) ? tone->findBlock (blockId) : nullptr;
+    const auto* type = block != nullptr ? guitarrero::findBlockType (block->type) : nullptr;
     const int param = type != nullptr ? type->findParam (paramId) : -1;
     if (param < 0)
         return "Mod strip: its control is gone";
@@ -437,13 +437,13 @@ void ToneBuilder::chooseMod()
     menu.addSeparator();
     for (const auto& block : tone->chain)
     {
-        const auto* type = divague::findBlockType (block.type);
+        const auto* type = guitarrero::findBlockType (block.type);
         if (type == nullptr || type->params.empty())
             continue;
         juce::PopupMenu controls;
         for (const auto& spec : type->params)
         {
-            keys.push_back (divague::makeKey (block.id, spec.id));
+            keys.push_back (guitarrero::makeKey (block.id, spec.id));
             controls.addItem (100 + (int) keys.size() - 1, spec.name, true, tone->mod.control == keys.back());
         }
         menu.addSubMenu (block.id == block.type ? juce::String (type->name) : juce::String (type->name) + " (" + text (block.id) + ")", controls);
@@ -463,7 +463,7 @@ void ToneBuilder::chooseMod()
     {
         if (safe == nullptr || result <= 0 || safe->host.tone() == nullptr)
             return;
-        divague::ModControl mod = safe->host.tone()->mod;
+        guitarrero::ModControl mod = safe->host.tone()->mod;
         const float now = safe->host.value (mod.control);
         if (result == 1)        mod = {};
         else if (result == 2)   { mod.from = 0.0f; mod.to = 1.0f; }
@@ -672,20 +672,20 @@ void ToneBuilder::mouseUp (const juce::MouseEvent& e)
         {
             if (selected == id)
                 select ({});
-            host.edit ([&id] (divague::Tone& tone)
+            host.edit ([&id] (guitarrero::Tone& tone)
             {
                 tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(),
-                                                  [&id] (const divague::BlockState& b) { return b.id == id; }), tone.chain.end());
+                                                  [&id] (const guitarrero::BlockState& b) { return b.id == id; }), tone.chain.end());
             });
         }
         else if (target != tile)
         {
-            host.edit ([&id, target] (divague::Tone& tone)
+            host.edit ([&id, target] (guitarrero::Tone& tone)
             {
-                const auto from = std::find_if (tone.chain.begin(), tone.chain.end(), [&id] (const divague::BlockState& b) { return b.id == id; });
+                const auto from = std::find_if (tone.chain.begin(), tone.chain.end(), [&id] (const guitarrero::BlockState& b) { return b.id == id; });
                 if (from == tone.chain.end())
                     return;
-                const divague::BlockState moved = *from;
+                const guitarrero::BlockState moved = *from;
                 tone.chain.erase (from);
                 tone.chain.insert (tone.chain.begin() + juce::jlimit (0, (int) tone.chain.size(), target), moved);
             });
@@ -703,9 +703,9 @@ void ToneBuilder::mouseUp (const juce::MouseEvent& e)
             return;
         }
         const int index = wasDragging ? target : (int) tiles.size();
-        host.edit ([type, index] (divague::Tone& tone)
+        host.edit ([type, index] (guitarrero::Tone& tone)
         {
-            tone.chain.insert (tone.chain.begin() + juce::jlimit (0, (int) tone.chain.size(), index), divague::makeBlock (*type, tone));
+            tone.chain.insert (tone.chain.begin() + juce::jlimit (0, (int) tone.chain.size(), index), guitarrero::makeBlock (*type, tone));
         });
         refresh();
         return;

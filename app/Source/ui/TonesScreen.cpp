@@ -1,6 +1,6 @@
 #include "TonesScreen.h"
 
-#include "divague/Presets.h"
+#include "guitarrero/Presets.h"
 
 namespace
 {
@@ -41,7 +41,7 @@ TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerT
         if (const auto* tone = controller.library().findTone (selected))
             ui::askForText ("Rename tone", text (tone->name), [this] (juce::String name)
             {
-                controller.editTone (selected, [&name] (divague::Tone& t) { t.name = name.toStdString(); });
+                controller.editTone (selected, [&name] (guitarrero::Tone& t) { t.name = name.toStdString(); });
                 refresh();
             });
     };
@@ -101,7 +101,7 @@ void TonesScreen::newTone()
 {
     // Start from a ready-made chain for the job, or from a bare amp.
     juce::PopupMenu menu;
-    const auto& presets = divague::presetTones();
+    const auto& presets = guitarrero::presetTones();
     juce::String style;
     for (int i = 0; i < (int) presets.size(); ++i)
     {
@@ -114,7 +114,7 @@ void TonesScreen::newTone()
     }
 
     juce::PopupMenu bare;
-    const auto& amps = divague::ampCatalogue();
+    const auto& amps = guitarrero::ampCatalogue();
     for (int i = 0; i < (int) amps.size(); ++i)
         bare.addItem (i + 1, juce::String (amps[(size_t) i].name) + "   " + amps[(size_t) i].description);
     menu.addSeparator();
@@ -129,12 +129,12 @@ void TonesScreen::newTone()
         std::string id;
         if (result >= 1000)
         {
-            const auto& preset = divague::presetTones()[(size_t) result - 1000];
+            const auto& preset = guitarrero::presetTones()[(size_t) result - 1000];
             id = library.createToneFrom (preset, preset.name + " copy");
         }
         else
         {
-            const auto& amp = divague::ampCatalogue()[(size_t) result - 1];
+            const auto& amp = guitarrero::ampCatalogue()[(size_t) result - 1];
             id = library.createTone (amp.name, amp.id);
         }
         safe->controller.libraryEdited();
@@ -154,13 +154,13 @@ void TonesScreen::refresh()
         // What it is for and what it is made of.
         juce::String detail = text (tone.style);
         if (const auto* amp = tone.firstOfType ("amp"))
-            if (const auto* option = divague::findBlockType ("amp")->findChoice (amp->choice))
+            if (const auto* option = guitarrero::findBlockType ("amp")->findChoice (amp->choice))
                 detail += (detail.isEmpty() ? "" : "   ") + text (option->name);
         detail += (detail.isEmpty() ? "" : "   ") + juce::String ((int) tone.chain.size()) + (tone.chain.size() == 1 ? " block" : " blocks");
 
         // Which slots of the current song use it.
         juce::String usedBy;
-        for (int slot = 0; slot < divague::ToneRack::numSlots; ++slot)
+        for (int slot = 0; slot < guitarrero::ToneRack::numSlots; ++slot)
             if (const auto* inSlot = controller.slotTone (slot); inSlot != nullptr && inSlot->id == tone.id)
                 usedBy += juce::String::charToString ((juce::juce_wchar) ('A' + slot));
 

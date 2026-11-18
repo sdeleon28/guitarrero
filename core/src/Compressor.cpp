@@ -1,9 +1,9 @@
-#include "divague/Compressor.h"
+#include "guitarrero/Compressor.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 void Compressor::prepare (double sampleRate) noexcept
@@ -47,4 +47,4 @@ void Compressor::process (float* data, int numSamples) noexcept
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -1,9 +1,9 @@
 #include "Blocks.h"
 
-#include "divague/CabConvolver.h"
-#include "divague/Catalogue.h"
+#include "guitarrero/CabConvolver.h"
+#include "guitarrero/Catalogue.h"
 
-namespace divague
+namespace guitarrero
 {
 
 const std::vector<CabInfo>& cabCatalogue()
@@ -96,4 +96,4 @@ const BlockType& cabinet()
 }
 
 } // namespace blocks
-} // namespace divague
+} // namespace guitarrero

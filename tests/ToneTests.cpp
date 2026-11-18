@@ -3,9 +3,9 @@
 
 #include <set>
 
-#include "divague/Tone.h"
+#include "guitarrero/Tone.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 TEST_CASE ("Tone: every amp has a factory sound, a short chain around it")

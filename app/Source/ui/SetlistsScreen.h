@@ -18,8 +18,8 @@ public:
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void refresh();
-    const divague::Setlist* current() const;
-    void editCurrent (const std::function<void (divague::Setlist&)>& edit);
+    const guitarrero::Setlist* current() const;
+    void editCurrent (const std::function<void (guitarrero::Setlist&)>& edit);
     void addSong();
     void moveSong (int delta);
 

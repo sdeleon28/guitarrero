@@ -1,10 +1,10 @@
-#include "divague/Session.h"
+#include "guitarrero/Session.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -311,4 +311,4 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
     wasPlaying = span.playing;
 }
 
-} // namespace divague
+} // namespace guitarrero

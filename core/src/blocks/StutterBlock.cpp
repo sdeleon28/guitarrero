@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cmath>
 
-#include "divague/Biquad.h"
-#include "divague/Stutter.h"
+#include "guitarrero/Biquad.h"
+#include "guitarrero/Stutter.h"
 
-namespace divague
+namespace guitarrero
 {
 
 double stutterStepBeats (float rate) noexcept
@@ -79,4 +79,4 @@ const BlockType& stutter()
 }
 
 } // namespace blocks
-} // namespace divague
+} // namespace guitarrero

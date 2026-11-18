@@ -2,9 +2,9 @@
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
-#include "divague/ProgramChange.h"
-#include "divague/Session.h"
-#include "divague/Tuner.h"
+#include "guitarrero/ProgramChange.h"
+#include "guitarrero/Session.h"
+#include "guitarrero/Tuner.h"
 
 /// Owns the audio and MIDI devices and runs the session on them.
 class AudioHost final : private juce::AudioIODeviceCallback,
@@ -41,12 +41,12 @@ public:
     /// Name of the input currently in use.
     juce::String getInputDeviceName() const;
 
-    divague::Session& session() noexcept { return audioSession; }
+    guitarrero::Session& session() noexcept { return audioSession; }
 
     /// The bundled amp captures and cabinets, which chains are built from.
-    const divague::Resources& resources() const noexcept { return bundled; }
-    divague::ClickLatencyMeter& clickMeter() noexcept { return latencyMeter; }
-    divague::Tuner& tuner() noexcept { return pitchTuner; }
+    const guitarrero::Resources& resources() const noexcept { return bundled; }
+    guitarrero::ClickLatencyMeter& clickMeter() noexcept { return latencyMeter; }
+    guitarrero::Tuner& tuner() noexcept { return pitchTuner; }
 
     /// The interface input the guitar is plugged into (0 is the first). One
     /// input feeds every tone.
@@ -120,10 +120,10 @@ private:
     void openMidiInputs();
     juce::String currentRoute (juce::AudioIODevice*) const;
 
-    divague::Resources bundled;
-    divague::Session audioSession;
-    divague::ClickLatencyMeter latencyMeter;
-    divague::Tuner pitchTuner;
+    guitarrero::Resources bundled;
+    guitarrero::Session audioSession;
+    guitarrero::ClickLatencyMeter latencyMeter;
+    guitarrero::Tuner pitchTuner;
     juce::AudioDeviceManager deviceManager;
     std::atomic<int> inputChannel { 0 }, clickChannel { -1 };
     std::atomic<int> activeInputs { 0 };

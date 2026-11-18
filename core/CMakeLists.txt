@@ -20,9 +20,9 @@ target_compile_features(nam_core PUBLIC cxx_std_20)
 target_compile_options(nam_core PRIVATE -O3 -w)
 
 # One file per kind of block. A new effect goes here and in the catalogue in src/Block.cpp.
-file(GLOB DIVAGUE_BLOCKS CONFIGURE_DEPENDS src/blocks/*.cpp)
+file(GLOB GUITARRERO_BLOCKS CONFIGURE_DEPENDS src/blocks/*.cpp)
 
-add_library(divague_core STATIC
+add_library(guitarrero_core STATIC
     src/AmpModel.cpp
     src/AudioClip.cpp
     src/Block.cpp
@@ -47,11 +47,11 @@ add_library(divague_core STATIC
     src/ToneRack.cpp
     src/Transport.cpp
     src/Tuner.cpp
-    ${DIVAGUE_BLOCKS})
-target_include_directories(divague_core PUBLIC include)
-target_link_libraries(divague_core PRIVATE nam_core)
-target_compile_features(divague_core PUBLIC cxx_std_20)
-target_compile_options(divague_core PRIVATE -Wall -Wextra)
+    ${GUITARRERO_BLOCKS})
+target_include_directories(guitarrero_core PUBLIC include)
+target_link_libraries(guitarrero_core PRIVATE nam_core)
+target_compile_features(guitarrero_core PUBLIC cxx_std_20)
+target_compile_options(guitarrero_core PRIVATE -Wall -Wextra)
 if(APPLE)
-    target_link_libraries(divague_core PUBLIC "-framework Accelerate")
+    target_link_libraries(guitarrero_core PUBLIC "-framework Accelerate")
 endif()

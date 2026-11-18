@@ -4,9 +4,9 @@
 #include <map>
 #include <memory>
 
-#include "divague/Session.h"
+#include "guitarrero/Session.h"
 
-using namespace divague;
+using namespace guitarrero;
 using namespace helpers;
 
 namespace

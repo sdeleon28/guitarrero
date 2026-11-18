@@ -1,4 +1,4 @@
-#include "divague/Song.h"
+#include "guitarrero/Song.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 
 #include "JsonUtil.h"
 
-namespace divague
+namespace guitarrero
 {
 
 using jsonutil::Json;
@@ -296,4 +296,4 @@ std::string uniqueSlug (const std::string& text, const std::vector<std::string>&
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

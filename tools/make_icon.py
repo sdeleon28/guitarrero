@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the Divague app icon (assets/icon/icon.png, 1024x1024). Requires Pillow and numpy."""
+"""Draws the Guitarrero app icon (assets/icon/icon.png, 1024x1024). Requires Pillow and numpy."""
 import math
 import pathlib
 

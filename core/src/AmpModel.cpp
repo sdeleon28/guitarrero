@@ -1,4 +1,4 @@
-#include "divague/AmpModel.h"
+#include "guitarrero/AmpModel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +14,7 @@
 #include "NAM/slimmable.h"
 #include "NAM/wavenet/model.h"
 
-namespace divague
+namespace guitarrero
 {
 
 namespace
@@ -189,4 +189,4 @@ void AmpModel::process (const float* input, float* output, int numSamples) noexc
     }
 }
 
-} // namespace divague
+} // namespace guitarrero

@@ -7,7 +7,7 @@ namespace
     float decibels (float level) { return 20.0f * std::log10 (juce::jmax (level, 1.0e-6f)); }
 }
 
-BlockScope::BlockScope (ToneHost& hostToUse, std::string blockToWatch, const divague::BlockType& typeToShow)
+BlockScope::BlockScope (ToneHost& hostToUse, std::string blockToWatch, const guitarrero::BlockType& typeToShow)
     : host (hostToUse), blockId (std::move (blockToWatch)), type (typeToShow)
 {
     history.resize ((size_t) numFrames);
@@ -232,9 +232,9 @@ void BlockScope::paintLevels (juce::Graphics& g, juce::Rectangle<float> plot)
     // The level a gate or a compressor acts from.
     if (type.scope.threshold != nullptr)
     {
-        std::array<float, (size_t) divague::maxBlockParams> params {};
-        for (int i = 0; i < (int) type.params.size() && i < divague::maxBlockParams; ++i)
-            params[(size_t) i] = host.value (divague::makeKey (blockId, type.params[(size_t) i].id));
+        std::array<float, (size_t) guitarrero::maxBlockParams> params {};
+        for (int i = 0; i < (int) type.params.size() && i < guitarrero::maxBlockParams; ++i)
+            params[(size_t) i] = host.value (guitarrero::makeKey (blockId, type.params[(size_t) i].id));
         const float y = yFor (type.scope.threshold (params.data()));
         const float dashes[] = { 5.0f, 4.0f };
         g.setColour (theme::warning.withAlpha (0.9f));
@@ -337,13 +337,13 @@ void BlockScope::paintSpectrum (juce::Graphics& g, juce::Rectangle<float> plot)
     // A filter's own curve, around a line of its own through the middle: above it the filter adds, below it takes.
     if (type.scope.response != nullptr)
     {
-        std::array<float, (size_t) divague::maxBlockParams> params {};
-        for (int i = 0; i < (int) type.params.size() && i < divague::maxBlockParams; ++i)
-            params[(size_t) i] = host.value (divague::makeKey (blockId, type.params[(size_t) i].id));
-        std::array<float, (size_t) divague::maxBlockReadouts> readouts {};
+        std::array<float, (size_t) guitarrero::maxBlockParams> params {};
+        for (int i = 0; i < (int) type.params.size() && i < guitarrero::maxBlockParams; ++i)
+            params[(size_t) i] = host.value (guitarrero::makeKey (blockId, type.params[(size_t) i].id));
+        std::array<float, (size_t) guitarrero::maxBlockReadouts> readouts {};
         if (const auto chain = host.chain())
             if (const int index = chain->findBlock (blockId); index >= 0)
-                for (int i = 0; i < divague::maxBlockReadouts; ++i)
+                for (int i = 0; i < guitarrero::maxBlockReadouts; ++i)
                     readouts[(size_t) i] = chain->readout (index, i);
 
         const float middle = plot.getCentreY();

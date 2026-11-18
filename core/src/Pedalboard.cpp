@@ -1,10 +1,10 @@
-#include "divague/Pedalboard.h"
+#include "guitarrero/Pedalboard.h"
 
 #include <algorithm>
 
 #include "JsonUtil.h"
 
-namespace divague
+namespace guitarrero
 {
 
 using jsonutil::Json;
@@ -61,4 +61,4 @@ std::string toJson (const Pedalboard& board)
     return jsonutil::write (doc);
 }
 
-} // namespace divague
+} // namespace guitarrero

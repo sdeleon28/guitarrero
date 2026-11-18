@@ -16,7 +16,7 @@ namespace apptest
 struct TempFolder
 {
     TempFolder() : folder (juce::File::getSpecialLocation (juce::File::tempDirectory)
-                               .getChildFile ("divague-test-" + juce::Uuid().toString()))
+                               .getChildFile ("guitarrero-test-" + juce::Uuid().toString()))
     {
         folder.createDirectory();
     }
@@ -66,7 +66,7 @@ inline void writeWav (const juce::File& file, double seconds, double sampleRate 
 /// Adds a song with two sections and, optionally, two short stems to a library folder.
 inline void addSong (const juce::File& root, const std::string& id, const std::string& title, double lengthBeats = 32.0, bool withStems = true)
 {
-    divague::Song song;
+    guitarrero::Song song;
     song.id = id;
     song.title = title;
     song.bpm = 120.0;
@@ -77,7 +77,7 @@ inline void addSong (const juce::File& root, const std::string& id, const std::s
 
     const auto folder = root.getChildFile ("songs").getChildFile (juce::String (id));
     folder.createDirectory();
-    folder.getChildFile ("song.json").replaceWithText (juce::String (divague::toJson (song)));
+    folder.getChildFile ("song.json").replaceWithText (juce::String (guitarrero::toJson (song)));
     for (const auto& stem : song.stems)
         writeWav (folder.getChildFile (juce::String (stem.file)), 2.0);
 }

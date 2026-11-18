@@ -1,4 +1,4 @@
-add_executable(divague_tests
+add_executable(guitarrero_tests
     TestMain.cpp
     BasicDspTests.cpp
     BlockTests.cpp
@@ -15,6 +15,6 @@ add_executable(divague_tests
     ToneTests.cpp
     TransportTests.cpp
     TunerTests.cpp)
-target_link_libraries(divague_tests PRIVATE divague_core)
-target_compile_definitions(divague_tests PRIVATE DIVAGUE_ASSET_DIR="${DIVAGUE_ASSET_DIR}")
-add_test(NAME divague_tests COMMAND divague_tests)
+target_link_libraries(guitarrero_tests PRIVATE guitarrero_core)
+target_compile_definitions(guitarrero_tests PRIVATE GUITARRERO_ASSET_DIR="${GUITARRERO_ASSET_DIR}")
+add_test(NAME guitarrero_tests COMMAND guitarrero_tests)

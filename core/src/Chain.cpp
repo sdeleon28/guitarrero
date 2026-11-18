@@ -1,9 +1,9 @@
-#include "divague/Chain.h"
+#include "guitarrero/Chain.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace divague
+namespace guitarrero
 {
 
 std::shared_ptr<Chain> Chain::build (const Tone& tone, const Resources& resources, double sampleRate,
@@ -264,4 +264,4 @@ void Chain::process (const float* input, float* left, float* right, int n, const
         std::copy (left, left + n, right);
 }
 
-} // namespace divague
+} // namespace guitarrero

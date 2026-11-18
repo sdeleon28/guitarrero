@@ -1,6 +1,6 @@
-# Divague library format
+# Guitarrero library format
 
-A *library* is a folder holding everything Divague knows about: songs,
+A *library* is a folder holding everything Guitarrero knows about: songs,
 setlists and tones. The Mac and the phone each have one and keep them
 identical by syncing, so anything can be edited on either device.
 
@@ -13,10 +13,10 @@ identical by syncing, so anything can be edited on either device.
       tones/<tone-id>.json          the tone library
       boards/<board-id>.json        pedalboards: sets of four tones that go together
       bitwig/<project>.json         marker exports written by GroupCtl (Mac only, not synced)
-      .divague/                     this device's private state (sync base, hash cache, trash; not synced)
+      .guitarrero/                  this device's private state (sync base, hash cache, trash; not synced)
 
-Ids are lowercase slugs (`[a-z0-9-]+`). The Mac library is `~/Music/Divague`,
-shared by the Divague Mac app, the prep tool and GroupCtl; on the phone it is
+Ids are lowercase slugs (`[a-z0-9-]+`). The Mac library is `~/Music/Guitarrero`,
+shared by the Guitarrero Mac app, the prep tool and GroupCtl; on the phone it is
 the app's Documents folder.
 
 Every JSON document has `"format": 1`. Readers ignore keys they do not know and
@@ -198,12 +198,12 @@ copies these into the song's `slots`; the two are independent afterwards. An
 empty `tone` is an empty slot.
 
 The preset tones and boards the app comes with are copied into a library once.
-What a library has been given is noted in `.divague/presets.json`, so a preset
+What a library has been given is noted in `.guitarrero/presets.json`, so a preset
 the player changed or deleted is not put back.
 
 ## Bitwig markers export (GroupCtl → prep tool)
 
-GroupCtl rewrites `~/Music/Divague/bitwig/<project name>.json` whenever the
+GroupCtl rewrites `~/Music/Guitarrero/bitwig/<project name>.json` whenever the
 markers, tempo or time signature of the open project change:
 
 ```json
@@ -262,13 +262,13 @@ to 127 gets that number as its `programChange`: `{ 01-TA-INCENDIAO` gives 1,
 
 ## Sync
 
-One machine runs `divague-server` on its library; in practice the Mac where
+One machine runs `guitarrero-server` on its library; in practice the Mac where
 songs are prepared. Every other copy of the app keeps its own library in step
 with the server's, so anything made on one device turns up on the others. On
 the server's own machine the app, the plugin and the prep tool simply use the
 server's folder, and pick up changes from the folder itself.
 
-Requests carry the pairing code the server prints in an `X-Divague-Key` header.
+Requests carry the pairing code the server prints in an `X-Guitarrero-Key` header.
 
 - `GET /index.json`
 
@@ -276,7 +276,7 @@ Requests carry the pairing code the server prints in an `X-Divague-Key` header.
   {
     "format": 1,
     "device": "Studio Mac",
-    "library": "/Users/me/Music/Divague",
+    "library": "/Users/me/Music/Guitarrero",
     "files": [
       { "path": "songs/come-out-and-play/song.json", "size": 812, "modified": 1794700800000, "hash": "9f2c0a1b44d0e7c3" }
     ]
@@ -288,9 +288,9 @@ Requests carry the pairing code the server prints in an `X-Divague-Key` header.
   milliseconds since the Unix epoch; `hash` is the FNV-1a 64-bit hash of the
   content as 16 hex digits.
 - `GET /files/<path>` returns a file.
-- `PUT /files/<path>` stores one; the `X-Divague-Modified` header carries its
+- `PUT /files/<path>` stores one; the `X-Guitarrero-Modified` header carries its
   modification time, which the host keeps.
-- `DELETE /files/<path>` removes one (the server moves it to `.divague/trash`).
+- `DELETE /files/<path>` removes one (the server moves it to `.guitarrero/trash`).
 
 A device syncs by itself every twenty seconds or so and a few seconds after
 anything is saved on it, as long as no song is playing. It remembers the hash
@@ -306,7 +306,7 @@ compares three states per file:
 | unchanged | deleted   | delete here                              |
 | deleted   | changed   | download (an edit outlives a delete)     |
 | changed   | deleted   | upload                                   |
-| changed   | changed   | same content: nothing; otherwise the more recently modified copy wins and the other is kept under `.divague/conflicts` |
+| changed   | changed   | same content: nothing; otherwise the more recently modified copy wins and the other is kept under `.guitarrero/conflicts` |
 
 A file that is new on one side counts as changed there. After a sync both
 libraries hold the same files.

@@ -4,7 +4,7 @@
 #include "ToneBuilder.h"
 #include "ToneHosts.h"
 #include "Widgets.h"
-#include "divague/SongGrid.h"
+#include "guitarrero/SongGrid.h"
 
 /// The song laid out as pads, one per bar or group of bars, coloured by
 /// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it.
@@ -37,7 +37,7 @@ private:
     int padAtPoint (juce::Point<int> point) const;
 
     Controller& controller;
-    std::vector<divague::Pad> pads;
+    std::vector<guitarrero::Pad> pads;
     std::vector<int> switchSlots;      // per pad: the slot a recorded switch inside it goes to, or -1
     int barsEach = 1;
     bool zoomedByHand = false;
@@ -51,7 +51,7 @@ private:
 
     // What was last painted, to repaint only when something moved.
     int shownPlayingPad = -2, shownPendingPad = -2;
-    divague::BeatRange shownLoop;
+    guitarrero::BeatRange shownLoop;
     bool shownLoopEnabled = false;
     int blink = 0;
 };
@@ -108,7 +108,7 @@ private:
     juce::TextButton playButton { "Play" }, loopButton { "Loop" }, recordButton { "Rec" };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
-    std::array<juce::TextButton, (size_t) divague::ToneRack::numSlots> slotButtons;
+    std::array<juce::TextButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
 
     bool editing = false;
     juce::String shownStatus;

@@ -21,7 +21,7 @@ private:
     juce::TextButton referenceDown { "-" }, referenceUp { "+" };
     juce::Rectangle<int> referenceArea;
 
-    divague::Tuner::Reading shown;
+    guitarrero::Tuner::Reading shown;
     double smoothedCents = 0.0;
     int quietTicks = 0;
 };

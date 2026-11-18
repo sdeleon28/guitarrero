@@ -1,6 +1,6 @@
 // Renders the plugin's window to a PNG without a host, as a development aid:
 //
-//     divague_plugin_snapshot <file.png> [--library <folder>] [--tone <id>] [--block <id>] [--size <w>x<h>] [--play <seconds>]
+//     guitarrero_plugin_snapshot <file.png> [--library <folder>] [--tone <id>] [--block <id>] [--size <w>x<h>] [--play <seconds>]
 //
 // With --play, plucked notes are played through the plugin for that long before the
 // picture is taken, with its window on screen, so that the live displays have something to show.

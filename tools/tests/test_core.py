@@ -2,8 +2,8 @@
 
 import pytest
 
-from divague_prep import core
-from divague_prep.core import Marker, PrepError
+from guitarrero_prep import core
+from guitarrero_prep.core import Marker, PrepError
 
 
 # ---------------------------------------------------------------- slugs

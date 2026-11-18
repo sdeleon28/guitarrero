@@ -5,9 +5,9 @@
 #include <cstdio>
 #include <vector>
 
-#include "divague/Biquad.h"
+#include "guitarrero/Biquad.h"
 
-namespace divague::blocks
+namespace guitarrero::blocks
 {
 
 namespace
@@ -116,4 +116,4 @@ const BlockType& chorus()
     return type;
 }
 
-} // namespace divague::blocks
+} // namespace guitarrero::blocks
