@@ -410,6 +410,44 @@ TEST_CASE ("Filter: low pass, band pass and high pass around a cutoff that can b
     CHECK (peak (l) < 4.0f);
 }
 
+TEST_CASE ("Phaser: notches where it is set, deeper with feedback, and moving it moves them")
+{
+    const auto levelAt = [] (float position, float feedback, double hz)
+    {
+        Tone tone = toneOf ({ "phaser" });
+        tone.set ("phaser.position", position);
+        tone.set ("phaser.feedback", feedback);
+        std::vector<float> l, r;
+        runChain (*buildChain (tone), sine (hz, sr, 24000, 0.1f), l, r);
+        return db (rms (l.data() + 12000, 12000)) - db (0.1 / std::sqrt (2.0));
+    };
+
+    // With four stages the copy is turned half a turn where they all sit: the notch.
+    const double notch = 120.0 * std::pow (40.0, 0.3);
+    CHECK (levelAt (0.3f, 0.0f, notch) < -20.0);
+    CHECK (levelAt (0.3f, 0.0f, notch * 4.0) > -6.0);
+    CHECK (levelAt (0.7f, 0.0f, notch) > -6.0);
+
+    const auto* type = findBlockType ("phaser");
+    const float params[] = { 0.3f, 0.0f, 0.0f, 0.5f }, readouts[] = { 0.3f, 0.0f };
+    CHECK (type->scope.response (params, readouts, notch) < -20.0f);
+    CHECK_NEAR (type->scope.response (params, readouts, notch * 4.0), levelAt (0.3f, 0.0f, notch * 4.0), 1.0);
+
+    // Every number of stages and the most feedback stay bounded.
+    for (int stages = 0; stages < 4; ++stages)
+    {
+        Tone tone = toneOf ({ "phaser" });
+        tone.set ("phaser.stages", stepValue (stages, 4));
+        tone.set ("phaser.feedback", 1.0f);
+        moveWithLfo (tone, "phaser.position", 1.0f);
+        tone.set ("lfo.length", choice ("lfo", "length", "1/16"));
+        std::vector<float> l, r;
+        runChain (*buildChain (tone), pluck (110.0, sr, 48000, 0.5f), l, r, beatsPerSample);
+        CHECK (allFinite (l));
+        CHECK (peak (l) < 4.0f);
+    }
+}
+
 TEST_CASE ("Performance: an LFO costs a full chain little")
 {
     Tone tone = defaultTone ("modern-raw");

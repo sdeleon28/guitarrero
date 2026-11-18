@@ -159,6 +159,7 @@ const std::vector<const BlockType*>& blockCatalogue()
         &blocks::cabinet(),
         &blocks::graphicEqualiser(),
         &blocks::chorus(),
+        &blocks::phaser(),
         &blocks::stutter(),
         &blocks::lfo(),
         &blocks::delay(),
