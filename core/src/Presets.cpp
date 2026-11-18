@@ -25,6 +25,12 @@ namespace
 
     float delayTime (const char* note) { return choice ("delay", "time", note); }
 
+    // The gate shuts 15 dB below its threshold out of the box, and its thresholds here are
+    // set so that it shuts where the gates of these tones always did: rhythms open 9 dB
+    // above that, leads 6 dB above with a 12 dB close. Leads and loose tones fade over
+    // about 80 ms, so that a legato line or a slow chord dies away rather than stops.
+    constexpr float legatoRelease = 0.6f;
+
     /// Writes a preset in a few lines: blocks in order, the settings that differ from the factory ones, the mod control.
     class Make
     {
@@ -74,7 +80,7 @@ namespace
 
         // --- Metalcore: tight high gain, a singing lead, glassy cleans and a wash -----------
         tones.push_back (Make ("Metalcore Rhythm", "Metalcore")
-            .block ("gate").set ("gate.threshold", 0.5f)
+            .block ("gate").set ("gate.threshold", 0.68f)
             .block ("boost").set ("boost.drive", 0.08f).set ("boost.tone", 0.6f).set ("boost.level", 0.5f)
             .block ("amp", "modern-raw").set ("amp.master", 0.71f).set ("amp.gain", 0.62f).set ("amp.bass", 0.45f).set ("amp.treble", 0.55f).set ("amp.presence", 0.55f)
             .block ("cab", "mesa-os-4x12")
@@ -82,7 +88,7 @@ namespace
             .mod ("amp.gain", 0.42f, 0.72f));
 
         tones.push_back (Make ("Metalcore Lead", "Metalcore")
-            .block ("gate").set ("gate.threshold", 0.42f)
+            .block ("gate").set ("gate.threshold", 0.54f).set ("gate.close", 0.4f).set ("gate.release", legatoRelease)
             .block ("amp", "modern-tight").set ("amp.master", 0.55f).set ("amp.gain", 0.6f).set ("amp.mid", 0.58f)
             .block ("cab", "mesa-os-4x12")
             .block ("delay").set ("delay.time", delayTime ("1/8.")).set ("delay.feedback", 0.35f).set ("delay.mix", 0.22f)
@@ -109,13 +115,13 @@ namespace
 
         // --- Punk: mid-forward crunch that takes a pick attack ---------------------------------
         tones.push_back (Make ("Punk Crunch", "Punk")
-            .block ("gate").set ("gate.threshold", 0.4f)
+            .block ("gate").set ("gate.threshold", 0.58f)
             .block ("amp", "boogie-recto").set ("amp.master", 0.47f).set ("amp.gain", 0.5f).set ("amp.mid", 0.55f).set ("amp.treble", 0.55f)
             .block ("cab", "v30-studio-mix")
             .mod ("amp.gain", 0.35f, 0.65f));
 
         tones.push_back (Make ("Punk Lead", "Punk")
-            .block ("gate").set ("gate.threshold", 0.4f)
+            .block ("gate").set ("gate.threshold", 0.52f).set ("gate.close", 0.4f).set ("gate.release", legatoRelease)
             .block ("amp", "boogie-mark").set ("amp.master", 0.83f).set ("amp.gain", 0.62f).set ("amp.mid", 0.55f)
             .block ("cab", "v30-studio-mix")
             .block ("delay").set ("delay.time", delayTime ("1/8")).set ("delay.feedback", 0.25f).set ("delay.mix", 0.15f)
@@ -123,7 +129,7 @@ namespace
             .mod ("delay.mix", 0.0f, 0.45f));
 
         tones.push_back (Make ("Skate Punk Tight", "Punk")
-            .block ("gate").set ("gate.threshold", 0.48f)
+            .block ("gate").set ("gate.threshold", 0.66f)
             .block ("boost").set ("boost.drive", 0.1f).set ("boost.level", 0.5f)
             .block ("amp", "modern-raw").set ("amp.master", 0.75f).set ("amp.gain", 0.5f).set ("amp.mid", 0.55f)
             .block ("cab", "bogren-rhythm")
@@ -131,13 +137,13 @@ namespace
 
         // --- Grunge: loose, thick and scooped, with a clean that breaks up when dug into -------
         tones.push_back (Make ("Grunge Rhythm", "Grunge")
-            .block ("gate").set ("gate.threshold", 0.3f)
+            .block ("gate").set ("gate.threshold", 0.48f).set ("gate.release", legatoRelease)
             .block ("amp", "boogie-recto").set ("amp.master", 0.45f).set ("amp.gain", 0.68f).set ("amp.bass", 0.6f).set ("amp.mid", 0.4f)
             .block ("cab", "mesa-os-4x12")
             .mod ("amp.gain", 0.4f, 0.8f));
 
         tones.push_back (Make ("Grunge Lead", "Grunge")
-            .block ("gate").set ("gate.threshold", 0.3f)
+            .block ("gate").set ("gate.threshold", 0.42f).set ("gate.close", 0.4f).set ("gate.release", legatoRelease)
             .block ("boost").set ("boost.drive", 0.45f).set ("boost.tone", 0.5f).set ("boost.level", 0.5f)
             .block ("amp", "boogie-recto").set ("amp.master", 0.51f).set ("amp.gain", 0.62f).set ("amp.mid", 0.5f)
             .block ("cab", "mesa-os-4x12")

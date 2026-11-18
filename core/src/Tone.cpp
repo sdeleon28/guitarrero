@@ -283,13 +283,11 @@ Tone defaultTone (std::string_view ampId)
 
     if (family == "Modern")
     {
-        tone.set ("gate.threshold", 0.45f);
         tone.set ("amp.gain", 0.6f);
         tone.findBlock ("cab")->choice = "mesa-os-4x12";
     }
     else if (family == "Boogie")
     {
-        tone.set ("gate.threshold", 0.45f);
         tone.set ("amp.gain", 0.62f);
         tone.set ("amp.mid", 0.42f);
         tone.set ("amp.presence", 0.55f);

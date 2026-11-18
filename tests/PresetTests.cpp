@@ -174,6 +174,40 @@ TEST_CASE ("Presets: every preset gives healthy, bounded sound and silence for s
     }
 }
 
+TEST_CASE ("Presets: every gate opens for a soft note, lets a chord ring on and shuts on the hum between notes")
+{
+    // Each preset's gate alone: a note picked softly, then either the quiet tail of a chord
+    // at -60 dBFS or hum at -75, each well below where the gate opened.
+    const auto after = [] (const BlockState& gate, float leftDb)
+    {
+        Tone alone;
+        alone.id = "gate";
+        alone.chain.push_back (gate);
+        auto in = sine (110.0, sr, 48000, dbToGain (-36.0f));
+        for (int i = 9600; i < 48000; ++i)
+            in[(size_t) i] *= dbToGain (leftDb + 36.0f);
+        std::vector<float> l, r;
+        runChain (*buildChain (alone), in, l, r);
+        return std::make_pair (db (rms (l.data() + 4800, 4800)), db (rms (l.data() + 24000, 24000)));
+    };
+
+    int gated = 0;
+    for (const auto& tone : presetTones())
+        for (const auto& block : tone.chain)
+        {
+            if (block.type != "gate" || ! block.on)
+                continue;
+            ++gated;
+            const auto [note, tail] = after (block, -60.0f);
+            const auto [_, hum] = after (block, -75.0f);
+            std::printf ("    %-20s note %.1f  tail %.1f  hum %.1f dBFS\n", tone.name.c_str(), note, tail, hum);
+            CHECK_NEAR (note, -36.0 - 3.0, 0.1);
+            CHECK_NEAR (tail, -60.0 - 3.0, 0.1);
+            CHECK (hum < -150.0);
+        }
+    CHECK (gated >= 7);
+}
+
 TEST_CASE ("Presets: the reggae skank is round where the reggae rhythm is bright, and the strip opens its top")
 {
     const auto find = [] (const char* id)
