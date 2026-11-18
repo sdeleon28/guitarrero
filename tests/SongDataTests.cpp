@@ -384,6 +384,73 @@ TEST_CASE ("Automation: a stretch given to one slot plays it throughout and the 
     CHECK_SWITCHES (giveStretchTo (existing, { 16.0, 16.0 }, 3), existing);
 }
 
+TEST_CASE ("Slots: swapping two slots takes their tones, levels, automation and switches along")
+{
+    SongUserData data;
+    data.slots = { { "clean", 0.5f }, { "lead", 1.5f, 0x2f6fe6 } };
+    data.switches = { { 16.0, 1 }, { 32.0, 0 } };
+    data.lanes = { { 1, "delay.mix", { { 16.0, 0.3f } } } };
+
+    swapSlots (data, 0, 1);
+    REQUIRE (data.slots.size() == 2);
+    CHECK (data.slots[0].tone == "lead");
+    CHECK_NEAR (data.slots[0].fader, 1.5, 1e-6);
+    CHECK (data.slots[0].colour == 0x2f6fe6);
+    CHECK (data.slots[1].tone == "clean");
+    CHECK (data.lanes[0].slot == 0);
+
+    // The song plays the same tones at the same beats, the opening included.
+    CHECK_SWITCHES (data.switches, { { 0.0, 1 }, { 16.0, 0 }, { 32.0, 1 } });
+    for (double beat : { 0.0, 8.0, 16.0, 31.0, 40.0 })
+        CHECK (data.slots[(size_t) slotAt (data.switches, beat)].tone == (beat >= 16.0 && beat < 32.0 ? "lead" : "clean"));
+}
+
+TEST_CASE ("Slots: swapping with an empty slot moves a tone there")
+{
+    SongUserData data;
+    data.slots = { { "clean" }, { "lead" } };
+    data.switches = { { 8.0, 1 } };
+
+    swapSlots (data, 1, 3);
+    REQUIRE (data.slots.size() == 4);
+    CHECK (data.slots[1].tone.empty());
+    CHECK (data.slots[3].tone == "lead");
+    CHECK_SWITCHES (data.switches, { { 8.0, 3 } });
+
+    // Moving the last tone back drops the empty slots after it.
+    swapSlots (data, 3, 1);
+    CHECK (data.slots.size() == 2);
+    swapSlots (data, 1, 1);
+    swapSlots (data, 1, 9);
+    CHECK (data.slots.size() == 2);
+}
+
+TEST_CASE ("Slots: a copied slot gets its own tone with the original's level and automation")
+{
+    SongUserData data;
+    data.slots = { { "clean", 0.5f, 0xe0352b }, { "lead" }, { "crunch" } };
+    data.switches = { { 8.0, 2 } };
+    data.lanes = { { 0, "delay.mix", { { 0.0, 0.3f } } }, { 2, "amp.gain", { { 0.0, 0.9f } } } };
+
+    copySlot (data, 0, 2, "clean-copy");
+    REQUIRE (data.slots.size() == 3);
+    CHECK (data.slots[0].tone == "clean");
+    CHECK (data.slots[2].tone == "clean-copy");
+    CHECK_NEAR (data.slots[2].fader, 0.5, 1e-6);
+    CHECK (data.slots[2].colour == 0xe0352b);
+    CHECK_SWITCHES (data.switches, { { 8.0, 2 } });
+    REQUIRE (data.lanes.size() == 2);
+    CHECK (data.findLane (2, "delay.mix") != nullptr);
+    CHECK (data.findLane (2, "amp.gain") == nullptr);   // the replaced tone's automation went with it
+    CHECK (data.findLane (0, "delay.mix") != nullptr);
+
+    copySlot (data, 0, 3, "clean-again");
+    CHECK (data.slots.size() == 4);
+    copySlot (data, 3, 3, "x");
+    copySlot (data, 5, 1, "x");
+    CHECK (data.slots[1].tone == "lead");
+}
+
 TEST_CASE ("Automation: switches performed before the start of the pass land on its start")
 {
     const auto result = commitSwitchPass ({}, { 16.0, 32.0 }, 0, { { 15.0, 2 } });

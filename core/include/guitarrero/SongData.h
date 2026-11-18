@@ -125,6 +125,18 @@ std::vector<ToneSwitch> commitSwitchPass (const std::vector<ToneSwitch>& existin
 /// after range.end the song carries on as it did before.
 std::vector<ToneSwitch> giveStretchTo (const std::vector<ToneSwitch>& existing, BeatRange range, int slot);
 
+// --- Rearranging slots -----------------------------------------------------------
+
+/// Swaps two slots and everything that belongs to them: tone, fader, colour,
+/// automation, and where the song switches to them. The song sounds as before;
+/// its tones just sit in other slots. Swapping with an empty slot moves a tone.
+void swapSlots (SongUserData& data, int a, int b);
+
+/// Puts a copy of a slot in another, under a tone of its own (toneId): its
+/// fader, colour and automation come along. Whatever the other slot had is
+/// replaced; where the song switches stays as it was.
+void copySlot (SongUserData& data, int from, int to, const std::string& toneId);
+
 /// Replaces the stretch of a lane inside range with performed points. After
 /// range.end the lane returns to the value it had there before the pass.
 std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>& existing, BeatRange range,

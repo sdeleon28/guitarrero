@@ -316,6 +316,58 @@ std::vector<ToneSwitch> giveStretchTo (const std::vector<ToneSwitch>& existing, 
     return commitSwitchPass (existing, range, slot, {});
 }
 
+namespace
+{
+    bool validSongSlot (int slot) noexcept { return slot >= 0 && slot < maxSongSlots; }
+
+    void dropTrailingEmptySlots (SongUserData& data)
+    {
+        while (! data.slots.empty() && data.slots.back().tone.empty())
+            data.slots.pop_back();
+    }
+}
+
+void swapSlots (SongUserData& data, int a, int b)
+{
+    if (a == b || ! validSongSlot (a) || ! validSongSlot (b))
+        return;
+    if ((int) data.slots.size() <= std::max (a, b))
+        data.slots.resize ((size_t) std::max (a, b) + 1);
+    std::swap (data.slots[(size_t) a], data.slots[(size_t) b]);
+
+    const auto other = [a, b] (int slot) { return slot == a ? b : slot == b ? a : slot; };
+
+    // Before its first switch a song plays slot 0; say so outright, since slot 0 may be moving.
+    if (! data.switches.empty() && data.switches.front().beat > 0.0)
+        data.switches.insert (data.switches.begin(), { 0.0, 0 });
+    for (auto& s : data.switches)
+        s.slot = other (s.slot);
+    tidy (data.switches);
+
+    for (auto& lane : data.lanes)
+        lane.slot = other (lane.slot);
+    dropTrailingEmptySlots (data);
+}
+
+void copySlot (SongUserData& data, int from, int to, const std::string& toneId)
+{
+    if (from == to || ! validSongSlot (from) || ! validSongSlot (to) || from >= (int) data.slots.size())
+        return;
+    if ((int) data.slots.size() <= to)
+        data.slots.resize ((size_t) to + 1);
+    data.slots[(size_t) to] = data.slots[(size_t) from];
+    data.slots[(size_t) to].tone = toneId;
+
+    data.lanes.erase (std::remove_if (data.lanes.begin(), data.lanes.end(), [to] (const AutomationLane& l) { return l.slot == to; }),
+                      data.lanes.end());
+    std::vector<AutomationLane> copies;
+    for (const auto& lane : data.lanes)
+        if (lane.slot == from)
+            copies.push_back ({ to, lane.param, lane.points });
+    data.lanes.insert (data.lanes.end(), copies.begin(), copies.end());
+    dropTrailingEmptySlots (data);
+}
+
 std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>& existing, BeatRange range,
                                              const std::vector<AutomationPoint>& performed, float base, bool isSwitch)
 {
