@@ -32,6 +32,7 @@ add_library(guitarrero_core STATIC
     src/Compressor.cpp
     src/Delay.cpp
     src/NoiseGate.cpp
+    src/OctaveShifter.cpp
     src/Pedalboard.cpp
     src/Presets.cpp
     src/ProgramChange.cpp

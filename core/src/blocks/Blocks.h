@@ -10,6 +10,8 @@
 namespace guitarrero::blocks
 {
     const BlockType& gate();
+    const BlockType& downtuner();
+    const BlockType& uptuner();
     const BlockType& compressor();
     const BlockType& soften();
     const BlockType& wah();

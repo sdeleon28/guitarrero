@@ -124,6 +124,8 @@ const std::vector<const BlockType*>& blockCatalogue()
     // under blocks/, declare its type in blocks/Blocks.h and list it here.
     static const std::vector<const BlockType*> types = {
         &blocks::gate(),
+        &blocks::downtuner(),
+        &blocks::uptuner(),
         &blocks::compressor(),
         &blocks::soften(),
         &blocks::wah(),

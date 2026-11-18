@@ -25,7 +25,10 @@ library of songs, setlists and tones in sync.
   moving controls as you go. Switches snap to a grid (free, 1/16, beat or bar)
   and every control of a tone can be recorded. Afterwards the song does it for
   you. A pass replaces only the stretch it covered.
-- **Tone builder.** A tone is a chain of blocks: gate, compressor, a softener
+- **Tone builder.** A tone is a chain of blocks: gate, a downtuner and an
+  uptuner that move the guitar an octave down or up, chords included, a few
+  milliseconds late (Mix below full brings the guitar back under it, as an
+  octave pedal), compressor, a softener
   that takes the pick's attack off each note, a wah that can be parked, moved
   from the mod strip or left to follow the playing, boost, amp, cabinet,
   ten-band graphic EQ, stereo chorus, stutter, delay, reverb, volume, in any
