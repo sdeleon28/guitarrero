@@ -12,8 +12,10 @@ library of songs, setlists and tones in sync.
 
 - **Play** shows the current song as pads, one per bar or group of bars,
   coloured by section as GroupCtl paints them on the Launchpad. Tap a pad to
-  play from it; while playing, a tap jumps there at the next bar line. Loop any
-  stretch by picking its first and last pad.
+  play from it; while playing, a tap jumps there at the next bar line. A pad
+  is as wide as it is long and names the tones heard in it. Loop any stretch
+  by picking its first and last pad, then hold a tone to give it those bars.
+  The space bar plays and stops.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Switching is click free and the old tone's delay and
   reverb ring out under the new one.
@@ -54,8 +56,9 @@ library of songs, setlists and tones in sync.
   can each be tied to any control for the host to automate.
 - **Practice and live.** Practice plays the song's backing stems under your
   guitar. Live sends out the guitar and nothing else.
-- **Mixer.** A fader and a mute for each stem, and the song's tones as a group
-  of guitars: a fader each and one for the group. A stem's fader takes its
+- **Mixer.** The backing and the song's tones, each a group: a fader for each
+  stem and a mute, a fader for each tone, and one fader that moves the whole
+  group. A stem's fader takes its
   colour from its name when the song is imported (bass blue, vox cyan, click
   yellow and so on); tap a fader's name to give it another.
 - **Reference take.** Record your dry guitar against a song and later listen
