@@ -95,10 +95,16 @@ public:
     void tick();
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+    /// A tone dragged from one slot button to another: moved there, or with Cmd copied.
+    void slotDragged (int from, const juce::MouseEvent&);
+    void slotDropped (int from);
+    int slotButtonAt (juce::Point<float> point) const;
     void refresh();
     void setEditing (bool shouldEdit);
     juce::String statusLine() const;
@@ -125,5 +131,9 @@ private:
     bool editing = false;
     juce::String shownStatus, notice;
     juce::uint32 noticeUntil = 0;
+
+    int dragFrom = -1, dragOver = -1;
+    bool dragCopy = false;
+    juce::Point<float> dragAt;
     juce::Rectangle<int> headerArea;
 };

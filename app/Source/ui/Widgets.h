@@ -90,6 +90,8 @@ private:
 /// A button that does one thing when tapped and another when held. While it is
 /// held a light fill sweeps across it from the left; when the fill reaches the
 /// right edge onHold is called, the button flashes, and letting go is not a tap.
+/// Given onDrag, it can also be dragged: a press that moves away is a drag
+/// rather than a tap or a hold, and onDrop hears where it was let go.
 class HoldButton final : public juce::TextButton, private juce::Timer
 {
 public:
@@ -99,16 +101,19 @@ public:
     /// it, or while it says no, the button is a plain one.
     std::function<bool()> canHold;
     std::function<void()> onTap, onHold;
+    std::function<void (const juce::MouseEvent&)> onDrag, onDrop;
 
     static constexpr int holdMs = 300;
 
     void paintButton (juce::Graphics&, bool over, bool down) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
 
 private:
     void timerCallback() override;
 
-    bool holding = false, held = false;
+    bool holding = false, held = false, dragging = false;
     juce::uint32 pressedAt = 0, heldAt = 0;
     float progress = 0.0f, flash = 0.0f;
 };

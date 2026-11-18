@@ -17,7 +17,9 @@ library of songs, setlists and tones in sync.
   by picking its first and last pad, then hold a tone to give it those bars.
   The space bar plays and stops.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
-  feeds all of them. Switching is click free and the old tone's delay and
+  feeds all of them. Drag a tone onto another letter to move it there (the
+  two swap if both are taken), or Cmd-drag to put a copy of it there, a tone
+  of its own to change apart from the original. Switching is click free and the old tone's delay and
   reverb ring out under the new one.
 - **Recording tone changes.** Press Rec and play the song, switching tones and
   moving controls as you go. Switches snap to a grid (free, 1/16, beat or bar)

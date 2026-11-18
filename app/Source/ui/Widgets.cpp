@@ -17,12 +17,42 @@ HoldButton::HoldButton()
 void HoldButton::mouseDown (const juce::MouseEvent& e)
 {
     held = false;
+    dragging = false;
     holding = canHold != nullptr && canHold();
     progress = 0.0f;
     pressedAt = juce::Time::getMillisecondCounter();
     TextButton::mouseDown (e);
     if (holding)
         startTimerHz (60);
+}
+
+void HoldButton::mouseDrag (const juce::MouseEvent& e)
+{
+    TextButton::mouseDrag (e);
+    if (! dragging && onDrag != nullptr && e.getDistanceFromDragStart() > 8)
+    {
+        // Moving away makes it a drag: no hold, and no tap when it ends.
+        dragging = true;
+        holding = false;
+        progress = 0.0f;
+        repaint();
+    }
+    if (dragging)
+        onDrag (e);
+}
+
+void HoldButton::mouseUp (const juce::MouseEvent& e)
+{
+    if (! dragging)
+    {
+        TextButton::mouseUp (e);
+        return;
+    }
+    dragging = false;
+    held = true;            // swallows the click should it be let go over itself
+    TextButton::mouseUp (e);
+    if (onDrop)
+        onDrop (e);
 }
 
 void HoldButton::timerCallback()

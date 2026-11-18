@@ -366,6 +366,8 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         // With a loop on, holding a tone gives it the looped bars.
         button.canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop() && ! controller.isRecording(); };
         button.onHold = [this, i] { giveLoopTo (i); };
+        button.onDrag = [this, i] (const juce::MouseEvent& e) { slotDragged (i, e); };
+        button.onDrop = [this, i] (const juce::MouseEvent&) { slotDropped (i); };
         button.onTap = [this, i]
         {
             controller.selectSlot (i);
@@ -431,6 +433,84 @@ void PerformScreen::giveLoopTo (int slot)
     const int last = juce::jmax (first, (int) std::ceil (range.end / bar - 1.0e-6));
     notify (juce::String (slotLetters[slot]) + " now plays " + (first == last ? "bar " + juce::String (first)
                                                                               : "bars " + juce::String (first) + " to " + juce::String (last)));
+}
+
+int PerformScreen::slotButtonAt (juce::Point<float> point) const
+{
+    for (int i = 0; i < ToneRack::numSlots; ++i)
+        if (slotButtons[(size_t) i].getBounds().toFloat().expanded ((float) theme::gap * 0.5f).contains (point))
+            return i;
+    return -1;
+}
+
+void PerformScreen::slotDragged (int from, const juce::MouseEvent& e)
+{
+    dragFrom = from;
+    dragAt = e.getEventRelativeTo (this).position;
+    const int over = slotButtonAt (dragAt);
+    dragOver = over == from ? -1 : over;
+    dragCopy = e.mods.isCommandDown();
+    repaint();
+}
+
+void PerformScreen::slotDropped (int from)
+{
+    const int to = dragOver;
+    const bool copy = dragCopy;
+    dragFrom = dragOver = -1;
+    repaint();
+    if (to < 0)
+        return;
+
+    const auto nameIn = [this] (int slot)
+    {
+        const auto* tone = controller.slotTone (slot);
+        return tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String();
+    };
+    const auto moving = nameIn (from), displaced = nameIn (to);
+
+    if (copy ? controller.duplicateSlot (from, to) : controller.moveSlot (from, to))
+    {
+        refresh();
+        if (copy)
+            notify (nameIn (to) + " is now " + slotLetters[to]);
+        else
+            notify (moving + " moved to " + slotLetters[to]
+                    + (displaced.isNotEmpty() ? ", " + displaced + " to " + slotLetters[from] : juce::String()));
+    }
+}
+
+void PerformScreen::paintOverChildren (juce::Graphics& g)
+{
+    if (dragFrom < 0)
+        return;
+
+    const auto source = slotButtons[(size_t) dragFrom].getBounds().toFloat();
+
+    // Where it would land, ringed; a tone that is moving leaves its slot dimmed.
+    if (dragOver >= 0)
+    {
+        g.setColour (theme::active);
+        g.drawRoundedRectangle (slotButtons[(size_t) dragOver].getBounds().toFloat().reduced (1.0f), theme::corner, 2.5f);
+    }
+    if (! dragCopy)
+    {
+        g.setColour (theme::background.withAlpha (0.55f));
+        g.fillRoundedRectangle (source, theme::corner);
+    }
+
+    // The tone itself follows the finger.
+    const auto ghost = source.withCentre (dragAt).reduced (source.getWidth() * 0.06f, 4.0f);
+    g.setColour (theme::raised.brighter (0.25f).withAlpha (0.92f));
+    g.fillRoundedRectangle (ghost, theme::corner);
+    g.setColour (theme::active.withAlpha (0.6f));
+    g.drawRoundedRectangle (ghost, theme::corner, 1.0f);
+
+    const auto* tone = controller.slotTone (dragFrom);
+    const auto name = tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String();
+    g.setColour (theme::text);
+    g.setFont (theme::font (13.0f, true));
+    g.drawFittedText ((dragCopy ? "+ " : "") + name, ghost.reduced (8.0f, 2.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
 }
 
 juce::String PerformScreen::statusLine() const
