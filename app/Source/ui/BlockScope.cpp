@@ -241,6 +241,17 @@ void BlockScope::paintLevels (juce::Graphics& g, juce::Rectangle<float> plot)
         g.drawDashedLine ({ plot.getX(), y, plot.getRight(), y }, dashes, 2, 1.0f);
         g.setFont (theme::font (9.5f, true));
         g.drawText ("THRESHOLD", juce::Rectangle<float> (plot.getRight() - 90.0f, y - 12.0f, 88.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
+
+        // And, for a gate, the lower level it lets go at: a note may fade this far.
+        if (type.scope.letsGo != nullptr)
+        {
+            const float closeY = yFor (type.scope.letsGo (params.data()));
+            const float dots[] = { 2.0f, 3.0f };
+            g.setColour (theme::warning.withAlpha (0.55f));
+            g.drawDashedLine ({ plot.getX(), closeY, plot.getRight(), closeY }, dots, 2, 1.0f);
+            if (closeY - y > 13.0f)
+                g.drawText ("CLOSE", juce::Rectangle<float> (plot.getRight() - 90.0f, closeY - 12.0f, 88.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
+        }
     }
 
     g.setFont (theme::font (9.5f, true));

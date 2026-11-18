@@ -152,6 +152,10 @@ struct ScopeSpec
     /// in dBFS, given the block's settings in the order of its controls.
     float (*threshold) (const float* params) = nullptr;
 
+    /// For a block that lets go further down than it takes hold, as a gate does: the
+    /// level in dBFS it lets go at.
+    float (*letsGo) (const float* params) = nullptr;
+
     /// What it does is a matter of pitch more than of level, as with a filter, so it
     /// is first shown across the spectrum.
     bool spectrum = false;

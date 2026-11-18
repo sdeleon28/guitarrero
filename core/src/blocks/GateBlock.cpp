@@ -93,6 +93,7 @@ const BlockType& gate()
             [] (const Resources&, const std::string&) -> std::unique_ptr<Block> { return std::make_unique<Gate>(); },
         };
         made.scope.threshold = [] (const float* params) { return thresholdDb (params[threshold]); };
+        made.scope.letsGo = [] (const float* params) { return thresholdDb (params[threshold]) - closeDb (params[close]); };
         return made;
     }();
     return type;

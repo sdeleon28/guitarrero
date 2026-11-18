@@ -209,6 +209,13 @@ TEST_CASE ("Scope: each kind of block says how it is best pictured")
     CHECK (gate->scope.threshold != nullptr);
     CHECK_NEAR (gate->scope.threshold (gateAt), -57.5, 0.01);
 
+    // A gate also says the lower level it lets go at; nothing else does.
+    const float gateClosing[] = { 0.45f, 0.5f };
+    CHECK (gate->scope.letsGo != nullptr);
+    CHECK_NEAR (gate->scope.letsGo (gateClosing), -72.5, 0.01);
+    for (const auto* type : blockCatalogue())
+        CHECK ((type->scope.letsGo != nullptr) == (type == gate));
+
     const auto* comp = findBlockType ("comp");
     const float gentle[] = { 0.0f, 0.5f }, firm[] = { 1.0f, 0.5f };
     CHECK (comp->scope.threshold != nullptr);
