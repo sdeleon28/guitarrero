@@ -54,6 +54,33 @@ void PadGrid::rebuild()
             toneLabels[i] = letters.joinIntoString (" / ");
         }
 
+    // The guitar's volume is piecewise straight, so its corners inside a pad draw it exactly.
+    const auto& volume = controller.songData().volume;
+    volumeShapes.assign (pads.size(), {});
+    if (! volume.empty())
+        for (size_t i = 0; i < pads.size(); ++i)
+        {
+            const double start = pads[i].startBeat, end = pads[i].endBeat, length = end - start;
+            if (length <= 0.0)
+                continue;
+            const auto at = [&] (double beat) { return guitarrero::valueAt (volume, beat, guitarrero::fullVolume, false); };
+            const auto arriving = [&] (double beat) { return at (beat - 1.0e-9); };
+
+            std::vector<juce::Point<float>> shape { { 0.0f, at (start) } };
+            for (const auto& point : volume)
+                if (point.beat > start && point.beat < end)
+                {
+                    const auto x = (float) ((point.beat - start) / length);
+                    shape.push_back ({ x, arriving (point.beat) });
+                    shape.push_back ({ x, at (point.beat) });
+                }
+            shape.push_back ({ 1.0f, arriving (end) });
+
+            const bool full = std::all_of (shape.begin(), shape.end(), [] (auto p) { return p.y >= guitarrero::fullVolume - 1.0e-4f; });
+            if (! full)
+                volumeShapes[i] = std::move (shape);
+        }
+
     shownPlayingPad = -2;
     resized();
     repaint();
@@ -196,6 +223,38 @@ void PadGrid::paint (juce::Graphics& g)
             g.drawText (sectionLabel (controller.song(), pad.section), bounds.reduced (4.0f, 3.0f), juce::Justification::topLeft, true);
         }
         lastSection = pad.section;
+
+        // The guitar's volume across the pad: what it is turned down by is shaded, a fade a wedge.
+        if (const auto& shape = volumeShapes[(size_t) i]; ! shape.empty())
+        {
+            const auto inner = bounds.reduced (1.0f);
+            const auto pointAt = [&inner] (juce::Point<float> p)
+            {
+                return juce::Point<float> (inner.getX() + p.x * inner.getWidth(), inner.getBottom() - p.y * inner.getHeight());
+            };
+            juce::Path line, shade;
+            shade.startNewSubPath (inner.getTopLeft());
+            for (size_t k = 0; k < shape.size(); ++k)
+            {
+                const auto p = pointAt (shape[k]);
+                if (k == 0)
+                    line.startNewSubPath (p);
+                else
+                    line.lineTo (p);
+                shade.lineTo (p);
+            }
+            shade.lineTo (inner.getTopRight());
+            shade.closeSubPath();
+
+            juce::Graphics::ScopedSaveState state (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (bounds, radius);
+            g.reduceClipRegion (clip);
+            g.setColour (theme::background.withAlpha (0.5f));
+            g.fillPath (shade);
+            g.setColour (ink.withAlpha (0.8f));
+            g.strokePath (line, juce::PathStrokeType (1.5f));
+        }
 
         // The tones heard in the pad, by letter.
         if (const auto& label = toneLabels[(size_t) i]; label.isNotEmpty() && bounds.getWidth() >= 16.0f)
@@ -353,8 +412,24 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     grid.onLoopChosen = [this]
     {
         refresh();
-        notify ("Loop on: hold a tone to give it these bars");
+        notify ("Loop on: hold a tone to give it these bars, or a fade to fade the guitar across them");
     };
+
+    // With a loop on, holding a fade draws it across the looped bars on the guitar's volume.
+    for (auto* button : { &fadeInButton, &fadeOutButton })
+    {
+        const bool in = button == &fadeInButton;
+        button->setButtonText (in ? "Fade in" : "Fade out");
+        button->getProperties().set (buttonStyle::twoLines, true);
+        button->canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop() && ! controller.isRecording(); };
+        button->onHold = [this, in] { fadeLoop (in ? Controller::Fade::in : Controller::Fade::out); };
+        button->onTap = [this, in]
+        {
+            notify (controller.isRecording() ? juce::String ("Stop recording to fade the loop")
+                                             : "Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the loop");
+        };
+        addChildComponent (button);
+    }
 
     modeSwitch.onChange = [this] (int index)
     {
@@ -441,6 +516,25 @@ void PerformScreen::giveLoopTo (int slot)
         notify (bars.substring (0, 1).toUpperCase() + bars.substring (1) + (first == last ? " is" : " are") + " silent now");
     else
         notify (juce::String (slotLetters[slot]) + " now plays " + bars + "; hold it again to silence them");
+}
+
+void PerformScreen::fadeLoop (Controller::Fade fade)
+{
+    // Held on the fade the loop already has, the guitar is back at full there.
+    const auto range = controller.loop();
+    const bool removing = controller.loopFades (fade);
+    if (! controller.fadeLoop (removing ? Controller::Fade::none : fade))
+        return;
+
+    grid.rebuild();
+    grid.flash (range);
+    refresh();
+
+    if (removing)
+        notify ("The guitar is at full across the loop again");
+    else
+        notify (juce::String ("The guitar fades ") + (fade == Controller::Fade::in ? "in" : "out")
+                + " across the loop; hold it again to take the fade off");
 }
 
 int PerformScreen::slotButtonAt (juce::Point<float> point) const
@@ -583,6 +677,17 @@ void PerformScreen::refresh()
     recordButton.setToggleState (controller.isRecording(), juce::dontSendNotification);
     recordButton.setEnabled (controller.hasSong());
 
+    // The fades are there to be held while a loop is on.
+    const bool showFades = controller.isLoopEnabled() && ! grid.isSelectingLoop();
+    fadeInButton.setToggleState (showFades && controller.loopFades (Controller::Fade::in), juce::dontSendNotification);
+    fadeOutButton.setToggleState (showFades && controller.loopFades (Controller::Fade::out), juce::dontSendNotification);
+    if (fadeInButton.isVisible() != showFades)
+    {
+        fadeInButton.setVisible (showFades);
+        fadeOutButton.setVisible (showFades);
+        resized();
+    }
+
     previousButton.setEnabled (index > 0);
     nextButton.setEnabled (index >= 0 && index + 1 < count);
     zoomOutButton.setEnabled (grid.canZoom (-1) && ! editing);
@@ -682,6 +787,14 @@ void PerformScreen::resized()
     bottom.removeFromLeft (theme::gap);
     recordButton.setBounds (bottom.removeFromLeft (56));
     bottom.removeFromLeft (theme::gap * 2);
+
+    if (fadeInButton.isVisible())
+    {
+        fadeInButton.setBounds (bottom.removeFromLeft (60));
+        bottom.removeFromLeft (theme::gap);
+        fadeOutButton.setBounds (bottom.removeFromLeft (60));
+        bottom.removeFromLeft (theme::gap * 2);
+    }
 
     mixButton.setBounds (bottom.removeFromRight (52));
     bottom.removeFromRight (theme::gap);

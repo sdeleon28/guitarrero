@@ -42,6 +42,10 @@ private:
     Controller& controller;
     std::vector<guitarrero::Pad> pads;
     std::vector<juce::String> toneLabels;  // per pad: the tones heard in it ("A", "A / B"), empty with no recorded switches
+
+    /// Per pad: the guitar's volume across it, as (fraction of the pad, pedal position)
+    /// corners of a line; empty where the guitar is at full throughout.
+    std::vector<std::vector<juce::Point<float>>> volumeShapes;
     int barsEach = 1;
     bool zoomedByHand = false;
     std::string laidOutSong;
@@ -114,6 +118,10 @@ private:
     void notify (const juce::String& message);
     void giveLoopTo (int slot);
 
+    /// Held with a loop on: fades the guitar that way across it, or, if it already
+    /// fades that way, puts it back at full.
+    void fadeLoop (Controller::Fade fade);
+
     Controller& controller;
     std::function<void()> showMix;
 
@@ -128,6 +136,7 @@ private:
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
+    HoldButton fadeInButton, fadeOutButton;     // shown while a loop is on
 
     bool editing = false;
     juce::String shownStatus, notice;
