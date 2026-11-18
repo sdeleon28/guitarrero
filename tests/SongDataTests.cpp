@@ -111,7 +111,22 @@ TEST_CASE ("SongData: an empty document is an empty song")
     CHECK (toJson (data).find ("backing") == std::string::npos);
     CHECK (data.switches.empty());
     CHECK (data.lanes.empty());
+    CHECK (data.volume.empty());
+    CHECK (toJson (data).find ("volume") == std::string::npos);     // a guitar at full throughout says nothing
     CHECK (data.stems.empty());
+}
+
+TEST_CASE ("SongData: the guitar's volume is read in range, without the points that change nothing")
+{
+    SongUserData data;
+    REQUIRE (parseSongUserData (R"({ "volume": [ [16, 1.4], [8, 1], [24, -0.5], [32, 0], "junk", [40] ] })", data));
+
+    // Sorted, brought into range, and the first point, full like the song before it, dropped.
+    REQUIRE (data.volume.size() == 2);
+    CHECK_NEAR (data.volume[0].beat, 16.0, 1e-9);
+    CHECK_NEAR (data.volume[0].value, 1.0, 1e-6);
+    CHECK_NEAR (data.volume[1].beat, 24.0, 1e-9);
+    CHECK_NEAR (data.volume[1].value, 0.0, 1e-6);
 }
 
 TEST_CASE ("SongData: writing and reading back gives the same data")
@@ -124,6 +139,7 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     data.backingColour = 0x3aa655;
     data.switches = { { 16.0, 2 }, { 32.5, 0 } };
     data.lanes = { { 0, "volume.level", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverb.on", { { 16.0, 1.0f } } } };
+    data.volume = { { 8.0, 0.0f }, { 16.0, 1.0f } };
     data.stems["drums.flac"] = { 0.25f, true };
     data.stems["keys.flac"].colour = 0x7ab8ff;
 
@@ -144,6 +160,9 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     REQUIRE (again.lanes.size() == 2);
     CHECK (again.lanes[1].param == "reverb.on");
     CHECK_NEAR (again.lanes[0].points[1].value, 0.75, 1e-6);
+    REQUIRE (again.volume.size() == 2);
+    CHECK_NEAR (again.volume[0].beat, 8.0, 1e-9);
+    CHECK_NEAR (again.volume[1].value, 1.0, 1e-6);
     CHECK (again.stemMix ("drums.flac").mute);
     CHECK_NEAR (again.stemMix ("drums.flac").gain, 0.25, 1e-6);
 }
@@ -515,6 +534,99 @@ TEST_CASE ("Slots: taking out the first tone silences the song's opening, and ta
     for (int slot : { 2, -1, 9 })
         clearSlot (other, slot);
     CHECK (other.slots.size() == 1);
+}
+
+TEST_CASE ("Volume: a pedal position's gain is silent at the heel, unity at the toe and -12 dB halfway")
+{
+    CHECK_NEAR (volumeGain (0.0f), 0.0, 1e-9);
+    CHECK_NEAR (volumeGain (1.0f), 1.0, 1e-9);
+    CHECK_NEAR (20.0 * std::log10 (volumeGain (0.5f)), -12.04, 0.01);
+    CHECK_NEAR (volumeGain (-1.0f), 0.0, 1e-9);
+    CHECK_NEAR (volumeGain (2.0f), 1.0, 1e-9);
+}
+
+TEST_CASE ("Volume: a fade in rises across its stretch, with the song as it was on either side")
+{
+    const auto lane = fadeStretch ({}, { 8.0, 16.0 }, 0.0f, 1.0f);
+    std::printf ("    %s\n", describe (lane).c_str());
+    CHECK_NEAR (valueAt (lane, 7.99, fullVolume, false), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 8.0, fullVolume, false), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 10.0, fullVolume, false), 0.25, 1e-6);
+    CHECK_NEAR (valueAt (lane, 15.999, fullVolume, false), 1.0, 1e-3);
+    CHECK_NEAR (valueAt (lane, 40.0, fullVolume, false), 1.0, 1e-6);
+    CHECK (lane.size() == 2);
+    CHECK (fadesAcross (lane, { 8.0, 16.0 }, 0.0f, 1.0f));
+    CHECK (! fadesAcross (lane, { 8.0, 16.0 }, 1.0f, 0.0f));
+    CHECK (! fadesAcross (lane, { 8.0, 12.0 }, 0.0f, 1.0f));
+    CHECK (! fadesAcross (lane, { 4.0, 16.0 }, 0.0f, 1.0f));
+}
+
+TEST_CASE ("Volume: a fade out falls across its stretch, and the guitar is back at full after it")
+{
+    const auto lane = fadeStretch ({}, { 8.0, 16.0 }, 1.0f, 0.0f);
+    std::printf ("    %s\n", describe (lane).c_str());
+    CHECK_NEAR (valueAt (lane, 4.0, fullVolume, false), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 12.0, fullVolume, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 15.999, fullVolume, false), 0.0, 1e-3);
+    CHECK_NEAR (valueAt (lane, 16.0, fullVolume, false), 1.0, 1e-6);
+    CHECK (fadesAcross (lane, { 8.0, 16.0 }, 1.0f, 0.0f));
+}
+
+TEST_CASE ("Volume: fading one stretch leaves the fades of others as they were")
+{
+    auto lane = fadeStretch ({}, { 0.0, 16.0 }, 0.0f, 1.0f);
+    lane = fadeStretch (lane, { 48.0, 64.0 }, 1.0f, 0.0f);
+    lane = fadeStretch (lane, { 24.0, 32.0 }, 1.0f, 0.0f);
+    std::printf ("    %s\n", describe (lane).c_str());
+
+    CHECK (fadesAcross (lane, { 0.0, 16.0 }, 0.0f, 1.0f));
+    CHECK (fadesAcross (lane, { 24.0, 32.0 }, 1.0f, 0.0f));
+    CHECK (fadesAcross (lane, { 48.0, 64.0 }, 1.0f, 0.0f));
+    for (double b : { 16.0, 20.0, 23.99, 32.0, 40.0, 47.99, 64.0, 80.0 })
+        CHECK_NEAR (valueAt (lane, b, fullVolume, false), 1.0, 1e-3);   // full between them, with no glide
+}
+
+TEST_CASE ("Volume: a fade drawn over a longer one cuts into it, and the rest of the longer one carries on")
+{
+    auto lane = fadeStretch ({}, { 0.0, 32.0 }, 1.0f, 0.0f);
+    lane = fadeStretch (lane, { 8.0, 16.0 }, 0.0f, 1.0f);
+    std::printf ("    %s\n", describe (lane).c_str());
+
+    CHECK_NEAR (valueAt (lane, 4.0, fullVolume, false), 0.875, 1e-6);   // the long fade, as it was
+    CHECK_NEAR (valueAt (lane, 8.0, fullVolume, false), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 12.0, fullVolume, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 16.0, fullVolume, false), 0.5, 1e-6);    // and on from where it had got to
+    CHECK_NEAR (valueAt (lane, 24.0, fullVolume, false), 0.25, 1e-6);
+    CHECK_NEAR (valueAt (lane, 40.0, fullVolume, false), 1.0, 1e-6);
+}
+
+TEST_CASE ("Volume: a stretch put back to full takes its fade off, and the last fade gone leaves no lane")
+{
+    auto lane = fadeStretch ({}, { 8.0, 16.0 }, 0.0f, 1.0f);
+    lane = fadeStretch (lane, { 32.0, 48.0 }, 1.0f, 0.0f);
+    lane = fadeStretch (lane, { 8.0, 16.0 }, 1.0f, 1.0f);
+    CHECK (fadesAcross (lane, { 8.0, 16.0 }, 1.0f, 1.0f));
+    CHECK (fadesAcross (lane, { 32.0, 48.0 }, 1.0f, 0.0f));
+
+    lane = fadeStretch (lane, { 32.0, 48.0 }, 1.0f, 1.0f);
+    CHECK (lane.empty());
+    CHECK (fadesAcross (lane, { 0.0, 64.0 }, 1.0f, 1.0f));
+}
+
+TEST_CASE ("Volume: fading a stretch the same way twice changes nothing, and an empty stretch is no fade")
+{
+    auto lane = fadeStretch ({}, { 4.0, 12.0 }, 1.0f, 0.0f);
+    lane = fadeStretch (lane, { 12.0, 20.0 }, 0.0f, 1.0f);
+    const auto again = fadeStretch (lane, { 12.0, 20.0 }, 0.0f, 1.0f);
+    REQUIRE (again.size() == lane.size());
+    for (size_t i = 0; i < lane.size(); ++i)
+    {
+        CHECK_NEAR (again[i].beat, lane[i].beat, 1e-9);
+        CHECK_NEAR (again[i].value, lane[i].value, 1e-6);
+    }
+
+    CHECK (fadeStretch (lane, { 8.0, 8.0 }, 0.0f, 1.0f).size() == lane.size());
+    CHECK (! fadesAcross (lane, { 8.0, 8.0 }, 1.0f, 1.0f));
 }
 
 TEST_CASE ("Automation: switches performed before the start of the pass land on its start")

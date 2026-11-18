@@ -10,6 +10,76 @@ namespace guitarrero
 
 using jsonutil::Json;
 
+namespace
+{
+    /// Points as [beat, value] pairs; anything else is skipped.
+    std::vector<AutomationPoint> readPoints (const Json& array)
+    {
+        std::vector<AutomationPoint> points;
+        for (const auto& point : array)
+            if (point.is_array() && point.size() == 2 && point[0].is_number() && point[1].is_number())
+                points.push_back ({ point[0].get<double>(), point[1].get<float>() });
+        return points;
+    }
+
+    Json writePoints (const std::vector<AutomationPoint>& points)
+    {
+        Json array = Json::array();
+        for (const auto& point : points)
+            array.push_back (Json::array ({ point.beat, point.value }));
+        return array;
+    }
+
+    bool sameValue (float a, float b) noexcept { return std::fabs (a - b) < 1.0e-6f; }
+
+    /// The value a lane arrives at a beat with: where a jump lands on the beat,
+    /// the value before the jump. base before the first point.
+    float valueArriving (const std::vector<AutomationPoint>& points, double beat, float base) noexcept
+    {
+        const auto atOrAfter = std::lower_bound (points.begin(), points.end(), beat,
+                                                 [] (const AutomationPoint& p, double b) { return p.beat < b; });
+        if (atOrAfter == points.begin())
+            return base;
+        const auto& before = *(atOrAfter - 1);
+        if (atOrAfter == points.end())
+            return before.value;
+        const double span = atOrAfter->beat - before.beat;
+        const double t = span > 0.0 ? (beat - before.beat) / span : 1.0;
+        return before.value + (float) t * (atOrAfter->value - before.value);
+    }
+
+    /// Drops the points of a tidied, gliding lane that change nothing: one between two
+    /// others of the same value, a first one at the base value that nothing glides
+    /// away from, and a last one that only holds the value before it.
+    void dropRedundantPoints (std::vector<AutomationPoint>& points, float base)
+    {
+        for (bool dropped = true; dropped;)
+        {
+            dropped = false;
+            for (size_t i = 1; i + 1 < points.size(); ++i)
+                if (sameValue (points[i - 1].value, points[i].value) && sameValue (points[i].value, points[i + 1].value))
+                {
+                    points.erase (points.begin() + (std::ptrdiff_t) i);
+                    dropped = true;
+                    break;
+                }
+
+            if (! points.empty() && sameValue (points.front().value, base)
+                && (points.size() == 1 || points[1].beat == points[0].beat || sameValue (points[1].value, base)))
+            {
+                points.erase (points.begin());
+                dropped = true;
+            }
+
+            if (points.size() >= 2 && sameValue (points.back().value, points[points.size() - 2].value))
+            {
+                points.pop_back();
+                dropped = true;
+            }
+        }
+    }
+}
+
 AutomationLane* SongUserData::findLane (int slot, const std::string& param) noexcept
 {
     for (auto& lane : lanes)
@@ -91,14 +161,19 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
                     lane.param = key;
 
             if (const auto points = item.find ("points"); points != item.end() && points->is_array())
-                for (const auto& point : *points)
-                    if (point.is_array() && point.size() == 2 && point[0].is_number() && point[1].is_number())
-                        lane.points.push_back ({ point[0].get<double>(), point[1].get<float>() });
+                lane.points = readPoints (*points);
             tidy (lane.points);
 
             if (! lane.points.empty() && d.findLane (lane.slot, lane.param) == nullptr)
                 d.lanes.push_back (std::move (lane));
         }
+    }
+
+    if (const auto volume = doc.find ("volume"); volume != doc.end() && volume->is_array())
+    {
+        d.volume = readPoints (*volume);
+        tidy (d.volume);
+        dropRedundantPoints (d.volume, fullVolume);
     }
 
     if (const auto stems = doc.find ("stems"); stems != doc.end() && stems->is_object())
@@ -115,7 +190,7 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
-    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "stems" });
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems" });
     data = std::move (d);
     return true;
 }
@@ -152,12 +227,12 @@ std::string toJson (const SongUserData& data)
     {
         if (lane.points.empty())
             continue;
-        Json points = Json::array();
-        for (const auto& point : lane.points)
-            points.push_back (Json::array ({ point.beat, point.value }));
-        lanes.push_back ({ { "slot", lane.slot }, { "param", lane.param }, { "points", std::move (points) } });
+        lanes.push_back ({ { "slot", lane.slot }, { "param", lane.param }, { "points", writePoints (lane.points) } });
     }
     doc["automation"] = std::move (lanes);
+
+    if (! data.volume.empty())
+        doc["volume"] = writePoints (data.volume);
 
     Json stems = Json::object();
     for (const auto& [file, mix] : data.stems)
@@ -434,6 +509,46 @@ std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>&
 
     tidy (out);
     return out;
+}
+
+std::vector<AutomationPoint> fadeStretch (const std::vector<AutomationPoint>& existing, BeatRange range, float from, float to)
+{
+    if (range.isEmpty())
+        return existing;
+
+    const double start = std::max (0.0, range.start), end = std::max (start, range.end);
+    from = std::clamp (from, 0.0f, 1.0f);
+    to = std::clamp (to, 0.0f, 1.0f);
+
+    // Whatever led up to the stretch arrives as it did, then jumps to the start of the
+    // line; at its end the volume jumps back to what it did there before.
+    std::vector<AutomationPoint> out;
+    for (const auto& p : existing)
+        if (p.beat < start)
+            out.push_back (p);
+    out.push_back ({ start, valueArriving (existing, start, fullVolume) });
+    out.push_back ({ start, from });
+    out.push_back ({ end, to });
+    out.push_back ({ end, valueAt (existing, end, fullVolume, false) });
+    for (const auto& p : existing)
+        if (p.beat > end)
+            out.push_back (p);
+
+    tidy (out);
+    dropRedundantPoints (out, fullVolume);
+    return out;
+}
+
+bool fadesAcross (const std::vector<AutomationPoint>& points, BeatRange range, float from, float to) noexcept
+{
+    if (range.isEmpty())
+        return false;
+    for (const auto& p : points)
+        if (p.beat > range.start && p.beat < range.end)
+            return false;
+    constexpr float near = 1.0e-4f;
+    return std::fabs (valueAt (points, range.start, fullVolume, false) - from) < near
+        && std::fabs (valueArriving (points, range.end, fullVolume) - to) < near;
 }
 
 void AutomationRecorder::start (double beat, int liveSlot)

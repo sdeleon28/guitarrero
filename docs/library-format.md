@@ -106,6 +106,7 @@ keeps its tones and automation.
   "automation": [
     { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
   ],
+  "volume": [ [0.0, 0.0], [16.0, 1.0] ],
   "stems": { "drums.flac": { "gain": 0.8, "mute": false, "color": "#2f6fe6" } }
 }
 ```
@@ -129,6 +130,12 @@ keeps its tones and automation.
   lane overrides the tone's own value from its first point onwards. A lane
   whose block the tone no longer has is kept but not played. Lanes written
   before chains existed (`delayMix`) are converted when read.
+- `volume` is the guitar's volume pedal, after every tone and before the
+  guitars' group fader, whichever tone is live: `[beat, position]` points,
+  0 silent and 1 full (the gain is the position squared), interpolated
+  linearly, two on one beat making a jump. Before the first point the guitar
+  is at full. Left out, it is at full throughout. It is followed only while
+  the song plays.
 - `stems` holds the practice mix, keyed by stem file.
 - `color`, on a slot, on `guitars`, on `backing` or on a stem, is the colour
   the player gave that fader in the mixer. Left out, a stem's fader is the

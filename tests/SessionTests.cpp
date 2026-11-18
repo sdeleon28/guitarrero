@@ -447,6 +447,45 @@ TEST_CASE ("Session: automation is heard, not just set")
     CHECK_NEAR (after, before - 12.04, 0.5);
 }
 
+TEST_CASE ("Session: the guitar's volume fades it as the song plays, whichever tone is live, and leaves the faders alone")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean", "clean" });
+    data.switches = { { 2.0, 1 } };
+    data.volume = fadeStretch ({}, { 1.0, 3.0 }, 1.0f, 0.0f);      // a fade out over beats 1 to 3, across the switch
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
+    session->transport().play (0.0);
+
+    const auto out = run (*session, sine (220.0, sr, 4 * beat, 0.02f));
+    const auto level = [&out] (double at) { return db (rms (out.l.data() + (int) (at * beat) - 1200, 2400)); };
+    const double full = level (0.5);
+    CHECK (full > -50.0);
+    // Most of the way down, after the switch to the other tone; the glide trails the fade by some 20 ms.
+    CHECK_NEAR (level (2.25), full + 40.0 * std::log10 (0.375), 1.5);
+    CHECK (level (2.9) < full - 24.0);
+    CHECK_NEAR (level (3.5), full, 0.3);                      // back to full once the fade is over
+    CHECK_NEAR (session->rack().fader (0), 1.0, 1e-6);
+    CHECK_NEAR (session->rack().getLevel(), 1.0, 1e-6);
+}
+
+TEST_CASE ("Session: stopped inside a fade, the guitar is heard at full")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean" });
+    data.volume = fadeStretch ({}, { 0.0, 8.0 }, 0.0f, 1.0f);
+    session->loadSong (prepareSong (makeSong(), data, findTone, chains()));
+    const auto guitar = sine (220.0, sr, beat, 0.02f);
+    const double stoppedLevel = db (rms (run (*session, guitar).l.data() + beat / 2, beat / 4));
+
+    session->transport().play (0.0);
+    const double fadingLevel = db (rms (run (*session, guitar).l.data() + beat / 2, beat / 4));
+    CHECK (fadingLevel < stoppedLevel - 20.0);
+
+    session->transport().stop();
+    run (*session, guitar);
+    CHECK_NEAR (db (rms (run (*session, guitar).l.data() + beat / 2, beat / 4)), stoppedLevel, 0.3);
+}
+
 TEST_CASE ("Session: a held control is left to the player's hand")
 {
     auto session = makeSession();

@@ -13,9 +13,9 @@ namespace guitarrero
 {
 
 /// Everything the app adds to an imported song (songs/<id>/user.json): which
-/// tones it uses, when they switch, parameter automation, the practice mix, the
-/// colours of the mixer's faders and the program change that launches it. See
-/// docs/library-format.md.
+/// tones it uses, when they switch, parameter automation, the guitar's volume,
+/// the practice mix, the colours of the mixer's faders and the program change
+/// that launches it. See docs/library-format.md.
 ///
 /// Automation written before tones became chains named controls differently
 /// ("delayMix"); it is converted to keys ("delay.mix") when read.
@@ -54,6 +54,19 @@ struct AutomationLane
     std::vector<AutomationPoint> points;
 };
 
+/// The guitar's volume is a pedal after every tone, before the guitars' group
+/// fader: a lane of its own, the same whichever tone is playing, that leaves
+/// every fader where the player put it. Its points are pedal positions, 0 silent
+/// and 1 full; before its first point the guitar is at full volume.
+constexpr float fullVolume = 1.0f;
+
+/// The gain of a volume pedal position: silent at 0, unity at 1, -12 dB halfway,
+/// so a straight fade sounds even rather than all at one end.
+constexpr float volumeGain (float position) noexcept
+{
+    return position <= 0.0f ? 0.0f : position >= 1.0f ? 1.0f : position * position;
+}
+
 struct StemMix
 {
     float gain = 1.0f;
@@ -69,6 +82,7 @@ struct SongUserData
     std::uint32_t backingColour = noColour;      // of the backing's group fader, when the player chose one
     std::vector<ToneSwitch> switches;            // sorted by beat
     std::vector<AutomationLane> lanes;
+    std::vector<AutomationPoint> volume;         // the guitar's volume pedal; empty for full throughout
     std::map<std::string, StemMix> stems;        // keyed by stem file
     std::string extra;                           // unknown keys, kept for writing back
 
@@ -146,6 +160,17 @@ void clearSlot (SongUserData& data, int slot);
 /// fader, colour and automation come along. Whatever the other slot had is
 /// replaced; where the song switches stays as it was.
 void copySlot (SongUserData& data, int from, int to, const std::string& toneId);
+
+/// Draws the guitar's volume across a stretch as a straight line, from one pedal
+/// position at range.start to another at range.end: a fade in from 0 to 1, a fade
+/// out from 1 to 0, or full throughout from 1 to 1. Before and after the stretch
+/// the volume does as it did. Points that change nothing are dropped, so a lane
+/// left at full everywhere is empty.
+std::vector<AutomationPoint> fadeStretch (const std::vector<AutomationPoint>& existing, BeatRange range, float from, float to);
+
+/// Whether the guitar's volume already goes in a straight line across a stretch,
+/// from one position at its start to another at its end.
+bool fadesAcross (const std::vector<AutomationPoint>& points, BeatRange range, float from, float to) noexcept;
 
 /// Replaces the stretch of a lane inside range with performed points. After
 /// range.end the lane returns to the value it had there before the pass.

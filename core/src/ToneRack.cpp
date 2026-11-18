@@ -58,7 +58,7 @@ void ToneRack::prepare (double sampleRate, int /*maxBlockSize*/)
     trimSmooth.setTimeConstant (sampleRate, 0.02);
     trimSmooth.reset (dbToGain (-18.0f + 36.0f * inputTrim.load()));
     levelSmooth.setTimeConstant (sampleRate, 0.02);
-    levelSmooth.reset (levelTarget.load());
+    levelSmooth.reset (levelTarget.load() * volume);
     if (beatStep <= 0.0)
         beatStep = defaultTempo / (60.0 * sampleRate);
 
@@ -297,8 +297,8 @@ void ToneRack::processChunk (const float* input, float* outLeft, float* outRight
 
     beatNow += (double) n * beatStep;
 
-    // The group fader goes before the limiter, as each slot's fader does.
-    const float level = levelTarget.load (std::memory_order_relaxed);
+    // The volume pedal and the group fader go before the limiter, as each slot's fader does.
+    const float level = levelTarget.load (std::memory_order_relaxed) * volume;
     float peak = 0.0f;
     for (int i = 0; i < n; ++i)
     {

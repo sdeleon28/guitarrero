@@ -64,6 +64,11 @@ public:
 
     // --- audio thread ------------------------------------------------------
 
+    /// The guitar's volume pedal, after every slot and before the group fader:
+    /// a linear gain the song's automation sets, leaving the faders alone. Glides
+    /// to avoid zipper noise.
+    void setVolume (float gain) noexcept { volume = std::clamp (gain, 0.0f, 1.0f); }
+
     /// Sets a control of the chain a slot is playing, from automation.
     void automate (int slot, int block, int param, float value) noexcept;
 
@@ -123,6 +128,7 @@ private:
 
     bool prepared = false;
     double beatNow = 0.0, beatStep = 0.0;
+    float volume = 1.0f;
     float inputGainStep = 0.0f, changeFadeStep = 0.0f;
     int quietSamplesToSleep = 0, longestTailSamples = 0;
     OnePole trimSmooth, levelSmooth;

@@ -32,6 +32,7 @@ struct CompiledAutomation
 
     std::vector<ToneSwitch> switches;
     std::vector<Lane> lanes;
+    std::vector<AutomationPoint> volume;    // the guitar's volume pedal, positions 0..1
 };
 
 /// A song with everything built, so that launching it needs no file access or
@@ -63,7 +64,9 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
                                                  const ToneLookup& findTone, const ChainSource& chainFor);
 
 /// The whole audio side of the app: the guitar through the song's tones,
-/// following the song's automation, over its backing stems.
+/// following the song's automation and its guitar volume, over its backing
+/// stems. The guitar volume is only followed while the song plays; stopped,
+/// the guitar is at full volume.
 ///
 /// Control methods may be called from any thread; process() is real-time safe.
 class Session

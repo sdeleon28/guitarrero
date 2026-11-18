@@ -93,6 +93,9 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
         automation->lanes.push_back (std::move (compiled));
     }
 
+    automation->volume = data.volume;
+    tidy (automation->volume);
+
     prepared->automation = std::move (automation);
     return prepared;
 }
@@ -234,6 +237,10 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
         for (const auto& lane : automation->lanes)
             toneRack.automate (lane.slot, lane.block, lane.param, valueAt (lane.points, span.startBeat, lane.base, lane.isSwitch));
     }
+
+    // The volume pedal follows the song while it plays; stopped, it leaves the guitar at full.
+    const float pedal = span.playing && automation != nullptr ? valueAt (automation->volume, span.startBeat, fullVolume, false) : fullVolume;
+    toneRack.setVolume (volumeGain (pedal));
 
     // --- where the song is, in whole device samples ------------------------
     // Counted while playback is continuous so the take never skips or repeats a sample.
