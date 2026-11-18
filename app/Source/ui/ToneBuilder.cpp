@@ -1,6 +1,7 @@
 #include "ToneBuilder.h"
 
 #include "BlockScope.h"
+#include "guitarrero/Lfo.h"
 
 namespace
 {
@@ -8,6 +9,115 @@ namespace
     constexpr float removeDistance = 46.0f;     // how far off the chain a tile must be dragged to be removed
 
     juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
+
+    /// A block as the player knows it: "Filter", or "Filter (filter-2)" for a second one.
+    juce::String blockName (const guitarrero::BlockState& block, const guitarrero::BlockType& type)
+    {
+        return block.id == block.type ? juce::String (type.name) : juce::String (type.name) + " (" + text (block.id) + ")";
+    }
+
+    /// A control as the player knows it: "Filter Cutoff".
+    juce::String controlName (const guitarrero::Tone& tone, const std::string& key)
+    {
+        std::string blockId, paramId;
+        const auto* block = guitarrero::splitKey (key, blockId, paramId) ? tone.findBlock (blockId) : nullptr;
+        const auto* type = block != nullptr ? guitarrero::findBlockType (block->type) : nullptr;
+        const int param = type != nullptr ? type->findParam (paramId) : -1;
+        return param >= 0 ? blockName (*block, *type) + " " + type->params[(size_t) param].name : text (key);
+    }
+
+    /// What an LFO's tile says about it: its shape and how long a cycle takes.
+    juce::String lfoDetail (const ToneHost& host, const std::string& blockId)
+    {
+        const auto* type = guitarrero::findBlockType ("lfo");
+        const auto reading = [&] (const char* param)
+        {
+            return juce::String (type->params[(size_t) type->findParam (param)].text (host.value (guitarrero::makeKey (blockId, param))));
+        };
+        const bool free = guitarrero::stepOf (host.value (guitarrero::makeKey (blockId, "length")), guitarrero::lfo::numLengths) == 0;
+        return reading ("shape") + ", " + (free ? reading ("rate") : reading ("length"));
+    }
+
+    /// The picture of an LFO: one cycle of its shape, as high as its depth, with a dot where
+    /// it is now while the tone plays.
+    class LfoView final : public juce::Component, private juce::Timer
+    {
+    public:
+        LfoView (ToneHost& hostToUse, std::string id) : host (hostToUse), blockId (std::move (id))
+        {
+            setInterceptsMouseClicks (false, false);
+            startTimerHz (30);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (theme::surface);
+            g.fillRoundedRectangle (bounds, theme::corner);
+
+            const auto value = [this] (const char* param) { return host.value (guitarrero::makeKey (blockId, param)); };
+            const int shape = guitarrero::stepOf (value ("shape"), guitarrero::lfo::numShapes);
+            const float depth = value ("depth");
+            const bool on = value ("on") > 0.5f;
+
+            // Where it is in its cycles, while it is heard.
+            double cycles = 0.0;
+            float now = -1.0f;
+            if (const auto chain = host.chain(); chain != nullptr && on)
+                if (const int block = chain->findBlock (blockId); block >= 0)
+                {
+                    cycles = (double) chain->readout (block, 0);
+                    now = chain->readout (block, 1);
+                }
+            const double whole = std::floor (cycles);
+
+            const auto plot = bounds.reduced (16.0f, 22.0f);
+            const auto yFor = [&plot, depth] (float v) { return plot.getBottom() - plot.getHeight() * depth * v; };
+
+            // At rest along the bottom: the controls stand where they are set.
+            g.setColour (theme::line);
+            g.drawHorizontalLine ((int) plot.getBottom(), plot.getX(), plot.getRight());
+            g.drawHorizontalLine ((int) plot.getY(), plot.getX(), plot.getRight());
+
+            juce::Path path;
+            const int points = juce::jmax (2, (int) plot.getWidth());
+            for (int i = 0; i <= points; ++i)
+            {
+                const float x = (float) i / (float) points;
+                const auto p = juce::Point<float> (plot.getX() + plot.getWidth() * x, yFor (guitarrero::lfo::wave (shape, whole + (double) x * 0.9999)));
+                if (i == 0)
+                    path.startNewSubPath (p);
+                else
+                    path.lineTo (p);
+            }
+            g.setColour (on ? theme::text.withAlpha (0.85f) : theme::faint);
+            g.strokePath (path, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            if (now >= 0.0f)
+            {
+                const auto x = plot.getX() + plot.getWidth() * (float) (cycles - whole);
+                g.setColour (theme::warning);
+                g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ x, yFor (now) }));
+            }
+
+            g.setFont (theme::font (12.0f));
+            g.setColour (theme::dim);
+            g.drawText ("pushed fully", bounds.reduced (16.0f, 4.0f).withHeight (16.0f), juce::Justification::topRight);
+            g.drawText ("where the controls are set", bounds.reduced (16.0f, 4.0f), juce::Justification::bottomRight);
+            g.setColour (theme::text);
+            g.drawText (lfoDetail (host, blockId), bounds.reduced (16.0f, 4.0f).withHeight (16.0f), juce::Justification::topLeft);
+        }
+
+    private:
+        void timerCallback() override
+        {
+            if (isShowing())
+                repaint();
+        }
+
+        ToneHost& host;
+        const std::string blockId;
+    };
 }
 
 // --- the selected block's controls --------------------------------------------------
@@ -34,11 +144,7 @@ public:
             const std::string id = blockId;
             auto& builder = owner;
             builder.select ({});        // destroys this panel
-            builder.host.edit ([&id] (guitarrero::Tone& tone)
-            {
-                tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(),
-                                                  [&id] (const guitarrero::BlockState& b) { return b.id == id; }), tone.chain.end());
-            });
+            builder.host.edit ([&id] (guitarrero::Tone& tone) { guitarrero::removeBlock (tone, id); });
             builder.refresh();
         };
         addAndMakeVisible (removeButton);
@@ -58,8 +164,22 @@ public:
         if (type == nullptr)
             return;
 
-        scope = std::make_unique<BlockScope> (owner.host, blockId, *type);
-        addAndMakeVisible (*scope);
+        if (type->routes > 0)
+        {
+            // An LFO: a picture of it in place of what it does to the guitar, which is nothing,
+            // and a way to choose what it moves besides each control's own menu.
+            lfoView = std::make_unique<LfoView> (owner.host, blockId);
+            display = lfoView.get();
+            moveButton.setButtonText ("Move a control...");
+            moveButton.onClick = [this] { chooseTargets(); };
+            addAndMakeVisible (moveButton);
+        }
+        else
+        {
+            scope = std::make_unique<BlockScope> (owner.host, blockId, *type);
+            display = scope.get();
+        }
+        addAndMakeVisible (*display);
 
         if (type->choiceName != nullptr)
         {
@@ -84,6 +204,8 @@ public:
             }
             bar->setSteps (spec.steps);
             bar->setDefaultValue (spec.defaultValue);
+            bar->setCentred (routeOf (spec.id) >= 0);
+            hidden.push_back (0);
             bar->onChange = [this, key] (float v) { owner.host.setValue (key, v); };
             bar->onMenu = [this, key, bar] { showControlMenu (key, *bar); };
             addAndMakeVisible (bar);
@@ -107,20 +229,58 @@ public:
                 if (const auto* option = type->findChoice (state->choice))
                     choiceButton.setButtonText (text (option->name));
 
+        const auto* tone = owner.host.tone();
+        const auto* state = tone != nullptr ? tone->findBlock (blockId) : nullptr;
+        const auto chain = owner.host.chain();
+        bool reshown = false;
+
         for (int i = 0; i < bars.size(); ++i)
         {
-            const std::string key = guitarrero::makeKey (blockId, type->params[(size_t) i].id);
+            const auto& spec = type->params[(size_t) i];
+            const std::string key = guitarrero::makeKey (blockId, spec.id);
             if (! bars[i]->isBeingDragged())
                 bars[i]->setValue (owner.host.value (key));
             bars[i]->setDimmed (! on);
             bars[i]->setMarked (owner.host.isAutomated (key));
-            // Tags: the mod strip's control, and the macro knob the host automates it by.
-            const auto* tone = owner.host.tone();
+
+            // An LFO's amounts are shown for the routes in use, each named after the control it moves.
+            if (const int route = routeOf (spec.id); route >= 0)
+            {
+                const bool inUse = tone != nullptr && state != nullptr && guitarrero::isRouteInUse (*tone, *state, route);
+                const auto name = inUse ? controlName (*tone, state->targets[(size_t) route]) : juce::String (spec.name);
+                if (inUse == (bool) hidden[(size_t) i] || name != bars[i]->getName())
+                {
+                    hidden[(size_t) i] = ! inUse;
+                    bars[i]->setName (name);
+                    reshown = true;
+                }
+            }
+
+            // A free rate means nothing while the cycle is tied to a note length.
+            if (type->routes > 0 && juce::String (spec.id) == "rate")
+                bars[i]->setDimmed (! on || guitarrero::stepOf (owner.host.value (guitarrero::makeKey (blockId, "length")), guitarrero::lfo::numLengths) != 0);
+
+            // Tags: the mod strip's control, an LFO moving it, and the macro knob the host automates it by.
             juce::String badge = tone != nullptr && tone->mod.control == key ? "MOD" : "";
+            const bool moved = tone != nullptr && ! guitarrero::routesTo (*tone, key).empty();
+            if (moved)
+                badge += badge.isEmpty() ? "LFO" : " LFO";
             if (const int macro = owner.host.macroFor (key); macro >= 0)
                 badge += (badge.isEmpty() ? "M" : " M") + juce::String (macro + 1);
             bars[i]->setBadge (badge);
+
+            // And where the LFO has it now, while the tone plays.
+            float movedTo = -1.0f;
+            int block = 0, param = 0;
+            if (moved && chain != nullptr && chain->resolve (key, block, param) && chain->isMoved (block, param))
+                movedTo = juce::jlimit (0.0f, 1.0f, chain->getParam (block, param) + chain->offset (block, param));
+            bars[i]->setMovedTo (movedTo);
         }
+
+        if (reshown)
+            resized();
+        if (lfoView != nullptr)
+            repaint();
     }
 
     void paint (juce::Graphics& g) override
@@ -131,6 +291,13 @@ public:
             g.setColour (theme::dim);
             g.drawText ("This block needs a newer version of Guitarrero. It is kept in the tone but not played.",
                         getLocalBounds().withTrimmedTop (48), juce::Justification::centredTop);
+        }
+        else if (type->routes > 0 && ! movesAnything())
+        {
+            g.setFont (theme::font (14.0f));
+            g.setColour (theme::dim);
+            g.drawFittedText ("It moves nothing yet. Tap Move a control, or hold any control of the tone and choose Move with an LFO.",
+                              hintArea.reduced (8), juce::Justification::centredTop, 3);
         }
         else if (bars.isEmpty() && type->choiceName != nullptr)
         {
@@ -146,7 +313,15 @@ public:
         auto area = getLocalBounds();
         auto header = area.removeFromTop (38);
         area.removeFromTop (theme::gap + 2);
-        const int count = bars.size();
+        juce::Array<ValueBar*> shown;
+        for (int i = 0; i < bars.size(); ++i)
+        {
+            if (hidden[(size_t) i])
+                bars[i]->setVisible (false);
+            else
+                shown.add (bars[i]);
+        }
+        const int count = shown.size();
         const int columns = count > 3 ? 2 : 1;
         const int rows = (count + columns - 1) / columns;
 
@@ -155,7 +330,7 @@ public:
         // at the press of a button.
         bool above = false, beside = false, instead = false;
         int spare = 0;
-        if (scope != nullptr)
+        if (display != nullptr)
         {
             const int controls = count == 0 ? 0 : (type->faders ? juce::jmin (220, area.getHeight() * 3 / 5)
                                                                 : rows * 42 + theme::gap * (rows - 1));
@@ -180,29 +355,32 @@ public:
         }
         if (choiceButton.isVisible())
             choiceButton.setBounds (header.withWidth (juce::jmin (header.getWidth(), 280)));
+        if (moveButton.isVisible())
+            moveButton.setBounds (header.withWidth (juce::jmin (header.getWidth(), 200)));
 
         const bool replaced = instead && showingScope;
-        for (auto* bar : bars)
+        for (auto* bar : shown)
             bar->setVisible (! replaced);
-        if (scope != nullptr)
+        if (display != nullptr)
         {
-            scope->setVisible (above || beside || replaced);
+            display->setVisible (above || beside || replaced);
             if (above)
             {
-                scope->setBounds (area.removeFromTop (juce::jmin (spare, 230)).withSizeKeepingCentre (juce::jmin (area.getWidth(), 760), juce::jmin (spare, 230)));
+                display->setBounds (area.removeFromTop (juce::jmin (spare, 230)).withSizeKeepingCentre (juce::jmin (area.getWidth(), 760), juce::jmin (spare, 230)));
                 area.removeFromTop (theme::gap);
             }
             else if (beside)
             {
-                scope->setBounds (area.removeFromLeft (area.getWidth() * 2 / 5));
+                display->setBounds (area.removeFromLeft (area.getWidth() * 2 / 5));
                 area.removeFromLeft (theme::gap);
             }
             else if (replaced)
             {
-                scope->setBounds (area);
+                display->setBounds (area);
                 return;
             }
         }
+        hintArea = area;
         if (count == 0)
             return;
 
@@ -213,7 +391,7 @@ public:
             const int width = juce::jmin (58, (area.getWidth() - gap * (count - 1)) / count);
             const int height = juce::jmin (area.getHeight(), 340);
             int x = area.getCentreX() - (width * count + gap * (count - 1)) / 2;
-            for (auto* bar : bars)
+            for (auto* bar : shown)
             {
                 bar->setBounds (x, area.getY(), width, height);
                 x += width + gap;
@@ -229,8 +407,9 @@ public:
                                               area.getY() + (i / columns) * (rowHeight + theme::gap), columnWidth, rowHeight);
             if (columns == 1)
                 cell = cell.withSizeKeepingCentre (juce::jmin (columnWidth, 560), rowHeight);
-            bars[i]->setBounds (cell);
+            shown[i]->setBounds (cell);
         }
+        hintArea = area.withTrimmedTop (rows * (rowHeight + theme::gap));
     }
 
 private:
@@ -270,19 +449,30 @@ private:
 
     void showControlMenu (const std::string& key, ValueBar& bar)
     {
+        const auto* tone = owner.host.tone();
+        if (tone == nullptr)
+            return;
         const int macros = owner.host.numMacros();
         const bool mod = owner.host.supportsMod();
-        if (macros <= 0 && ! mod)
-            return;
+
+        // An LFO's amount stands for the control its route moves.
+        std::string blockOfKey, paramOfKey;
+        guitarrero::splitKey (key, blockOfKey, paramOfKey);
+        const int route = blockOfKey == blockId ? routeOf (paramOfKey) : -1;
+        const bool moved = ! guitarrero::routesTo (*tone, key).empty();
 
         juce::PopupMenu menu;
-        const auto* tone = owner.host.tone();
-        const bool isMod = tone != nullptr && tone->mod.control == key;
+        const bool isMod = tone->mod.control == key;
         if (mod)
         {
             menu.addSectionHeader ("Mod strip and expression pedal");
             menu.addItem (1000, "Move this control", true, isMod);
         }
+        menu.addSectionHeader ("LFO");
+        if (route >= 0)
+            menu.addItem (2000, "Stop moving " + bar.getName());
+        else
+            menu.addItem (2001, "Move with an LFO", true, moved);
         if (macros > 0)
         {
             const int current = owner.host.macroFor (key);
@@ -293,14 +483,103 @@ private:
         }
 
         juce::Component::SafePointer<Panel> safe (this);
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key, isMod] (int result)
+        const std::string mover = blockId;
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key, isMod, moved, route, mover] (int result)
         {
             if (safe == nullptr || result <= 0)
                 return;
+            auto& builder = safe->owner;
             if (result == 1000)
-                safe->owner.host.setMod (isMod ? guitarrero::ModControl() : guitarrero::ModControl { key, 0.0f, 1.0f });
+                builder.host.setMod (isMod ? guitarrero::ModControl() : guitarrero::ModControl { key, 0.0f, 1.0f });
+            else if (result == 2000)
+                builder.host.edit ([&mover, route] (guitarrero::Tone& t) { guitarrero::clearRoute (t, { mover, route }); });
+            else if (result == 2001)
+                builder.host.edit ([&key, moved] (guitarrero::Tone& t)
+                {
+                    if (moved)
+                        guitarrero::stopMoving (t, key);
+                    else
+                        guitarrero::moveWithLfo (t, key);
+                });
             else
-                safe->owner.host.assignMacro (key, result - 2);
+                builder.host.assignMacro (key, result - 2);
+            builder.refresh();
+        });
+    }
+
+    /// The route of an LFO that one of its controls sets the amount of, or -1.
+    int routeOf (const std::string& paramId) const
+    {
+        if (type == nullptr)
+            return -1;
+        for (int route = 0; route < type->routes; ++route)
+            if (paramId == guitarrero::routeAmountId (route))
+                return route;
+        return -1;
+    }
+
+    bool movesAnything() const
+    {
+        const auto* tone = owner.host.tone();
+        const auto* state = tone != nullptr ? tone->findBlock (blockId) : nullptr;
+        for (int route = 0; state != nullptr && route < type->routes; ++route)
+            if (guitarrero::isRouteInUse (*tone, *state, route))
+                return true;
+        return false;
+    }
+
+    /// Every control of the other blocks, by block, those this LFO moves ticked: choosing one
+    /// starts or stops it moving.
+    void chooseTargets()
+    {
+        const auto* tone = owner.host.tone();
+        const auto* state = tone != nullptr ? tone->findBlock (blockId) : nullptr;
+        if (state == nullptr)
+            return;
+
+        std::vector<int> movedRoute;
+        std::vector<std::string> keys;
+        int free = 0;
+        for (int route = 0; route < type->routes; ++route)
+            free += guitarrero::isRouteInUse (*tone, *state, route) ? 0 : 1;
+
+        juce::PopupMenu menu;
+        if (free == 0)
+            menu.addSectionHeader ("All " + juce::String (type->routes) + " are in use: untick one, or add another LFO");
+        for (const auto& block : tone->chain)
+        {
+            const auto* blockType = guitarrero::findBlockType (block.type);
+            if (blockType == nullptr || blockType->params.empty() || block.id == blockId)
+                continue;
+            juce::PopupMenu controls;
+            for (const auto& spec : blockType->params)
+            {
+                keys.push_back (guitarrero::makeKey (block.id, spec.id));
+                int route = -1;
+                for (int r = 0; r < (int) state->targets.size(); ++r)
+                    if (state->targets[(size_t) r] == keys.back() && guitarrero::isRouteInUse (*tone, *state, r))
+                        route = r;
+                movedRoute.push_back (route);
+                controls.addItem ((int) keys.size(), spec.name, route >= 0 || free > 0, route >= 0);
+            }
+            menu.addSubMenu (blockName (block, *blockType), controls);
+        }
+
+        juce::Component::SafePointer<Panel> safe (this);
+        const std::string mover = blockId;
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (moveButton), [safe, keys, movedRoute, mover] (int result)
+        {
+            if (safe == nullptr || result <= 0)
+                return;
+            const std::string key = keys[(size_t) result - 1];
+            const int route = movedRoute[(size_t) result - 1];
+            safe->owner.host.edit ([&] (guitarrero::Tone& t)
+            {
+                if (route >= 0)
+                    guitarrero::clearRoute (t, { mover, route });
+                else
+                    guitarrero::addRoute (t, mover, key);
+            });
             safe->owner.refresh();
         });
     }
@@ -308,10 +587,14 @@ private:
     ToneBuilder& owner;
     const std::string blockId;
     const guitarrero::BlockType* type = nullptr;
-    juce::TextButton onButton, choiceButton, removeButton, doneButton, viewButton;
+    juce::TextButton onButton, choiceButton, removeButton, doneButton, viewButton, moveButton;
     bool showingScope = false;      // where there is room for the controls or the display but not both
     juce::OwnedArray<ValueBar> bars;
+    std::vector<char> hidden;       // per bar: an LFO's amount for a route not in use
     std::unique_ptr<BlockScope> scope;
+    std::unique_ptr<LfoView> lfoView;
+    juce::Component* display = nullptr;     // whichever of the two the block has
+    juce::Rectangle<int> hintArea;
 };
 
 // --- the builder ----------------------------------------------------------------------
@@ -326,7 +609,7 @@ ToneBuilder::ToneBuilder (ToneHost& hostToUse) : host (hostToUse)
     modButton.onClick = [this] { chooseMod(); };
     addChildComponent (modButton);
     refresh();
-    startTimerHz (15);
+    startTimerHz (30);
 }
 
 ToneBuilder::~ToneBuilder()
@@ -343,11 +626,7 @@ void ToneBuilder::timerCallback()
     const auto* tone = host.tone();
     juce::String shape;
     if (tone != nullptr)
-    {
-        shape = text (tone->id) + "/";
-        for (const auto& block : tone->chain)
-            shape += text (block.id + ":" + block.type + ":" + block.choice + (host.value (guitarrero::makeKey (block.id, "on")) > 0.5f ? "+" : "-") + "|");
-    }
+        shape = shapeOf (*tone);
     if (shape != shownShape)
         refresh();
     else if (panel != nullptr)
@@ -362,7 +641,6 @@ void ToneBuilder::refresh()
 
     if (tone != nullptr)
     {
-        shownShape = text (tone->id) + "/";
         for (const auto& block : tone->chain)
         {
             Tile tile;
@@ -379,9 +657,11 @@ void ToneBuilder::refresh()
                 tile.name = "?";
                 tile.detail = text (block.type);
             }
+            if (const auto* type = guitarrero::findBlockType (block.type); type != nullptr && type->routes > 0)
+                tile.detail = lfoDetail (host, block.id);
             tiles.push_back (std::move (tile));
-            shownShape += text (block.id + ":" + block.type + ":" + block.choice + (tiles.back().on ? "+" : "-") + "|");
         }
+        shownShape = shapeOf (*tone);
     }
 
     // The selected block may be gone, or be another block with the same id.
@@ -404,6 +684,24 @@ void ToneBuilder::refresh()
     modButton.setButtonText (describeMod());
     layout();
     repaint();
+}
+
+juce::String ToneBuilder::shapeOf (const guitarrero::Tone& tone) const
+{
+    // What the tiles show: the blocks, whether each is on, and what each LFO is and moves.
+    juce::String shape = text (tone.id) + "/";
+    for (const auto& block : tone.chain)
+    {
+        shape += text (block.id + ":" + block.type + ":" + block.choice + (host.value (guitarrero::makeKey (block.id, "on")) > 0.5f ? "+" : "-"));
+        if (const auto* type = guitarrero::findBlockType (block.type); type != nullptr && type->routes > 0)
+        {
+            shape += lfoDetail (host, block.id);
+            for (const auto& target : block.targets)
+                shape += ">" + text (target);
+        }
+        shape += "|";
+    }
+    return shape;
 }
 
 juce::String ToneBuilder::describeMod() const
@@ -672,11 +970,7 @@ void ToneBuilder::mouseUp (const juce::MouseEvent& e)
         {
             if (selected == id)
                 select ({});
-            host.edit ([&id] (guitarrero::Tone& tone)
-            {
-                tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(),
-                                                  [&id] (const guitarrero::BlockState& b) { return b.id == id; }), tone.chain.end());
-            });
+            host.edit ([&id] (guitarrero::Tone& tone) { guitarrero::removeBlock (tone, id); });
         }
         else if (target != tile)
         {

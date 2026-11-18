@@ -240,12 +240,17 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
 
 namespace
 {
-    /// What decides whether a tone needs a new chain: its blocks, not their settings.
+    /// What decides whether a tone needs a new chain: its blocks and what its LFOs move, not their settings.
     std::string shapeOf (const guitarrero::Tone& tone)
     {
         std::string shape;
         for (const auto& block : tone.chain)
-            shape += block.id + ":" + block.type + ":" + block.choice + "|";
+        {
+            shape += block.id + ":" + block.type + ":" + block.choice;
+            for (const auto& target : block.targets)
+                shape += ">" + target;      // what an LFO moves is wired into the chain
+            shape += "|";
+        }
         return shape;
     }
 }

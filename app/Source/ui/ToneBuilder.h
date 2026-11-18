@@ -88,6 +88,7 @@ private:
     void layout();
     void chooseMod();
     juce::String describeMod() const;
+    juce::String shapeOf (const guitarrero::Tone& tone) const;
     int tileAt (juce::Point<float> point) const;
     int chipAt (juce::Point<float> point) const;
     int insertionIndexAt (juce::Point<float> point) const;

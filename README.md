@@ -37,14 +37,23 @@ library of songs, setlists and tones in sync.
   chords included, a few milliseconds late (Mix below full brings the guitar
   back under it, as an octave or harmony pedal), compressor, a softener
   that takes the pick's attack off each note, a wah that can be parked, moved
-  from the mod strip or left to follow the playing, boost, amp, cabinet,
-  ten-band graphic EQ, stereo chorus, stutter, delay, reverb, volume, in any
-  order and any number. Times are note lengths, picked from 1/32 to 1/2 and
+  from the mod strip or left to follow the playing, a resonant filter (low,
+  band or high pass), boost, amp, cabinet, ten-band graphic EQ, stereo chorus,
+  phaser, stutter, delay, reverb, volume, pan, in any order and any number. Times are note lengths, picked from 1/32 to 1/2 and
   counted at the tempo of the song (90 bpm with no song), so the delay's
   repeats and the stutter's chops land on the beat in every song. The builder
   shows the whole chain from above; drag a block to move it, drag one up from
   the palette to add it, drag it off the chain to remove it, tap it to get its
   controls.
+- **LFO.** An LFO block moves up to four controls of any other blocks back
+  and forth, each from where it is set, by as much and in whichever direction
+  its route says: a filter's cutoff, a phaser's position, the volume for a
+  tremolo, the pan for the guitar to cross from side to side, or anything else.
+  Sine, triangle, square, ramps, random and drift shapes, a cycle tied to a
+  note length (from 2 bars to 1/32, the same way at the same bar every time)
+  or free in Hz, depth and phase. Hold any control and choose *Move with an
+  LFO*, or open the LFO and tap *Move a control*. A line on each moved
+  control shows where the LFO has it.
 - **Live displays.** An open block shows what it is doing to the guitar as it
   is played, in two views a tap apart. Levels: what goes in and what comes out
   scrolling past, how far the block is moving the level, and the threshold of
@@ -52,8 +61,10 @@ library of songs, setlists and tones in sync.
   going in and coming out, with the curve of the EQ or of the wah, whose peak
   is seen moving as it is played, drawn over it. Filters open on the
   spectrum, everything else on the levels.
-- **Presets.** Ready-made tones for metalcore, punk, grunge, clean and reggae,
-  each a starting point to change or copy.
+- **Presets.** Ready-made tones for metalcore, punk, grunge, clean, reggae
+  and modulation (a filter sweep, a surf tremolo, a sample-and-hold robot
+  filter, a slow phaser, a drifting pad), each a starting point to change or
+  copy.
 - **Pedalboards.** A board is four tones that go together, with their levels.
   Build one in a song, save it, recall it in another; the app comes with a
   board for each style.

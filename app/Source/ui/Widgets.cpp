@@ -126,6 +126,7 @@ ValueBar::ValueBar (const juce::String& nameToShow) : title (nameToShow)
 void ValueBar::setName (const juce::String& newName)
 {
     title = newName;
+    juce::Component::setName (newName);
     repaint();
 }
 
@@ -161,6 +162,25 @@ void ValueBar::setMarked (bool shouldMark)
     if (marked != shouldMark)
     {
         marked = shouldMark;
+        repaint();
+    }
+}
+
+void ValueBar::setMovedTo (float where)
+{
+    where = where < 0.0f ? -1.0f : juce::jlimit (0.0f, 1.0f, where);
+    if (std::abs (where - movedTo) > 0.002f || (where < 0.0f) != (movedTo < 0.0f))
+    {
+        movedTo = where;
+        repaint();
+    }
+}
+
+void ValueBar::setCentred (bool shouldCentre)
+{
+    if (centred != shouldCentre)
+    {
+        centred = shouldCentre;
         repaint();
     }
 }
@@ -250,6 +270,12 @@ void ValueBar::paintPicker (juce::Graphics& g)
             g.setColour (dimmed ? theme::line : (dragging ? theme::faint.brighter (0.25f) : theme::faint));
             g.fillRoundedRectangle (cell, juce::jmin (radius - 2.0f, cell.getHeight() * 0.5f));
         }
+        if (movedTo >= 0.0f && i == juce::jlimit (0, steps - 1, juce::roundToInt (movedTo * (float) (steps - 1))))
+        {
+            // Where an LFO has it now.
+            g.setColour (theme::warning.withAlpha (dimmed ? 0.4f : 0.9f));
+            g.drawRoundedRectangle (cell.reduced (1.0f, 3.0f), juce::jmin (radius - 2.0f, cell.getHeight() * 0.5f), 1.5f);
+        }
         g.setFont (theme::font (textHeight, i == chosen));
         g.setColour (i == chosen ? (dimmed ? theme::dim : theme::text) : (dimmed ? theme::faint : theme::dim));
         g.drawFittedText (format ? format ((float) i / (float) (steps - 1)) : juce::String (i + 1), cell.toNearestInt(), juce::Justification::centred, 1, 0.6f);
@@ -286,6 +312,11 @@ void ValueBar::paintFader (juce::Graphics& g)
     g.fillRect (juce::Rectangle<float> (bounds.getX(), rest - 0.5f, bounds.getWidth(), 1.0f));
     g.setColour (dimmed ? theme::dim : theme::text);
     g.fillRoundedRectangle (juce::Rectangle<float> (bounds.getX() + 3.0f, at - 2.0f, bounds.getWidth() - 6.0f, 4.0f), 2.0f);
+    if (movedTo >= 0.0f)
+    {
+        g.setColour (theme::warning.withAlpha (dimmed ? 0.4f : 0.9f));
+        g.fillRect (juce::Rectangle<float> (bounds.getX() + 3.0f, yFor (movedTo) - 1.0f, bounds.getWidth() - 6.0f, 2.0f));
+    }
 
     const auto inner = getLocalBounds().reduced (1, 0);
     g.setFont (theme::font (10.5f));
@@ -336,7 +367,24 @@ void ValueBar::paint (juce::Graphics& g)
         track.addRoundedRectangle (bounds, radius);
         g.reduceClipRegion (track);
         g.setColour (dimmed ? theme::line : (dragging ? theme::faint.brighter (0.25f) : theme::faint));
-        g.fillRect (bounds.withWidth (bounds.getWidth() * value));
+        if (centred)
+        {
+            const float middle = bounds.getCentreX(), at = bounds.getX() + bounds.getWidth() * value;
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (juce::jmin (middle, at), bounds.getY(), juce::jmax (middle, at), bounds.getBottom()));
+            g.setColour (theme::line);
+            g.fillRect (middle - 0.5f, bounds.getY(), 1.0f, bounds.getHeight());
+        }
+        else
+        {
+            g.fillRect (bounds.withWidth (bounds.getWidth() * value));
+        }
+
+        // Where an LFO has the control now: a line that moves while the setting stays.
+        if (movedTo >= 0.0f)
+        {
+            g.setColour (theme::warning.withAlpha (dimmed ? 0.4f : 0.9f));
+            g.fillRect (bounds.getX() + bounds.getWidth() * movedTo - 1.0f, bounds.getY(), 2.0f, bounds.getHeight());
+        }
     }
 
     const auto inner = getLocalBounds().reduced (12, 0);

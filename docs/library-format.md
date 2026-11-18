@@ -166,8 +166,8 @@ A tone is a chain of blocks, played from first to last.
   pedal move, and how far: `{ "control": "delay.mix", "from": 0.05, "to": 0.5 }`.
   The bottom of the strip gives `from`, the top `to`; `from` may be the larger.
 - `type` is a kind of block from the app's catalogue (`gate`, `transpose`,
-  `comp`, `soften`, `wah`, `boost`, `amp`, `cab`, `geq`, `chorus`, `stutter`,
-  `delay`, `reverb`, `volume`). `choice` picks
+  `comp`, `soften`, `wah`, `filter`, `boost`, `amp`, `cab`, `geq`, `chorus`,
+  `phaser`, `stutter`, `lfo`, `delay`, `reverb`, `volume`, `pan`). `choice` picks
   the variant for kinds that have variants: which amp, which cabinet.
 - `transpose`'s `shift` is one of 25 steps, -12 to +12 semitones; 0, in
   the middle, leaves the guitar as it is. `downtuner` and `uptuner`, an
@@ -177,6 +177,18 @@ A tone is a chain of blocks, played from first to last.
   frequency, high cut), is no longer made: a block of that type is read as a
   `geq` under the same id, its faders set to the nearest curve, and is written
   that way the next time the tone is saved.
+- An `lfo` leaves the sound alone and moves up to four other controls of the
+  tone. `targets` lists the key of the control each of its routes moves, an
+  empty string for a route not in use: `"targets": [ "filter.cutoff", "",
+  "volume.level" ]`. Its controls `amount1` to `amount4` say how far each
+  route pushes its control from where it is set, 0.5 being not at all, 1 all
+  the way up and 0 all the way down; `depth` scales them all. Its cycle is a
+  note length from 2 bars to 1/32 (`length`), counted from the start of the
+  song so that it moves the same way at the same bar every time, or `Free` at
+  a `rate` of 0.05 to 20 Hz. Its `shape` is sine, triangle, square, ramp up,
+  ramp down, random (a new place each cycle) or drift (glides to one). A
+  switch, or one of the LFO's own controls, cannot be a target. Another
+  block's `targets` mean nothing and are not written.
 - `id` is unique within the tone. A second block of a kind gets a suffix
   (`delay-2`). Automation refers to blocks by this id, so it stays the same
   when a block is moved.

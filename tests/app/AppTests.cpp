@@ -1702,3 +1702,45 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     REQUIRE (controller.songData().findLane (0, "delay.mix") != nullptr);
     CHECK_NEAR (guitarrero::valueAt (controller.songData().findLane (0, "delay.mix")->points, 1.6, 0.22f, false), 0.5, 1e-6);
 }
+
+TEST_CASE ("Controller: a control given to an LFO in the tone builder moves at once, and stops when taken off")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.assignTone (0, "metalcore-lead");        // its delay mix is set at 22%
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::moveWithLfo (tone, "delay.mix", 1.0f); });
+
+    const auto movedBy = [&controller]
+    {
+        const auto chain = controller.slotChain (0);
+        int block = 0, param = 0;
+        return chain != nullptr && chain->resolve ("delay.mix", block, param) && chain->isMoved (block, param)
+                   ? chain->offset (block, param) : -1.0f;
+    };
+
+    // Over a bar, even with the song stopped, it pushes the mix up and lets it back.
+    float lowest = 1.0f, highest = -1.0f;
+    for (int i = 0; i < 30; ++i)
+    {
+        runAudio (*rig.host, 0.1);
+        lowest = std::min (lowest, movedBy());
+        highest = std::max (highest, movedBy());
+    }
+    CHECK (lowest >= 0.0f);
+    CHECK (highest - lowest > 0.5f);
+    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.22, 1e-6);         // the setting stays where it was
+
+    // How far is a setting like any other: the chain takes it up as it is.
+    const auto chain = controller.slotChain (0);
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.set ("lfo.amount1", 0.4f); });
+    CHECK (controller.slotChain (0) == chain);
+    CHECK_NEAR (chain->get ("lfo.amount1"), 0.4, 1e-6);
+
+    // Taken off, the control is left alone.
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::stopMoving (tone, "delay.mix"); });
+    runAudio (*rig.host, 0.1);
+    CHECK (movedBy() == -1.0f);
+    int block = 0, param = 0;
+    REQUIRE (controller.slotChain (0)->resolve ("delay.mix", block, param));
+    CHECK (controller.slotChain (0)->offset (block, param) == 0.0f);
+}

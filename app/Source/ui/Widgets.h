@@ -39,6 +39,12 @@ public:
     /// Draws a small marker, for a control that is being automated.
     void setMarked (bool shouldMark);
 
+    /// Marks where something moving the control (an LFO) has it right now; negative for nothing.
+    void setMovedTo (float where);
+
+    /// Fills the bar from its middle, for a control that goes either way from nothing.
+    void setCentred (bool shouldCentre);
+
     /// Stands the bar up as a fader: dragged up and down, filled from where it
     /// rests (its default value), with its name below and its reading above.
     void setVertical (bool shouldBeVertical);
@@ -64,7 +70,8 @@ private:
     void pick (juce::Point<float> position);
 
     juce::String title, badge;
-    float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f;
+    float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f, movedTo = -1.0f;
+    bool centred = false;
     bool dragging = false, dimmed = false, marked = false, moved = false, vertical = false;
     int steps = 0;
     juce::uint32 pressedAt = 0;
