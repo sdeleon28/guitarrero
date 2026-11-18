@@ -65,6 +65,31 @@ int padAt (const std::vector<Pad>& pads, double beat) noexcept
     return -1;
 }
 
+std::vector<PadPlace> placePads (const std::vector<Pad>& pads, int barsPerPad, double beatsPerBar,
+                                 int columns, double minWidth)
+{
+    std::vector<PadPlace> places;
+    places.reserve (pads.size());
+    const double full = std::max (1.0e-9, std::clamp (barsPerPad, minBarsPerPad, maxBarsPerPad) * beatsPerBar);
+    columns = std::max (1, columns);
+    minWidth = std::clamp (minWidth, 0.0, 1.0);
+
+    int row = 0;
+    double x = 0.0;
+    for (const auto& pad : pads)
+    {
+        const double width = std::clamp ((pad.endBeat - pad.startBeat) / full, minWidth, 1.0);
+        if (x > 0.0 && x + width > columns + 1.0e-6)
+        {
+            ++row;
+            x = 0.0;
+        }
+        places.push_back ({ row, x, width });
+        x += width;
+    }
+    return places;
+}
+
 BeatRange rangeOfPads (const std::vector<Pad>& pads, int first, int second) noexcept
 {
     const int count = (int) pads.size();

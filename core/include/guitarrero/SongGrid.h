@@ -45,6 +45,21 @@ int finerBarsPerPad (int barsPerPad) noexcept;
 /// Index of the pad containing a beat, or -1 when it is outside the song.
 int padAt (const std::vector<Pad>& pads, double beat) noexcept;
 
+/// Where a pad sits on screen, measured in columns.
+struct PadPlace
+{
+    int row = 0;
+    double x = 0.0, width = 0.0;
+};
+
+/// Lays pads out left to right in rows of the given number of columns, each as
+/// wide as it is long: a pad of barsPerPad bars takes one column and a shorter
+/// one (the end of a section, or a section that starts inside a bar) takes less,
+/// though never less than minWidth columns. A pad that does not fit at the end
+/// of a row starts the next one.
+std::vector<PadPlace> placePads (const std::vector<Pad>& pads, int barsPerPad, double beatsPerBar,
+                                 int columns, double minWidth);
+
 /// The stretch covered by two pads and everything between them, in either order.
 BeatRange rangeOfPads (const std::vector<Pad>& pads, int first, int second) noexcept;
 

@@ -46,8 +46,9 @@ private:
     bool zoomedByHand = false;
     std::string laidOutSong;
 
+    std::vector<guitarrero::PadPlace> places;   // per pad, in columns
     int columns = 16, rows = 1;
-    float padWidth = 0.0f, padHeight = 0.0f;
+    float padWidth = 0.0f, padHeight = 0.0f;   // of a column, a full-length pad
 
     bool selectingLoop = false;
     int loopAnchor = -1;

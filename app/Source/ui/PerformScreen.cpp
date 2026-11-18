@@ -98,16 +98,22 @@ void PadGrid::resized()
     columns = 16;
     while (columns > 4 && (float) getWidth() / (float) columns < 34.0f)
         columns /= 2;
-    rows = (count + columns - 1) / columns;
     padWidth = (float) getWidth() / (float) columns;
+
+    // A pad is as wide as it is long, so a short one reads as short; never too narrow to hit.
+    places = guitarrero::placePads (pads, barsEach, controller.song().beatsPerBar(), columns, 18.0 / padWidth);
+    rows = places.empty() ? 1 : places.back().row + 1;
     padHeight = juce::jmin ((float) getHeight() / (float) rows, padWidth * 1.15f, 72.0f);
 }
 
 juce::Rectangle<float> PadGrid::padBounds (int index) const
 {
-    const int column = index % columns, row = index / columns;
+    if (index < 0 || index >= (int) places.size())
+        return {};
+    const auto& place = places[(size_t) index];
     const float top = ((float) getHeight() - padHeight * (float) rows) * 0.5f;
-    return juce::Rectangle<float> ((float) column * padWidth, top + (float) row * padHeight, padWidth, padHeight).reduced (2.5f);
+    return juce::Rectangle<float> ((float) place.x * padWidth, top + (float) place.row * padHeight,
+                                   (float) place.width * padWidth, padHeight).reduced (2.5f);
 }
 
 int PadGrid::padAtPoint (juce::Point<int> point) const

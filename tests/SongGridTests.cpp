@@ -212,3 +212,41 @@ TEST_CASE ("SongGrid: two pads make a loop range in either order")
     CHECK (rangeOfPads (pads, -1, 2).isEmpty());
     CHECK (rangeOfPads (pads, 0, 99).isEmpty());
 }
+
+TEST_CASE ("SongGrid: pads are as wide as they are long, and wrap into rows")
+{
+    // Sections at bars 0, 6 and 8 at four bars a pad: 4, 2, 2, 4 and 4 bars.
+    const Song song = makeSong ({ 0, 6, 8 }, 16);
+    const auto pads = buildPads (song, 4);
+    REQUIRE (pads.size() == 5);
+
+    const auto places = placePads (pads, 4, song.beatsPerBar(), 2, 0.1);
+    REQUIRE (places.size() == 5);
+    const double expected[][3] = { { 0, 0.0, 1.0 }, { 0, 1.0, 0.5 }, { 0, 1.5, 0.5 }, { 1, 0.0, 1.0 }, { 1, 1.0, 1.0 } };
+    for (size_t i = 0; i < places.size(); ++i)
+    {
+        CHECK (places[i].row == (int) expected[i][0]);
+        CHECK_NEAR (places[i].x, expected[i][1], 1e-9);
+        CHECK_NEAR (places[i].width, expected[i][2], 1e-9);
+    }
+
+    // A pad that would run past the end of a row starts the next one.
+    const auto narrow = placePads (pads, 4, song.beatsPerBar(), 1, 0.1);
+    CHECK (narrow[1].row == 1);
+    CHECK (narrow[2].row == 1);
+    CHECK_NEAR (narrow[2].x, 0.5, 1e-9);
+    CHECK (narrow[3].row == 2);
+}
+
+TEST_CASE ("SongGrid: a very short pad keeps a width that can be tapped")
+{
+    // One bar of intro, then a long section, at 32 bars a pad.
+    const Song song = makeSong ({ 0, 1 }, 65);
+    const auto pads = buildPads (song, 32);
+    const auto places = placePads (pads, 32, song.beatsPerBar(), 16, 0.25);
+    REQUIRE (places.size() == 3);
+    CHECK_NEAR (places[0].width, 0.25, 1e-9);
+    CHECK_NEAR (places[1].x, 0.25, 1e-9);
+    CHECK_NEAR (places[1].width, 1.0, 1e-9);
+    CHECK_NEAR (places[2].width, 1.0, 1e-9);
+}
