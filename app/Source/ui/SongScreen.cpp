@@ -221,7 +221,8 @@ void SongScreen::refresh()
 
     const double grid = controller.recordGrid();
     gridSwitch.setSelected (grid <= 0.0 ? 0 : grid < 0.5 ? 1 : grid < 1.5 ? 2 : 3);
-    clearAutomation.setEnabled (hasSong && (! controller.songData().switches.empty() || ! controller.songData().lanes.empty()));
+    clearAutomation.setEnabled (hasSong && (! controller.songData().switches.empty() || ! controller.songData().lanes.empty()
+                                             || ! controller.songData().volume.empty()));
 
     repaint();
 }

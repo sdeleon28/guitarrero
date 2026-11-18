@@ -477,6 +477,39 @@ bool Controller::loopPlays (int slot) const
     return isLoopEnabled() && ! range.isEmpty() && guitarrero::slotsIn (currentData.switches, range) == std::vector<int> { slot };
 }
 
+namespace
+{
+    /// The pedal positions a fade goes between.
+    std::pair<float, float> fadeEnds (Controller::Fade fade) noexcept
+    {
+        switch (fade)
+        {
+            case Controller::Fade::in:   return { 0.0f, guitarrero::fullVolume };
+            case Controller::Fade::out:  return { guitarrero::fullVolume, 0.0f };
+            case Controller::Fade::none: break;
+        }
+        return { guitarrero::fullVolume, guitarrero::fullVolume };
+    }
+}
+
+bool Controller::fadeLoop (Fade fade)
+{
+    const auto range = loop();
+    if (! isLoopEnabled() || range.isEmpty() || isRecording())
+        return false;
+
+    const auto [from, to] = fadeEnds (fade);
+    editSongData ([&] (guitarrero::SongUserData& data) { data.volume = guitarrero::fadeStretch (data.volume, range, from, to); });
+    return true;
+}
+
+bool Controller::loopFades (Fade fade) const
+{
+    const auto range = loop();
+    const auto [from, to] = fadeEnds (fade);
+    return isLoopEnabled() && guitarrero::fadesAcross (currentData.volume, range, from, to);
+}
+
 // --- tones -----------------------------------------------------------------------------
 
 int Controller::liveSlot() const noexcept { return host.session().rack().liveSlot(); }
@@ -942,6 +975,7 @@ void Controller::clearAutomation()
     {
         data.switches.clear();
         data.lanes.clear();
+        data.volume.clear();
     });
 }
 

@@ -89,6 +89,19 @@ public:
     /// Whether the whole looped stretch already plays a slot (with silentSlot: is silent).
     bool loopPlays (int slot) const;
 
+    /// How the guitar's volume goes across the looped stretch: up from silence to
+    /// full, down from full to silence, or at full throughout.
+    enum class Fade { none = 0, in, out };
+
+    /// Draws a fade across the looped stretch on the guitar's volume pedal, which
+    /// sits after every tone and leaves the faders alone; Fade::none puts it back
+    /// at full. Before and after the loop the song does as it did. Not while
+    /// recording. Returns whether the song now does so.
+    bool fadeLoop (Fade fade);
+
+    /// Whether the guitar's volume already goes that way across the looped stretch.
+    bool loopFades (Fade fade) const;
+
     // --- tones ---------------------------------------------------------------
     int liveSlot() const noexcept;
     void selectSlot (int slot);

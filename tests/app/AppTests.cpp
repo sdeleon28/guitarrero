@@ -512,6 +512,65 @@ TEST_CASE ("Controller: the looped stretch can be left silent, and given back to
     controller.setRecording (false);
 }
 
+TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to full")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    using Fade = Controller::Fade;
+    CHECK (! controller.fadeLoop (Fade::in));                   // no loop yet
+    CHECK (! controller.loopFades (Fade::none));
+
+    controller.setSlotFader (0, 0.5f);
+    controller.setLoop ({ 8.0, 16.0 });
+    runAudio (*rig.host, 0.05);
+    CHECK (controller.loopFades (Fade::none));
+    REQUIRE (controller.fadeLoop (Fade::in));
+    CHECK (controller.loopFades (Fade::in));
+    CHECK (! controller.loopFades (Fade::out));
+    const auto& volume = controller.songData().volume;
+    CHECK_NEAR (guitarrero::valueAt (volume, 4.0, guitarrero::fullVolume, false), 1.0, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (volume, 12.0, guitarrero::fullVolume, false), 0.5, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (volume, 16.0, guitarrero::fullVolume, false), 1.0, 1e-6);
+    CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);           // the faders stay where they were
+    CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
+
+    // Turned round, and then put back to full: nothing is left of it.
+    REQUIRE (controller.fadeLoop (Fade::out));
+    CHECK (controller.loopFades (Fade::out));
+    REQUIRE (controller.fadeLoop (Fade::none));
+    CHECK (controller.songData().volume.empty());
+
+    // Not while recording.
+    controller.setRecording (true);
+    CHECK (! controller.fadeLoop (Fade::in));
+    controller.setRecording (false);
+
+    // Kept with the song, and cleared with the rest of its automation.
+    REQUIRE (controller.fadeLoop (Fade::out));
+    rig.stop();
+    rig.start();
+    rig.controller->selectSong (0);
+    CHECK (guitarrero::fadesAcross (rig.controller->songData().volume, { 8.0, 16.0 }, 1.0f, 0.0f));
+    rig.controller->clearAutomation();
+    CHECK (rig.controller->songData().volume.empty());
+}
+
+TEST_CASE ("Controller: a fade across the loop reaches the song that is playing")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setLoop ({ 0.0, 8.0 });
+    runAudio (*rig.host, 0.05);
+    REQUIRE (controller.fadeLoop (Controller::Fade::in));
+    controller.play (0.0);
+    runAudio (*rig.host, 0.2);
+
+    const auto song = controller.session().song();
+    REQUIRE (song != nullptr);
+    REQUIRE (song->automation != nullptr);
+    CHECK (guitarrero::fadesAcross (song->automation->volume, { 0.0, 8.0 }, 0.0f, 1.0f));
+}
+
 TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played going silent")
 {
     Rig rig;
