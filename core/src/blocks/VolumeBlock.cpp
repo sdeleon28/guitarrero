@@ -20,7 +20,7 @@ namespace
     public:
         void prepare (double sampleRate) override
         {
-            smooth.setTimeConstant (sampleRate, 0.02);
+            smooth.setTimeConstant (sampleRate, 0.005);     // quick enough for an LFO to chop it as a tremolo
             snap();
         }
 

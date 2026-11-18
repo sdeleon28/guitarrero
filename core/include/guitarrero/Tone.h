@@ -19,6 +19,10 @@ struct BlockState
     std::string choice;                     // the variant, for kinds that have variants (which amp, which cabinet)
     bool on = true;
     std::map<std::string, float> params;    // by control id, 0..1; a control not listed takes its default
+
+    /// For a block that moves other controls (an LFO): the key of the control each of its
+    /// routes moves, empty for a route not in use.
+    std::vector<std::string> targets;
     std::string extra;                      // unknown keys of the saved block, kept for writing back
 };
 
@@ -80,6 +84,41 @@ bool isSwitchKey (std::string_view key) noexcept;
 
 /// A block of a kind with its factory settings, with an id not yet used in the tone.
 BlockState makeBlock (const BlockType& type, const Tone& tone);
+
+/// Takes a block out of the tone, and the routes that moved its controls with it.
+void removeBlock (Tone& tone, std::string_view blockId);
+
+/// One route of a block that moves controls: which block, which of its routes.
+struct RouteRef
+{
+    std::string block;
+    int route = -1;
+
+    bool isSet() const noexcept { return route >= 0; }
+};
+
+/// Whether a route of a moving block moves a control that the tone has, other than a
+/// switch or one of the moving block's own.
+bool isRouteInUse (const Tone& tone, const BlockState& mover, int route);
+
+/// The routes that move a control.
+std::vector<RouteRef> routesTo (const Tone& tone, std::string_view key);
+
+/// Has one moving block move a control, on its first free route, pushing it by amount
+/// (-1..1). Returns the route; none set when the block has no route free or the control
+/// cannot be moved by it.
+RouteRef addRoute (Tone& tone, std::string_view moverId, const std::string& key, float amount = 0.5f);
+
+/// Has an LFO move a control, pushing it by amount (-1..1): the first LFO with a route to
+/// spare, or a new one at the start of the chain. Returns the route; one not set for a
+/// key that cannot be moved (a switch, or not in the tone).
+RouteRef moveWithLfo (Tone& tone, const std::string& key, float amount = 0.5f);
+
+/// Frees a route, its amount back at nothing.
+void clearRoute (Tone& tone, const RouteRef& route);
+
+/// Frees every route that moves a control.
+void stopMoving (Tone& tone, std::string_view key);
 
 /// The factory sound of an amp: a short chain around it. An unknown amp gives the first amp's.
 Tone defaultTone (std::string_view ampId);

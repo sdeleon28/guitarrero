@@ -26,6 +26,8 @@ namespace guitarrero::blocks
     const BlockType& delay();
     const BlockType& reverb();
     const BlockType& volume();
+    const BlockType& lfo();
+    const BlockType& filter();
 
     /// The graphic EQ's settings whose curve comes closest to that of the EQ before it
     /// with the given settings (controls left out being at their defaults).

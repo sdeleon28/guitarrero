@@ -49,6 +49,13 @@ public:
     /// What a block last said about what it is doing inside (see Block::readout).
     float readout (int block, int index) const noexcept;
 
+    /// How far a moving block (an LFO) pushes a control from its setting right now, in
+    /// the control's 0..1 units; 0 for a control nothing moves.
+    float offset (int block, int param) const noexcept;
+
+    /// Whether anything in the chain moves a control.
+    bool isMoved (int block, int param) const noexcept;
+
     /// By key, for convenience on control threads. An unknown key is ignored (and reads as fallback).
     void set (std::string_view key, float value) noexcept;
     float get (std::string_view key, float fallback = 0.0f) const noexcept;
@@ -99,7 +106,29 @@ private:
 
     static std::uint32_t heldBit (int param) noexcept { return param == switchIndex ? 0x80000000u : (1u << param); }
 
+    /// A control a moving block pushes, and by how much all of them together push it now.
+    struct Target
+    {
+        int block = 0, param = 0;
+        float push = 0.0f;
+    };
+
+    /// One route of a moving block: which of the moving block's routes, to which target.
+    struct Route
+    {
+        int source = 0, route = 0, target = 0;
+    };
+
+    void processPiece (const float* input, float* outLeft, float* outRight, int numSamples, const ProcessContext& context) noexcept;
+
+    /// Runs the moving blocks on by a piece and pushes their controls.
+    void modulate (int numSamples, const ProcessContext& context) noexcept;
+
     std::vector<std::shared_ptr<Entry>> entries;
+    std::vector<int> movers;                        // the blocks that move controls, in order
+    std::vector<Target> targets;
+    std::vector<Route> routes;
+    bool offsetsCleared = false;                    // what an earlier chain left pushed on blocks carried over
     double rate = 48000.0;
     std::array<float, (size_t) maxProcessSize> dryLeft {}, dryRight {};
 

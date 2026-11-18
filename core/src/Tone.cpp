@@ -259,6 +259,107 @@ BlockState makeBlock (const BlockType& type, const Tone& tone)
     return block;
 }
 
+void removeBlock (Tone& tone, std::string_view blockId)
+{
+    tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(), [blockId] (const BlockState& b) { return b.id == blockId; }),
+                      tone.chain.end());
+
+    std::string block, param;
+    for (auto& mover : tone.chain)
+        for (int route = 0; route < (int) mover.targets.size(); ++route)
+            if (splitKey (mover.targets[(size_t) route], block, param) && block == blockId)
+                clearRoute (tone, { mover.id, route });
+}
+
+bool isRouteInUse (const Tone& tone, const BlockState& mover, int route)
+{
+    if (route < 0 || route >= (int) mover.targets.size())
+        return false;
+    std::string block, param;
+    if (! splitKey (mover.targets[(size_t) route], block, param) || param == switchParam || block == mover.id)
+        return false;
+    const auto* moved = tone.findBlock (block);
+    const auto* type = moved != nullptr ? findBlockType (moved->type) : nullptr;
+    return type != nullptr && type->findParam (param) >= 0;
+}
+
+std::vector<RouteRef> routesTo (const Tone& tone, std::string_view key)
+{
+    std::vector<RouteRef> found;
+    for (const auto& mover : tone.chain)
+        for (int route = 0; route < (int) mover.targets.size(); ++route)
+            if (mover.targets[(size_t) route] == key && isRouteInUse (tone, mover, route))
+                found.push_back ({ mover.id, route });
+    return found;
+}
+
+namespace
+{
+    /// Whether a control is there to be moved by a moving block: in the tone, not a switch, not its own.
+    bool canMove (const Tone& tone, std::string_view moverId, const std::string& key)
+    {
+        std::string blockId, paramId;
+        if (! splitKey (key, blockId, paramId) || paramId == switchParam || blockId == moverId)
+            return false;
+        const auto* moved = tone.findBlock (blockId);
+        const auto* movedType = moved != nullptr ? findBlockType (moved->type) : nullptr;
+        return movedType != nullptr && movedType->findParam (paramId) >= 0;
+    }
+}
+
+RouteRef addRoute (Tone& tone, std::string_view moverId, const std::string& key, float amount)
+{
+    auto* mover = tone.findBlock (moverId);
+    const auto* type = mover != nullptr ? findBlockType (mover->type) : nullptr;
+    if (type == nullptr || ! canMove (tone, moverId, key))
+        return {};
+
+    for (int route = 0; route < type->routes; ++route)
+    {
+        if (isRouteInUse (tone, *mover, route))
+            continue;
+        if ((int) mover->targets.size() <= route)
+            mover->targets.resize ((size_t) route + 1);
+        mover->targets[(size_t) route] = key;
+        mover->params[routeAmountId (route)] = std::clamp (0.5f + 0.5f * amount, 0.0f, 1.0f);
+        return { mover->id, route };
+    }
+    return {};
+}
+
+RouteRef moveWithLfo (Tone& tone, const std::string& key, float amount)
+{
+    if (const auto existing = routesTo (tone, key); ! existing.empty())
+        return existing.front();
+
+    for (const auto& block : tone.chain)
+        if (block.type == "lfo")
+            if (const auto route = addRoute (tone, block.id, key, amount); route.isSet())
+                return route;
+
+    if (! canMove (tone, "", key))
+        return {};
+    tone.chain.insert (tone.chain.begin(), makeBlock (*findBlockType ("lfo"), tone));
+    return addRoute (tone, tone.chain.front().id, key, amount);
+}
+
+void clearRoute (Tone& tone, const RouteRef& ref)
+{
+    auto* mover = tone.findBlock (ref.block);
+    if (mover == nullptr || ref.route < 0 || ref.route >= (int) mover->targets.size())
+        return;
+    mover->targets[(size_t) ref.route].clear();
+    mover->params[routeAmountId (ref.route)] = 0.5f;
+    while (! mover->targets.empty() && mover->targets.back().empty())
+        mover->targets.pop_back();
+}
+
+void stopMoving (Tone& tone, std::string_view key)
+{
+    for (const auto& ref : routesTo (tone, key))
+        clearRoute (tone, ref);
+}
+
 Tone defaultTone (std::string_view ampId)
 {
     const int found = findAmp (ampId);
@@ -368,7 +469,14 @@ bool parseTone (const std::string& text, Tone& tone, std::string* errorMessage)
             for (const auto& [id, value] : blocks::gateTimingsOfOld())
                 block.params.try_emplace (id, value);
 
-        block.extra = jsonutil::unknownKeys (item, { "id", "type", "choice", "on", "params" });
+        if (const auto targets = item.find ("targets"); targets != item.end() && targets->is_array())
+            for (const auto& target : *targets)
+                if (block.targets.size() < (size_t) maxRoutes)
+                    block.targets.push_back (target.is_string() ? target.get<std::string>() : std::string());
+        while (! block.targets.empty() && block.targets.back().empty())
+            block.targets.pop_back();
+
+        block.extra = jsonutil::unknownKeys (item, { "id", "type", "choice", "on", "params", "targets" });
         t.chain.push_back (std::move (block));
     }
 
@@ -411,6 +519,10 @@ std::string toJson (const Tone& tone)
         for (const auto& [id, value] : block.params)
             params[id] = value;
         item["params"] = std::move (params);
+        if (! block.targets.empty())
+            item["targets"] = block.targets;
+        else
+            item.erase ("targets");
         chain.push_back (std::move (item));
     }
     doc["chain"] = std::move (chain);

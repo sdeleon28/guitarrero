@@ -55,6 +55,8 @@ Block::Block()
 {
     for (auto& v : values)
         v.store (0.0f);
+    for (auto& o : offsets)
+        o.store (0.0f);
     for (auto& r : readouts)
         r.store (0.0f);
 }
@@ -83,7 +85,30 @@ float Block::getParam (int index) const noexcept
 
 float Block::value (int index) const noexcept
 {
-    return std::clamp (values[(size_t) index].load (std::memory_order_relaxed), 0.0f, 1.0f);
+    return std::clamp (values[(size_t) index].load (std::memory_order_relaxed)
+                       + offsets[(size_t) index].load (std::memory_order_relaxed), 0.0f, 1.0f);
+}
+
+void Block::setOffset (int index, float offset) noexcept
+{
+    if (index >= 0 && index < maxBlockParams)
+        offsets[(size_t) index].store (offset, std::memory_order_relaxed);
+}
+
+float Block::offset (int index) const noexcept
+{
+    return index >= 0 && index < maxBlockParams ? offsets[(size_t) index].load (std::memory_order_relaxed) : 0.0f;
+}
+
+void Block::clearOffsets() noexcept
+{
+    for (auto& o : offsets)
+        o.store (0.0f, std::memory_order_relaxed);
+}
+
+std::string routeAmountId (int route)
+{
+    return "amount" + std::to_string (route + 1);
 }
 
 // --- stepped controls ---------------------------------------------------------------
@@ -128,12 +153,14 @@ const std::vector<const BlockType*>& blockCatalogue()
         &blocks::compressor(),
         &blocks::soften(),
         &blocks::wah(),
+        &blocks::filter(),
         &blocks::boost(),
         &blocks::amp(),
         &blocks::cabinet(),
         &blocks::graphicEqualiser(),
         &blocks::chorus(),
         &blocks::stutter(),
+        &blocks::lfo(),
         &blocks::delay(),
         &blocks::reverb(),
         &blocks::volume(),

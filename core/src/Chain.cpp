@@ -52,6 +52,31 @@ std::shared_ptr<Chain> Chain::build (const Tone& tone, const Resources& resource
         entry->on.store (state.on, std::memory_order_relaxed);
         chain->entries.push_back (std::move (entry));
     }
+
+    // The controls each moving block moves, as far as they are there to be moved: not
+    // switches, and not the moving block's own.
+    for (int source = 0; source < chain->numBlocks(); ++source)
+    {
+        const BlockType& type = chain->blockType (source);
+        if (type.routes <= 0)
+            continue;
+        chain->movers.push_back (source);
+        const BlockState* state = tone.findBlock (chain->blockId (source));
+        for (int route = 0; state != nullptr && route < std::min (type.routes, (int) state->targets.size()); ++route)
+        {
+            int block = 0, param = 0;
+            if (! chain->resolve (state->targets[(size_t) route], block, param) || param == switchIndex || block == source)
+                continue;
+
+            int target = 0;
+            while (target < (int) chain->targets.size()
+                   && (chain->targets[(size_t) target].block != block || chain->targets[(size_t) target].param != param))
+                ++target;
+            if (target == (int) chain->targets.size())
+                chain->targets.push_back ({ block, param, 0.0f });
+            chain->routes.push_back ({ source, route, target });
+        }
+    }
     return chain;
 }
 
@@ -107,6 +132,19 @@ float Chain::getParam (int block, int param) const noexcept
 float Chain::readout (int block, int index) const noexcept
 {
     return block >= 0 && block < numBlocks() ? entries[(size_t) block]->block->readout (index) : 0.0f;
+}
+
+float Chain::offset (int block, int param) const noexcept
+{
+    return block >= 0 && block < numBlocks() && param >= 0 ? entries[(size_t) block]->block->offset (param) : 0.0f;
+}
+
+bool Chain::isMoved (int block, int param) const noexcept
+{
+    for (const auto& target : targets)
+        if (target.block == block && target.param == param)
+            return true;
+    return false;
 }
 
 void Chain::set (std::string_view key, float value) noexcept
@@ -171,6 +209,68 @@ void Chain::snap() noexcept
 
 void Chain::process (const float* input, float* left, float* right, int n, const ProcessContext& context) noexcept
 {
+    if (! offsetsCleared)
+    {
+        // A block carried over from the chain before may have been left pushed by a route that is gone.
+        for (auto& entry : entries)
+            entry->block->clearOffsets();
+        offsetsCleared = true;
+    }
+
+    if (movers.empty())
+    {
+        processPiece (input, left, right, n, context);
+        return;
+    }
+
+    // Moved controls move in steps this far apart, which the blocks' own smoothing joins up.
+    constexpr int step = 64;
+    for (int pos = 0; pos < n; pos += step)
+    {
+        const int piece = std::min (step, n - pos);
+        const ProcessContext here { context.beat + pos * context.beatsPerSample, context.beatsPerSample };
+        modulate (piece, here);
+        processPiece (input + pos, left + pos, right + pos, piece, here);
+    }
+}
+
+void Chain::modulate (int n, const ProcessContext& context) noexcept
+{
+    for (auto& target : targets)
+        target.push = 0.0f;
+
+    for (const int source : movers)
+    {
+        Entry& entry = *entries[(size_t) source];
+        const float on = entry.on.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+
+        // Switched on and off, it brings its push in and out as gently as a block its sound.
+        if (on == 0.0f && entry.blend.value() < 1.0e-4f)
+        {
+            entry.blend.reset (0.0f);
+            entry.idle = true;
+            continue;
+        }
+        if (on == 1.0f && entry.blend.value() > 0.9999f)
+            entry.blend.reset (1.0f);
+        else
+            for (int i = 0; i < n; ++i)
+                entry.blend.process (on);
+        entry.idle = false;
+
+        entry.block->modulate (n, context);
+        const float gain = entry.blend.value();
+        for (const auto& route : routes)
+            if (route.source == source)
+                targets[(size_t) route.target].push += gain * entry.block->push (route.route);
+    }
+
+    for (const auto& target : targets)
+        entries[(size_t) target.block]->block->setOffset (target.param, target.push);
+}
+
+void Chain::processPiece (const float* input, float* left, float* right, int n, const ProcessContext& context) noexcept
+{
     std::copy (input, input + n, left);
     bool stereo = false;    // until a stereo block runs, right is not in use
 
@@ -186,6 +286,17 @@ void Chain::process (const float* input, float* left, float* right, int n, const
         Entry& entry = *entries[(size_t) index];
         const bool isWatched = index == watching;
         const float target = entry.on.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+
+        // A block that moves controls leaves the sound alone; modulate() runs it.
+        if (entry.type->routes > 0)
+        {
+            if (isWatched)
+            {
+                together (scopeIn.data(), stereo);
+                tap.write (scopeIn.data(), scopeIn.data(), n);
+            }
+            continue;
+        }
 
         // Fully off: costs nothing. Whatever was ringing inside is dropped, so
         // that it does not reappear when the block is switched back on.

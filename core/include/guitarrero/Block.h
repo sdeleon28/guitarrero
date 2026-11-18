@@ -23,6 +23,11 @@ namespace guitarrero
 constexpr int maxBlockParams = 12;
 constexpr int maxProcessSize = 256;     // the most samples a block is asked to process at once
 constexpr int maxBlockReadouts = 2;     // the most a block tells the interface about what it is doing inside
+constexpr int maxRoutes = 4;            // the most controls one moving block (an LFO) moves
+
+/// The id of the control that sets how far a moving block's route pushes the control it
+/// moves: "amount1" for the first route.
+std::string routeAmountId (int route);
 
 /// One control of a block. Values are always normalised 0..1.
 struct ParamSpec
@@ -125,19 +130,38 @@ public:
     void setParam (int index, float value) noexcept;
     float getParam (int index) const noexcept;
 
+    // --- moved by another block -------------------------------------------------
+
+    /// How far something moving one of this block's controls (an LFO) pushes it from where
+    /// it is set, in the control's own 0..1 units. What the block hears is the two added up,
+    /// kept within 0..1; the setting itself stays where it was put. Set from the audio
+    /// thread, read from any.
+    void setOffset (int index, float offset) noexcept;
+    float offset (int index) const noexcept;
+    void clearOffsets() noexcept;
+
+    // --- for a block that moves other controls (BlockType::routes > 0) ----------
+
+    /// Moves on by numSamples from where the context says it starts, and works out how far
+    /// each route pushes its control. Audio thread.
+    virtual void modulate (int /*numSamples*/, const ProcessContext&) noexcept {}
+
+    /// How far a route pushes its control as of the last modulate(), -1..1.
+    virtual float push (int /*route*/) const noexcept { return 0.0f; }
+
     /// Something the block last said about what it is doing inside, such as where
     /// a wah's peak is while the playing moves it. Any thread.
     float readout (int index) const noexcept;
 
 protected:
-    /// The control's current setting, kept within 0..1.
+    /// What the control stands at: its setting and whatever pushes it, kept within 0..1.
     float value (int index) const noexcept;
 
     /// Tells the interface something about what the block is doing. Real-time safe.
     void publish (int index, float reading) noexcept;
 
 private:
-    std::array<std::atomic<float>, (size_t) maxBlockParams> values;
+    std::array<std::atomic<float>, (size_t) maxBlockParams> values, offsets;
     std::array<std::atomic<float>, (size_t) maxBlockReadouts> readouts;
 };
 
@@ -177,7 +201,12 @@ struct BlockType
     std::unique_ptr<Block> (*create) (const Resources& resources, const std::string& choice);
     bool faders = false;                // the controls are levels that belong side by side, as on a graphic EQ
     bool retired = false;               // still plays in the tones that have one, but is no longer offered
-    ScopeSpec scope;
+
+    /// For a block that moves other controls instead of touching the sound, as an LFO does:
+    /// how many it can move. Which control each route moves is kept in the tone
+    /// (BlockState::targets); how far, by the block's control routeAmountId (route).
+    int routes = 0;
+    ScopeSpec scope {};
 
     int findParam (std::string_view paramId) const noexcept;
     const ChoiceOption* findChoice (std::string_view choiceId) const noexcept;
