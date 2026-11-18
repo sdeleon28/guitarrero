@@ -508,6 +508,46 @@ TEST_CASE ("Controller: the groups' levels belong to the setlist, the same in ev
     CHECK_NEAR (reopened.findSetlist (setId)->guitarLevel, 0.5, 1e-6);
 }
 
+TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto first = controller.slotTone (0)->id, second = controller.slotTone (1)->id;
+    controller.setSlotFader (1, 0.5f);
+    controller.editSongData ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 } }; });
+    controller.selectSlot (1);
+
+    // Swapped: the tones change places and the song still plays each where it did.
+    REQUIRE (controller.moveSlot (1, 0));
+    CHECK (controller.slotTone (0)->id == second);
+    CHECK (controller.slotTone (1)->id == first);
+    CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);
+    CHECK (controller.liveSlot() == 0);                 // the tone that was playing still is
+    CHECK (guitarrero::slotAt (controller.songData().switches, 4.0) == 1);
+    CHECK (guitarrero::slotAt (controller.songData().switches, 8.0) == 0);
+
+    // Moved to an empty slot.
+    controller.assignTone (3, {});
+    REQUIRE (controller.moveSlot (0, 3));
+    CHECK (controller.slotTone (0) == nullptr);
+    CHECK (controller.slotTone (3)->id == second);
+    CHECK (! controller.moveSlot (0, 2));               // nothing to move
+
+    // Copied: a tone of its own in the library, which can be changed apart from the original.
+    const auto tonesBefore = rig.library->tones().size();
+    REQUIRE (controller.duplicateSlot (3, 0));
+    CHECK (rig.library->tones().size() == tonesBefore + 1);
+    REQUIRE (controller.slotTone (0) != nullptr);
+    CHECK (controller.slotTone (0)->id != second);
+    CHECK (controller.slotTone (0)->name == controller.slotTone (3)->name + " copy");
+    CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);
+
+    controller.setRecording (true);
+    CHECK (! controller.moveSlot (3, 2));
+    CHECK (! controller.duplicateSlot (3, 2));
+    controller.setRecording (false);
+}
+
 TEST_CASE ("Controller: when a song plays through, the next one is lined up")
 {
     Rig rig;

@@ -92,6 +92,15 @@ public:
     /// The tone in a slot of the current song, or nullptr for an empty slot.
     const guitarrero::Tone* slotTone (int slot) const;
     void assignTone (int slot, const std::string& toneId);
+
+    /// Moves a slot's tone to another slot, with its level, automation and the
+    /// switches that go to it; a tone already there takes the other's place.
+    /// The tone that was playing keeps playing. Not while recording.
+    bool moveSlot (int from, int to);
+
+    /// Puts a copy of a slot's tone, made in the library under a name of its
+    /// own, in another slot, replacing what was there. Not while recording.
+    bool duplicateSlot (int from, int to);
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
 

@@ -493,6 +493,31 @@ const guitarrero::Tone* Controller::slotTone (int slot) const
     return lib.findTone (currentData.slots[(size_t) slot].tone);
 }
 
+bool Controller::moveSlot (int from, int to)
+{
+    if (from == to || to < 0 || to >= slotCount() || isRecording() || slotTone (from) == nullptr)
+        return false;
+
+    const int live = liveSlot();
+    editSongData ([&] (guitarrero::SongUserData& data) { guitarrero::swapSlots (data, from, to); });
+    if (live == from || live == to)
+        host.session().selectSlot (live == from ? to : from);
+    return true;
+}
+
+bool Controller::duplicateSlot (int from, int to)
+{
+    if (from == to || to < 0 || to >= slotCount() || isRecording() || slotTone (from) == nullptr)
+        return false;
+
+    const auto copyId = lib.duplicateTone (slotTone (from)->id);
+    if (copyId.empty())
+        return false;
+    libraryEdited();
+    editSongData ([&] (guitarrero::SongUserData& data) { guitarrero::copySlot (data, from, to, copyId); });
+    return true;
+}
+
 void Controller::assignTone (int slot, const std::string& toneId)
 {
     if (slot < 0 || slot >= slotCount())
