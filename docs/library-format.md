@@ -95,6 +95,7 @@ keeps its tones and automation.
     { "tone": "lead", "fader": 1.0, "color": "#f0d000" }
   ],
   "guitars": { "fader": 0.9, "color": "#e0352b" },
+  "backing": { "fader": 0.7 },
   "switches": [ { "beat": 0.0, "slot": 0 }, { "beat": 64.0, "slot": 1 } ],
   "automation": [
     { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
@@ -110,6 +111,8 @@ keeps its tones and automation.
   library. `fader` is the slot's mix level and is not automatable.
 - `guitars` is the tones as a group: its `fader` is a level on top of each
   slot's own, 1.0 when left out.
+- `backing` is the stems as a group, in the same way: its `fader` is a level
+  on top of each stem's own, 1.0 when left out.
 - `switches` say which slot is live from a beat onwards. Before the first
   switch slot 0 is live.
 - `automation` holds one lane per slot and control. `param` is the control's
@@ -119,9 +122,9 @@ keeps its tones and automation.
   whose block the tone no longer has is kept but not played. Lanes written
   before chains existed (`delayMix`) are converted when read.
 - `stems` holds the practice mix, keyed by stem file.
-- `color`, on a slot, on `guitars` or on a stem, is the colour the player gave
-  that fader in the mixer. Left out, a stem's fader is the colour its
-  `song.json` gives it and the tones' faders are red.
+- `color`, on a slot, on `guitars`, on `backing` or on a stem, is the colour
+  the player gave that fader in the mixer. Left out, a stem's fader is the
+  colour its `song.json` gives it and the tones' faders are red.
 
 ## tones/<id>.json
 

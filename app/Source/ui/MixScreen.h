@@ -47,8 +47,8 @@ private:
     bool dragging = false, dimmed = false;
 };
 
-/// The mixer: a fader for each stem of the backing, and the song's tones as a
-/// group of guitars with a fader of its own.
+/// The mixer: the backing's stems and the song's tones, each a group with a
+/// fader of its own on top of a fader for each of its channels.
 class MixScreen final : public juce::Component, private juce::ChangeListener
 {
 public:
@@ -72,9 +72,9 @@ private:
     Caption backingCaption { "Backing" }, guitarsCaption { "Guitars" };
     juce::OwnedArray<MixerStrip> stemStrips;
     std::array<MixerStrip, (size_t) guitarrero::ToneRack::numSlots> toneStrips;
-    MixerStrip groupStrip;
+    MixerStrip groupStrip, backingStrip;
 
     juce::String note;                  // why there is nothing to mix, or nothing to hear of it
-    juce::Rectangle<int> noteArea, groupArea;
+    juce::Rectangle<int> noteArea, groupArea, backingArea;
     std::string shownSong;
 };

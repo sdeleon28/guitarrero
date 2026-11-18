@@ -66,6 +66,12 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         d.guitarColour = parseColour (jsonutil::stringOr (*guitars, "color"), noColour);
     }
 
+    if (const auto backing = doc.find ("backing"); backing != doc.end() && backing->is_object())
+    {
+        d.backingFader = std::clamp ((float) jsonutil::numberOr (*backing, "fader", 1.0), 0.0f, 4.0f);
+        d.backingColour = parseColour (jsonutil::stringOr (*backing, "color"), noColour);
+    }
+
     if (const auto switches = doc.find ("switches"); switches != doc.end() && switches->is_array())
         for (const auto& item : *switches)
             if (item.is_object() && item.contains ("beat") && item["beat"].is_number())
@@ -142,6 +148,14 @@ std::string toJson (const SongUserData& data)
         if (data.guitarColour != noColour)
             guitars["color"] = colourToString (data.guitarColour);
         doc["guitars"] = std::move (guitars);
+    }
+
+    if (data.backingFader != 1.0f || data.backingColour != noColour)
+    {
+        Json backing = { { "fader", data.backingFader } };
+        if (data.backingColour != noColour)
+            backing["color"] = colourToString (data.backingColour);
+        doc["backing"] = std::move (backing);
     }
 
     Json switches = Json::array();

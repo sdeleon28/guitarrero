@@ -26,6 +26,7 @@ namespace
     };
 
     constexpr std::uint32_t guitarColour = 0xe0352b;      // the tones and their group, until the player says otherwise
+    constexpr std::uint32_t backingColour = 0x7a8b99;     // the backing's group, until the player says otherwise
 
     juce::Colour stripColour (std::uint32_t rgb)
     {
@@ -246,6 +247,17 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     };
     addAndMakeVisible (groupStrip);
 
+    backingStrip.setName ("Backing");
+    backingStrip.onMove = [this] (float v) { controller.setBackingFader (faderToGain (v)); };
+    backingStrip.onPlate = [this]
+    {
+        chooseColour (backingStrip, controller.songData().backingColour, [this] (std::uint32_t chosen)
+        {
+            controller.editSongData ([chosen] (guitarrero::SongUserData& data) { data.backingColour = chosen; });
+        });
+    };
+    addChildComponent (backingStrip);
+
     controller.addChangeListener (this);
     refresh();
 }
@@ -374,6 +386,11 @@ void MixScreen::refresh()
     if (! groupStrip.isBeingDragged())
         groupStrip.setValue (gainToFader (controller.guitarFader()));
 
+    backingStrip.setTint (stripColour (data.backingColour != guitarrero::noColour ? data.backingColour : backingColour));
+    if (! backingStrip.isBeingDragged())
+        backingStrip.setValue (gainToFader (controller.backingFader()));
+    backingStrip.setDimmed (live);
+
     const auto before = note;
     note = live ? "Live: only your guitar is sent out."
          : ! controller.hasSong() ? "No song loaded."
@@ -385,9 +402,11 @@ void MixScreen::refresh()
 
 void MixScreen::paint (juce::Graphics& g)
 {
-    // The guitars are a group: one panel holds the tones and the fader that moves them all.
+    // The backing and the guitars are groups: a panel each holds its channels and the fader that moves them all.
     g.setColour (theme::surface);
     g.fillRoundedRectangle (groupArea.toFloat(), theme::corner);
+    if (! backingArea.isEmpty())
+        g.fillRoundedRectangle (backingArea.toFloat(), theme::corner);
 
     if (note.isNotEmpty())
     {
@@ -405,9 +424,13 @@ void MixScreen::resized()
     const int stripGap = 6, sectionGap = 18, padding = 8, masterGap = 10;
 
     // Every strip is as wide as the others, and as wide as there is room for.
-    const int fixed = sectionGap + 2 * padding + masterGap + stripGap * (ToneRack::numSlots - 1) + stripGap * juce::jmax (0, stemCount - 1);
-    const int stripWidth = juce::jlimit (30, 84, (area.getWidth() - fixed) / (stemCount + groupCount));
+    // The backing's group fader only stands when there is backing to move.
+    const int backingCount = stemCount > 0 ? stemCount + 1 : 0;
+    const int backingFixed = stemCount > 0 ? 2 * padding + masterGap + stripGap * (stemCount - 1) : 0;
+    const int fixed = sectionGap + 2 * padding + masterGap + stripGap * (ToneRack::numSlots - 1) + backingFixed;
+    const int stripWidth = juce::jlimit (30, 84, (area.getWidth() - fixed) / (backingCount + groupCount));
     const int groupWidth = 2 * padding + groupCount * stripWidth + stripGap * (ToneRack::numSlots - 1) + masterGap;
+    const int backingWidth = stemCount > 0 ? backingFixed + backingCount * stripWidth : 0;
 
     // The first row is the captions', and clears the mute button's corner.
     auto header = area.removeFromTop (ui::cornerHeight);
@@ -415,16 +438,19 @@ void MixScreen::resized()
     area.removeFromRight (sectionGap);
     guitarsCaption.setBounds (header.removeFromRight (groupWidth).withTrimmedLeft (padding).withTrimmedRight (ui::cornerWidth));
     header.removeFromRight (sectionGap);
-    backingCaption.setBounds (header.removeFromLeft (70));
+    backingCaption.setBounds (header.removeFromLeft (70 + padding).withTrimmedLeft (padding));
     noteArea = header;
 
-    // The backing's strips stand level with the ones inside the guitars' panel.
-    area = area.reduced (0, padding);
+    backingStrip.setVisible (stemCount > 0);
+    backingArea = area.removeFromLeft (backingWidth);
+    auto backing = backingArea.reduced (padding);
     for (int i = 0; i < stemCount; ++i)
     {
-        stemStrips[i]->setBounds (area.removeFromLeft (stripWidth));
-        area.removeFromLeft (stripGap);
+        stemStrips[i]->setBounds (backing.removeFromLeft (stripWidth));
+        backing.removeFromLeft (stripGap);
     }
+    if (stemCount > 0)
+        backingStrip.setBounds (backing.removeFromRight (stripWidth));
 
     groupArea = group;
     group = group.reduced (padding);

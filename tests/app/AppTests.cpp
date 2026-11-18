@@ -940,6 +940,20 @@ TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone"
     CHECK_NEAR (controller.session().stems().stemGain (1), 0.0, 1e-6);
     CHECK (controller.stemMix (1).mute);
 
+    // The backing's group fader moves every stem at once, each keeping its own level under it.
+    controller.setBackingFader (0.5f);
+    CHECK_NEAR (controller.backingFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
+    CHECK_NEAR (controller.stemMix (0).gain, 1.0, 1e-6);
+    controller.setMode (Controller::Mode::live);     // live silences the backing whatever its fader says
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
+    controller.setMode (Controller::Mode::practice);
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
+    controller.selectSong (1);                       // another song has a level of its own
+    CHECK_NEAR (controller.session().stems().getLevel(), 1.0, 1e-6);
+    controller.selectSong (0);
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
+
     // A fader is the colour its stem was imported with until the player picks another.
     CHECK (controller.stemColour (0) == guitarrero::noColour);
     CHECK (controller.stemColour (1) == 0x2f6fe6);

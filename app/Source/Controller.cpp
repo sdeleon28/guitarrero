@@ -31,7 +31,7 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
         setlistId.clear();
 
     host.session().rack().setInputTrim (trim);
-    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : 1.0f);
+    applyBackingLevel();
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
 
@@ -111,6 +111,7 @@ void Controller::reloadLibrary()
         currentSong = *songs[(size_t) currentIndex];
         currentData = lib.loadUserData (currentSong.id);
         pushSongToSession (false);
+        applyStemMix();
         sendChangeMessage();
     }
     else
@@ -963,7 +964,7 @@ void Controller::setMode (Mode newMode)
     currentMode = newMode;
     if (props != nullptr)
         props->setValue ("mode", currentMode == Mode::live ? 1 : 0);
-    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : 1.0f);
+    applyBackingLevel();
 
     // Live mode never loads the backing; practice needs it.
     if (currentMode == Mode::practice && host.session().stems().stems() == nullptr)
@@ -996,8 +997,23 @@ std::uint32_t Controller::stemColour (int stemIndex) const
     return chosen != guitarrero::noColour ? chosen : currentSong.stems[(size_t) stemIndex].colour;
 }
 
+void Controller::setBackingFader (float gain)
+{
+    currentData.backingFader = gain;
+    applyBackingLevel();
+    dataDirty = true;
+    saveSongDataSoon();
+}
+
+void Controller::applyBackingLevel()
+{
+    // Live sends out the guitar alone, whatever the backing's fader says.
+    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : currentData.backingFader);
+}
+
 void Controller::applyStemMix()
 {
+    applyBackingLevel();
     for (int i = 0; i < (int) currentSong.stems.size(); ++i)
     {
         const auto mix = stemMix (i);

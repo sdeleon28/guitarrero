@@ -109,6 +109,8 @@ TEST_CASE ("SongData: an empty document is an empty song")
     CHECK (data.slots.empty());
     CHECK_NEAR (data.guitarFader, 1.0, 1e-6);
     CHECK (toJson (data).find ("guitars") == std::string::npos);    // nothing to say about a group left at unity
+    CHECK_NEAR (data.backingFader, 1.0, 1e-6);
+    CHECK (toJson (data).find ("backing") == std::string::npos);
     CHECK (data.switches.empty());
     CHECK (data.lanes.empty());
     CHECK (data.stems.empty());
@@ -122,6 +124,8 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     data.guitarFader = 1.5f;
     data.slots[2].colour = 0x00e0d6;
     data.guitarColour = 0x000000;                   // black is a colour like any other
+    data.backingFader = 0.25f;
+    data.backingColour = 0x3aa655;
     data.switches = { { 16.0, 2 }, { 32.5, 0 } };
     data.lanes = { { 0, "volume.level", { { 0.0, 0.5f }, { 8.0, 0.75f } } }, { 2, "reverb.on", { { 16.0, 1.0f } } } };
     data.stems["drums.flac"] = { 0.25f, true };
@@ -137,6 +141,8 @@ TEST_CASE ("SongData: writing and reading back gives the same data")
     CHECK (again.slots[0].colour == noColour);
     CHECK (again.slots[2].colour == 0x00e0d6);
     CHECK (again.guitarColour == 0x000000);
+    CHECK_NEAR (again.backingFader, 0.25, 1e-6);
+    CHECK (again.backingColour == 0x3aa655);
     CHECK (again.stemMix ("drums.flac").colour == noColour);
     CHECK (again.stemMix ("keys.flac").colour == 0x7ab8ff);
     CHECK_NEAR (again.stemMix ("keys.flac").gain, 1.0, 1e-6);

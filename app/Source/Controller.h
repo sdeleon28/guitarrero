@@ -99,6 +99,10 @@ public:
     float guitarFader() const noexcept { return currentData.guitarFader; }
     void setGuitarFader (float gain);
 
+    /// The level of the backing's stems as a group, on top of each stem's own.
+    float backingFader() const noexcept { return currentData.backingFader; }
+    void setBackingFader (float gain);
+
     /// The running chain of a slot, or nullptr for an empty slot.
     std::shared_ptr<guitarrero::Chain> slotChain (int slot) const;
 
@@ -252,6 +256,7 @@ private:
     void flushSongData();
     void loadBackingAndTake();
     void applyStemMix();
+    void applyBackingLevel();
     void finishRecordingPass();
     void finishTake();
     guitarrero::SongUserData loadJamData() const;
