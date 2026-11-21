@@ -822,6 +822,12 @@ void PerformScreen::tick()
         repaint (headerArea);
     }
 
+    // The loop goes on and off on the audio thread, a block after it is asked to,
+    // so the buttons that belong to it follow it from here.
+    if (const bool fadesWanted = controller.isLoopEnabled() && ! grid.isSelectingLoop();
+        fadesWanted != fadeInButton.isVisible())
+        refresh();
+
     // Recorded tone switches move the live tone without anyone telling the screen.
     const int live = controller.liveSlot();
     for (int i = 0; i < ToneRack::numSlots; ++i)
