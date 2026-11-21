@@ -7,7 +7,9 @@
 #include "guitarrero/SongGrid.h"
 
 /// The song laid out as pads, one per bar or group of bars, coloured by
-/// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it.
+/// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it;
+/// dragging one up or down turns the guitar up or down across it, or across the
+/// whole loop when the pad lies in it.
 class PadGrid final : public juce::Component
 {
 public:
@@ -34,8 +36,16 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+    /// A two-finger pan up or down over a pad does what a drag does; the level is
+    /// kept once the fingers have been still for a moment.
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
+    void commitLevel();
+
     juce::Rectangle<float> padBounds (int index) const;
     int padAtPoint (juce::Point<int> point) const;
 
@@ -56,6 +66,14 @@ private:
 
     bool selectingLoop = false;
     int loopAnchor = -1;
+
+    // A press on a pad: a tap when let go where it went down, a level when dragged up or down.
+    int pressedPad = -1;
+    bool settingLevel = false;
+    guitarrero::BeatRange levelRange;
+    float levelFrom = 1.0f, levelNow = 1.0f;   // pedal positions
+    bool wheeling = false;                     // the level comes from a two-finger pan
+    juce::uint32 lastWheelAt = 0;
 
     // What was last painted, to repaint only when something moved.
     int shownPlayingPad = -2, shownPendingPad = -2;

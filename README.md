@@ -19,7 +19,9 @@ library of songs, setlists and tones in sync.
   silent. Hold Fade in or Fade out to fade the guitar across the loop, and
   hold it again to take the fade off; the fade is drawn on the pads. It
   works like a volume pedal after every tone, so it carries across tone
-  changes and leaves every fader where you put it. The space bar plays and
+  changes and leaves every fader where you put it. Drag a pad up or down to
+  turn the guitar up or down across it, read in dB as you go; with a loop on,
+  dragging any pad in it sets the whole loop at once. The space bar plays and
   stops.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Drag a tone onto another letter to move it there (the

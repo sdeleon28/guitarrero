@@ -515,6 +515,29 @@ bool Controller::loopFades (Fade fade) const
     return isLoopEnabled() && guitarrero::fadesAcross (currentData.volume, range, from, to);
 }
 
+guitarrero::BeatRange Controller::levelStretchFor (guitarrero::BeatRange pad) const noexcept
+{
+    const auto range = loop();
+    constexpr double near = 1.0e-6;
+    if (isLoopEnabled() && ! range.isEmpty() && pad.start >= range.start - near && pad.end <= range.end + near)
+        return range;
+    return pad;
+}
+
+float Controller::volumeAt (guitarrero::BeatRange range) const noexcept
+{
+    return guitarrero::valueAt (currentData.volume, range.start, guitarrero::fullVolume, false);
+}
+
+bool Controller::setVolumeAcross (guitarrero::BeatRange range, float position)
+{
+    if (! hasSong() || range.isEmpty() || isRecording())
+        return false;
+    position = juce::jlimit (0.0f, guitarrero::fullVolume, position);
+    editSongData ([&] (guitarrero::SongUserData& data) { data.volume = guitarrero::fadeStretch (data.volume, range, position, position); });
+    return true;
+}
+
 // --- tones -----------------------------------------------------------------------------
 
 int Controller::liveSlot() const noexcept { return host.session().rack().liveSlot(); }

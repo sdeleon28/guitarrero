@@ -555,6 +555,44 @@ TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to 
     CHECK (rig.controller->songData().volume.empty());
 }
 
+TEST_CASE ("Controller: a pad's level is held across it, or across the whole loop it lies in")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const guitarrero::BeatRange pad { 4.0, 8.0 };
+
+    // With no loop, a pad is turned down on its own and the rest of the song stays at full.
+    CHECK (controller.levelStretchFor (pad).start == 4.0);
+    CHECK (controller.levelStretchFor (pad).end == 8.0);
+    CHECK_NEAR (controller.volumeAt (pad), 1.0, 1e-6);
+    REQUIRE (controller.setVolumeAcross (pad, 0.5f));
+    const auto& volume = controller.songData().volume;
+    CHECK_NEAR (controller.volumeAt (pad), 0.5, 1e-6);
+    CHECK (guitarrero::fadesAcross (volume, pad, 0.5f, 0.5f));
+    CHECK_NEAR (guitarrero::valueAt (volume, 2.0, guitarrero::fullVolume, false), 1.0, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (volume, 8.0, guitarrero::fullVolume, false), 1.0, 1e-6);
+
+    // A pad inside the loop stands for the whole loop; one outside it is still on its own.
+    controller.setLoop ({ 0.0, 16.0 });
+    runAudio (*rig.host, 0.05);
+    const auto stretch = controller.levelStretchFor (pad);
+    CHECK (stretch.start == 0.0);
+    CHECK (stretch.end == 16.0);
+    CHECK (controller.levelStretchFor ({ 16.0, 20.0 }).start == 16.0);
+    REQUIRE (controller.setVolumeAcross (stretch, 0.25f));
+    CHECK (guitarrero::fadesAcross (controller.songData().volume, { 0.0, 16.0 }, 0.25f, 0.25f));
+
+    // A level replaces a fade, and back at full nothing is left of it.
+    REQUIRE (controller.fadeLoop (Controller::Fade::in));
+    REQUIRE (controller.setVolumeAcross (stretch, 1.0f));
+    CHECK (controller.songData().volume.empty());
+
+    // Not while recording.
+    controller.setRecording (true);
+    CHECK (! controller.setVolumeAcross (pad, 0.5f));
+    controller.setRecording (false);
+}
+
 TEST_CASE ("Controller: a fade across the loop reaches the song that is playing")
 {
     Rig rig;

@@ -157,6 +157,11 @@ int PadGrid::padAtPoint (juce::Point<int> point) const
 void PadGrid::tick()
 {
     ++blink;
+    if (wheeling && juce::Time::getMillisecondCounter() - lastWheelAt > 400)
+    {
+        commitLevel();
+        pressedPad = -1;
+    }
     const int playing = guitarrero::padAt (pads, controller.position());
     const auto& transport = controller.session().transport();
     const int pending = transport.hasPendingSeek() ? guitarrero::padAt (pads, transport.pendingSeek()) : -1;
@@ -225,7 +230,11 @@ void PadGrid::paint (juce::Graphics& g)
         lastSection = pad.section;
 
         // The guitar's volume across the pad: what it is turned down by is shaded, a fade a wedge.
-        if (const auto& shape = volumeShapes[(size_t) i]; ! shape.empty())
+        // While a level is being dragged, the pads it covers show it.
+        const bool levelling = settingLevel && pad.startBeat >= levelRange.start - 1.0e-6 && pad.endBeat <= levelRange.end + 1.0e-6;
+        const std::vector<juce::Point<float>> levelShape { { 0.0f, levelNow }, { 1.0f, levelNow } };
+        if (const auto& shape = levelling ? levelShape : volumeShapes[(size_t) i];
+            ! shape.empty() && ! (levelling && levelNow >= guitarrero::fullVolume))
         {
             const auto inner = bounds.reduced (1.0f);
             const auto pointAt = [&inner] (juce::Point<float> p)
@@ -279,17 +288,39 @@ void PadGrid::paint (juce::Graphics& g)
             g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 2.5f);
         }
     }
+
+    // While a level is dragged, what it comes to, over the pad being dragged.
+    if (settingLevel && pressedPad >= 0)
+    {
+        const float gain = guitarrero::volumeGain (levelNow);
+        const juce::String reading = gain <= 0.0f ? juce::String ("Mute")
+                                                  : juce::String (juce::Decibels::gainToDecibels (gain), 1) + " dB";
+        const auto pad = padBounds (pressedPad);
+        auto bubble = juce::Rectangle<float> (64.0f, 26.0f).withCentre ({ pad.getCentreX(), pad.getY() - 16.0f });
+        if (bubble.getY() < 0.0f)
+            bubble.setY (pad.getBottom() + 3.0f);
+        bubble = bubble.constrainedWithin (getLocalBounds().toFloat());
+        g.setColour (theme::background.withAlpha (0.92f));
+        g.fillRoundedRectangle (bubble, 6.0f);
+        g.setColour (theme::active);
+        g.drawRoundedRectangle (bubble.reduced (0.5f), 6.0f, 1.5f);
+        g.setFont (theme::font (13.0f, true));
+        g.setColour (theme::text);
+        g.drawText (reading, bubble, juce::Justification::centred, false);
+    }
 }
 
 void PadGrid::mouseDown (const juce::MouseEvent& e)
 {
+    pressedPad = -1;
+    settingLevel = false;
     const int index = padAtPoint (e.getPosition());
     if (index < 0)
         return;
 
     if (! selectingLoop)
     {
-        controller.padTapped (pads[(size_t) index].startBeat);
+        pressedPad = index;     // played when let go, unless it turns into a drag
         return;
     }
 
@@ -306,6 +337,72 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
     repaint();
     if (onLoopChosen)
         onLoopChosen();
+}
+
+void PadGrid::mouseDrag (const juce::MouseEvent& e)
+{
+    if (pressedPad < 0 || pressedPad >= (int) pads.size())
+        return;
+
+    const auto offset = e.getOffsetFromDragStart();
+    if (! settingLevel)
+    {
+        // Up or down a little more than a finger wobbles, and more up than across.
+        if (std::abs (offset.y) < 8 || std::abs (offset.y) < std::abs (offset.x) || controller.isRecording())
+            return;
+        const auto& pad = pads[(size_t) pressedPad];
+        levelRange = controller.levelStretchFor ({ pad.startBeat, pad.endBeat });
+        levelFrom = controller.volumeAt (levelRange);
+        settingLevel = true;
+    }
+
+    // The whole travel of the pedal in about the height of a phone's pad grid.
+    constexpr float pixelsForFullTravel = 180.0f;
+    levelNow = juce::jlimit (0.0f, guitarrero::fullVolume, levelFrom - (float) offset.y / pixelsForFullTravel);
+    repaint();
+}
+
+void PadGrid::commitLevel()
+{
+    settingLevel = wheeling = false;
+    if (controller.setVolumeAcross (levelRange, levelNow))
+        flash (levelRange);
+    repaint();
+}
+
+void PadGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (selectingLoop || controller.isRecording() || (settingLevel && ! wheeling))
+        return;
+    if (! wheeling)
+    {
+        const int index = padAtPoint (e.getPosition());
+        if (index < 0)
+            return;
+        const auto& pad = pads[(size_t) index];
+        pressedPad = index;
+        levelRange = controller.levelStretchFor ({ pad.startBeat, pad.endBeat });
+        levelFrom = levelNow = controller.volumeAt (levelRange);
+        settingLevel = wheeling = true;
+    }
+    // Fingers up turn it up; with natural scrolling the delta comes reversed.
+    const float delta = (wheel.isReversed ? -wheel.deltaY : wheel.deltaY);
+    levelNow = juce::jlimit (0.0f, guitarrero::fullVolume, levelNow + delta * 0.5f);
+    lastWheelAt = juce::Time::getMillisecondCounter();
+    repaint();
+}
+
+void PadGrid::mouseUp (const juce::MouseEvent&)
+{
+    const int index = pressedPad;
+    pressedPad = -1;
+    if (settingLevel)
+    {
+        commitLevel();
+        return;
+    }
+    if (index >= 0 && index < (int) pads.size())
+        controller.padTapped (pads[(size_t) index].startBeat);
 }
 
 // --- ModStrip -----------------------------------------------------------------------------

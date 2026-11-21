@@ -102,6 +102,18 @@ public:
     /// Whether the guitar's volume already goes that way across the looped stretch.
     bool loopFades (Fade fade) const;
 
+    /// The stretch a pad's level is set over: the whole loop when it is on and the
+    /// pad lies in it, so a loop's pads are turned up or down together; else the pad.
+    guitarrero::BeatRange levelStretchFor (guitarrero::BeatRange pad) const noexcept;
+
+    /// The guitar's volume pedal position at the start of a stretch, 0 silent to 1 full.
+    float volumeAt (guitarrero::BeatRange range) const noexcept;
+
+    /// Holds the guitar's volume pedal at one position across a stretch, as a pad's
+    /// level: whatever fade was there is replaced, and before and after it the song
+    /// does as it did. Not while recording. Returns whether the song now does so.
+    bool setVolumeAcross (guitarrero::BeatRange range, float position);
+
     // --- tones ---------------------------------------------------------------
     int liveSlot() const noexcept;
     void selectSlot (int slot);
