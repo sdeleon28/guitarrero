@@ -111,6 +111,11 @@ std::string routeAmountId (int route)
     return "amount" + std::to_string (route + 1);
 }
 
+std::string routeStartId (int route)
+{
+    return "start" + std::to_string (route + 1);
+}
+
 // --- stepped controls ---------------------------------------------------------------
 
 int stepOf (float value, int steps) noexcept

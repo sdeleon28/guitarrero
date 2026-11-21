@@ -46,14 +46,22 @@ library of songs, setlists and tones in sync.
   the palette to add it, drag it off the chain to remove it, tap it to get its
   controls.
 - **LFO.** An LFO block moves up to four controls of any other blocks back
-  and forth, each from where it is set, by as much and in whichever direction
-  its route says: a filter's cutoff, a phaser's position, the volume for a
+  and forth: a filter's cutoff, a phaser's position, the volume for a
   tremolo, the pan for the guitar to cross from side to side, or anything else.
+  As in Serum, the range a control is moved over belongs to the control: a
+  lane along the foot of its bar, set where its effect is seen and read in its
+  own units while dragged (*Cutoff 300 Hz → 2.4 kHz*). Drag either end, or
+  from the control's menu swing it both ways around the setting or turn it
+  round. The range goes with the setting, so automation and the mod strip
+  still move the control. The LFO names the controls it moves, each a tap
+  away, and acts on all their ranges at once: Size stretches or squeezes how
+  far along them it goes (up to twice), Offset slides it along them, and
+  Depth says how much of it is heard.
   Sine, triangle, square, ramps, random and drift shapes, a cycle tied to a
   note length (from 2 bars to 1/32, the same way at the same bar every time)
-  or free in Hz, depth and phase. Hold any control and choose *Move with an
-  LFO*, or open the LFO and tap *Move a control*. A line on each moved
-  control shows where the LFO has it.
+  or free in Hz, and phase. Hold any control and choose *Move with an
+  LFO*, or open the LFO and tap *Move a control*. On each moved control a
+  line shows where the LFO has it, and an open block's display follows.
 - **Live displays.** An open block shows what it is doing to the guitar as it
   is played, in two views a tap apart. Levels: what goes in and what comes out
   scrolling past, how far the block is moving the level, and the threshold of

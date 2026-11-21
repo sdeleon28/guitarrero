@@ -1736,6 +1736,15 @@ TEST_CASE ("Controller: a control given to an LFO in the tone builder moves at o
     CHECK (controller.slotChain (0) == chain);
     CHECK_NEAR (chain->get ("lfo.amount1"), 0.4, 1e-6);
 
+    // So is where its range starts: set to the end too, the LFO holds the control there.
+    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone)
+    {
+        guitarrero::setRouteRange (tone, guitarrero::routesTo (tone, "delay.mix").front(), -0.1f, -0.1f);
+    });
+    CHECK (controller.slotChain (0) == chain);
+    runAudio (*rig.host, 0.1);
+    CHECK_NEAR (movedBy(), -0.1, 1e-4);
+
     // Taken off, the control is left alone.
     controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::stopMoving (tone, "delay.mix"); });
     runAudio (*rig.host, 0.1);

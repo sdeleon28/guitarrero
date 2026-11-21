@@ -240,6 +240,40 @@ TEST_CASE ("LFO: tied to a bar, it moves a control from where it is set and back
     CHECK (! chain->isMoved (block, Chain::switchIndex));
 }
 
+TEST_CASE ("LFO: a drawn wave joins its points round the cycle, starts as a sine, and moves the control as drawn")
+{
+    // Joined by straight lines, and from the last back to the first.
+    float points[lfo::numPoints] = {};
+    points[4] = 1.0f;
+    CHECK_NEAR (lfo::drawnWave (points, 4.0 / lfo::numPoints), 1.0, 1e-6);
+    CHECK_NEAR (lfo::drawnWave (points, 3.5 / lfo::numPoints), 0.5, 1e-6);
+    CHECK_NEAR (lfo::drawnWave (points, 7.0 + 4.0 / lfo::numPoints), 1.0, 1e-5);
+    points[15] = 1.0f;
+    CHECK_NEAR (lfo::drawnWave (points, 15.5 / lfo::numPoints), 0.5, 1e-6);
+
+    // Before anything is drawn, the points are a sine, and the LFO plays its shape.
+    for (int i = 0; i < lfo::numPoints; ++i)
+    {
+        float defaults[lfo::numPoints];
+        for (int k = 0; k < lfo::numPoints; ++k)
+            defaults[k] = lfo::defaultPoint (k);
+        CHECK_NEAR (lfo::drawnWave (defaults, (double) i / lfo::numPoints), lfo::wave (lfo::sine, (double) i / lfo::numPoints), 1e-5);
+    }
+    Tone tone = tremoloOverABar();
+    CHECK (tone.get ("lfo.drawn") < 0.5f);
+
+    // Drawn high for the first half of the bar and low for the second: silent first, then full.
+    for (int i = 0; i < lfo::numPoints; ++i)
+        tone.set ("lfo.point" + std::to_string (i + 1), i >= 1 && i <= 7 ? 1.0f : 0.0f);
+    tone.set ("lfo.drawn", 1.0f);
+    const auto chain = buildChain (tone);
+    std::vector<float> l, r;
+    runChain (*chain, sine (220.0, sr, (int) (4.0 / beatsPerSample), 0.1f), l, r, beatsPerSample);
+    const double full = db (0.1 / std::sqrt (2.0));
+    CHECK (levelAround (l, 0.9, 1.1) < full - 40.0);
+    CHECK_NEAR (levelAround (l, 2.9, 3.1), full, 0.5);
+}
+
 TEST_CASE ("LFO: tied to the song, it moves the same way every time the song comes round")
 {
     Tone tone = toneOf ({ "filter" });
@@ -308,6 +342,69 @@ TEST_CASE ("LFO: depth, its switch and the direction of each route say how far i
 
     tone.set ("lfo.on", 0.0f);
     CHECK_NEAR (movedBy (tone), 0.0, 1e-6);
+}
+
+TEST_CASE ("LFO: each control it moves has a range of its own around where it is set, which the LFO stretches, squeezes or slides along all at once")
+{
+    // A square wave tied to a bar: at the bottom for the first half, at the top for the second.
+    Tone tone = toneOf ({ "filter", "volume" });
+    const auto cutoff = moveWithLfo (tone, "filter.cutoff");
+    const auto level = moveWithLfo (tone, "volume.level");
+    tone.set ("lfo.shape", choice ("lfo", "shape", "Square"));
+    tone.set ("lfo.length", choice ("lfo", "length", "1 bar"));
+    setRouteRange (tone, cutoff, -0.2f, 0.3f);
+    setRouteRange (tone, level, 0.0f, -0.5f);
+    CHECK_NEAR (tone.findBlock ("lfo")->params.at ("start1"), 0.4, 1e-6);
+    CHECK_NEAR (tone.findBlock ("lfo")->params.at ("amount1"), 0.65, 1e-6);
+
+    const auto movedAt = [&tone] (double beats, const char* key)
+    {
+        const auto chain = buildChain (tone);
+        std::vector<float> l, r;
+        runChain (*chain, std::vector<float> ((size_t) (beats / beatsPerSample), 0.0f), l, r, beatsPerSample);
+        int block = 0, param = 0;
+        chain->resolve (key, block, param);
+        return chain->offset (block, param);
+    };
+    CHECK_NEAR (movedAt (1.0, "filter.cutoff"), -0.2, 1e-4);        // the bottom of the wave: its start
+    CHECK_NEAR (movedAt (3.0, "filter.cutoff"), 0.3, 1e-4);         // the top: its end
+    CHECK_NEAR (movedAt (1.0, "volume.level"), 0.0, 1e-4);
+    CHECK_NEAR (movedAt (3.0, "volume.level"), -0.5, 1e-4);
+
+    // Depth scales every range, both ends.
+    tone.set ("lfo.depth", 0.5f);
+    CHECK_NEAR (movedAt (1.0, "filter.cutoff"), -0.1, 1e-4);
+    CHECK_NEAR (movedAt (3.0, "filter.cutoff"), 0.15, 1e-4);
+
+    // Size and offset stretch, squeeze and slide the wave along every range at once.
+    tone.set ("lfo.depth", 1.0f);
+    tone.set ("lfo.size", 0.25f);                   // halfway along each range
+    CHECK_NEAR (movedAt (1.0, "filter.cutoff"), -0.2, 1e-4);
+    CHECK_NEAR (movedAt (3.0, "filter.cutoff"), 0.05, 1e-4);
+    CHECK_NEAR (movedAt (3.0, "volume.level"), -0.25, 1e-4);
+    tone.set ("lfo.offset", 0.75f);                 // and half a range on
+    CHECK_NEAR (movedAt (1.0, "filter.cutoff"), 0.05, 1e-4);
+    CHECK_NEAR (movedAt (3.0, "filter.cutoff"), 0.3, 1e-4);
+    CHECK_NEAR (movedAt (1.0, "volume.level"), -0.25, 1e-4);
+    tone.set ("lfo.size", 1.0f);                    // twice along each range
+    tone.set ("lfo.offset", 0.5f);
+    CHECK_NEAR (movedAt (3.0, "filter.cutoff"), 0.8, 1e-4);
+    CHECK (findBlockType ("lfo")->params[(size_t) findBlockType ("lfo")->findParam ("size")].text (1.0f) == "200%");
+    tone.set ("lfo.size", 0.5f);
+
+    // Saved with the tone; freed, a route's range is back at nothing.
+    Tone again;
+    REQUIRE (parseTone (toJson (tone), again));
+    CHECK (toJson (again) == toJson (tone));
+    clearRoute (tone, cutoff);
+    CHECK_NEAR (tone.findBlock ("lfo")->params.at ("start1"), 0.5, 1e-6);
+    CHECK_NEAR (tone.findBlock ("lfo")->params.at ("amount1"), 0.5, 1e-6);
+
+    // A tone saved before routes had a start reads as starting where the control is set.
+    REQUIRE (parseTone (R"({ "id": "old", "chain": [
+        { "id": "lfo", "type": "lfo", "params": { "amount1": 0.75 }, "targets": [ "filter.cutoff" ] },
+        { "id": "filter", "type": "filter" } ] })", again));
+    CHECK_NEAR (buildChain (again)->get ("lfo.start1"), 0.5, 1e-6);
 }
 
 TEST_CASE ("LFO: two LFOs on one control add up, and its own controls and switches are left alone")

@@ -35,30 +35,65 @@ namespace
             return juce::String (type->params[(size_t) type->findParam (param)].text (host.value (guitarrero::makeKey (blockId, param))));
         };
         const bool free = guitarrero::stepOf (host.value (guitarrero::makeKey (blockId, "length")), guitarrero::lfo::numLengths) == 0;
-        return reading ("shape") + ", " + (free ? reading ("rate") : reading ("length"));
+        const bool drawn = host.value (guitarrero::makeKey (blockId, "drawn")) > 0.5f;
+        return (drawn ? juce::String ("Drawn") : reading ("shape")) + ", " + (free ? reading ("rate") : reading ("length"));
     }
 
-    /// The picture of an LFO: one cycle of its shape, as high as its depth, with a dot where
-    /// it is now while the tone plays.
+    /// The picture of an LFO: one cycle of its shape against the ranges of the controls it
+    /// moves, from the start of each (along the lower line) to its end (the upper), as far
+    /// along them as its size and offset take it, with a dot where it is now while the tone plays.
     class LfoView final : public juce::Component, private juce::Timer
     {
     public:
         LfoView (ToneHost& hostToUse, std::string id) : host (hostToUse), blockId (std::move (id))
         {
-            setInterceptsMouseClicks (false, false);
             startTimerHz (30);
+        }
+
+        /// Drawing on the picture makes the wave one's own: the first touch takes the
+        /// shape it had, and dragging sets the points it passes over.
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (value ("drawn") <= 0.5f)
+            {
+                const int shape = guitarrero::stepOf (value ("shape"), guitarrero::lfo::numShapes);
+                for (int i = 0; i < guitarrero::lfo::numPoints; ++i)
+                    setPoint (i, guitarrero::lfo::wave (shape, (double) i / guitarrero::lfo::numPoints));
+                host.setValue (guitarrero::makeKey (blockId, "drawn"), 1.0f);
+                if (onDrawn)
+                    onDrawn();
+            }
+            lastPoint = -1;
+            drawAt (e.position);
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override { drawAt (e.position); }
+
+        std::function<void()> onDrawn;
+
+        /// Which point a place on the picture is over, and the wave there; -1 when it is
+        /// off the plot or the wave does not reach across the ranges.
+        static int pointAt (juce::Rectangle<float> plot, float x)
+        {
+            const float step = plot.getWidth() / (float) guitarrero::lfo::numPoints;
+            return juce::jlimit (0, guitarrero::lfo::numPoints - 1, (int) std::floor ((x - plot.getX() + 0.5f * step) / step) % guitarrero::lfo::numPoints);
         }
 
         void paint (juce::Graphics& g) override
         {
             const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+            const bool drawn = value ("drawn") > 0.5f;
+            float drawnPoints[guitarrero::lfo::numPoints];
+            for (int i = 0; i < guitarrero::lfo::numPoints; ++i)
+                drawnPoints[i] = value (pointName (i).c_str());
+            const auto waveAt = [&] (int shape, double cycles) { return drawn ? guitarrero::lfo::drawnWave (drawnPoints, cycles) : guitarrero::lfo::wave (shape, cycles); };
             g.setColour (theme::surface);
             g.fillRoundedRectangle (bounds, theme::corner);
 
-            const auto value = [this] (const char* param) { return host.value (guitarrero::makeKey (blockId, param)); };
             const int shape = guitarrero::stepOf (value ("shape"), guitarrero::lfo::numShapes);
-            const float depth = value ("depth");
+            const float size = 2.0f * value ("size"), offset = 2.0f * value ("offset") - 1.0f, depth = value ("depth");
             const bool on = value ("on") > 0.5f;
+            const auto along = [size, offset] (float wave) { return offset + size * wave; };
 
             // Where it is in its cycles, while it is heard.
             double cycles = 0.0;
@@ -71,41 +106,56 @@ namespace
                 }
             const double whole = std::floor (cycles);
 
-            const auto plot = bounds.reduced (16.0f, 22.0f);
-            const auto yFor = [&plot, depth] (float v) { return plot.getBottom() - plot.getHeight() * depth * v; };
+            // Tall enough for the ranges and for wherever the wave goes past their ends.
+            const auto plot = plotArea();
+            const float lowest = juce::jmin (0.0f, offset), highest = juce::jmax (1.0f, offset + size);
+            const auto yFor = [&plot, lowest, highest] (float v) { return plot.getBottom() - plot.getHeight() * (v - lowest) / (highest - lowest); };
 
-            // At rest along the bottom: the controls stand where they are set.
+            const auto ranges = juce::Rectangle<float>::leftTopRightBottom (plot.getX(), yFor (1.0f), plot.getRight(), yFor (0.0f));
+            g.setColour (theme::raised.withAlpha (0.6f));
+            g.fillRect (ranges);
             g.setColour (theme::line);
-            g.drawHorizontalLine ((int) plot.getBottom(), plot.getX(), plot.getRight());
-            g.drawHorizontalLine ((int) plot.getY(), plot.getX(), plot.getRight());
+            g.drawHorizontalLine ((int) ranges.getBottom(), plot.getX(), plot.getRight());
+            g.drawHorizontalLine ((int) ranges.getY(), plot.getX(), plot.getRight());
 
             juce::Path path;
             const int points = juce::jmax (2, (int) plot.getWidth());
             for (int i = 0; i <= points; ++i)
             {
                 const float x = (float) i / (float) points;
-                const auto p = juce::Point<float> (plot.getX() + plot.getWidth() * x, yFor (guitarrero::lfo::wave (shape, whole + (double) x * 0.9999)));
+                const auto p = juce::Point<float> (plot.getX() + plot.getWidth() * x, yFor (along (waveAt (shape, whole + (double) x * 0.9999))));
                 if (i == 0)
                     path.startNewSubPath (p);
                 else
                     path.lineTo (p);
             }
-            g.setColour (on ? theme::text.withAlpha (0.85f) : theme::faint);
+            g.setColour (on && depth > 0.0f ? theme::text.withAlpha (0.85f) : theme::faint);
             g.strokePath (path, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            if (drawn)
+            {
+                g.setColour (theme::text.withAlpha (0.55f));
+                for (int i = 0; i < guitarrero::lfo::numPoints; ++i)
+                    g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ plot.getX() + plot.getWidth() * (float) i / guitarrero::lfo::numPoints,
+                                                                                     yFor (along (drawnPoints[i])) }));
+            }
 
             if (now >= 0.0f)
             {
                 const auto x = plot.getX() + plot.getWidth() * (float) (cycles - whole);
                 g.setColour (theme::warning);
-                g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ x, yFor (now) }));
+                g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ x, yFor (along (now)) }));
             }
 
             g.setFont (theme::font (12.0f));
             g.setColour (theme::dim);
-            g.drawText ("pushed fully", bounds.reduced (16.0f, 4.0f).withHeight (16.0f), juce::Justification::topRight);
-            g.drawText ("where the controls are set", bounds.reduced (16.0f, 4.0f), juce::Justification::bottomRight);
+            g.drawText ("end of each range", plot.withY (ranges.getY() - 15.0f).withHeight (14.0f).toNearestInt(), juce::Justification::bottomRight);
+            g.drawText ("start of each range", plot.withY (ranges.getBottom() + 1.0f).withHeight (14.0f).toNearestInt(), juce::Justification::topRight);
             g.setColour (theme::text);
-            g.drawText (lfoDetail (host, blockId), bounds.reduced (16.0f, 4.0f).withHeight (16.0f), juce::Justification::topLeft);
+            auto detail = lfoDetail (host, blockId);
+            if (depth < 0.995f)
+                detail += ", heard at " + juce::String (juce::roundToInt (depth * 100.0f)) + "%";
+            g.drawText (detail, bounds.reduced (16.0f, 4.0f).withHeight (16.0f), juce::Justification::topLeft);
         }
 
     private:
@@ -114,6 +164,39 @@ namespace
             if (isShowing())
                 repaint();
         }
+
+        float value (const char* param) const { return host.value (guitarrero::makeKey (blockId, param)); }
+        static std::string pointName (int i) { return "point" + std::to_string (i + 1); }
+        void setPoint (int i, float v) { host.setValue (guitarrero::makeKey (blockId, pointName (i)), juce::jlimit (0.0f, 1.0f, v)); }
+        juce::Rectangle<float> plotArea() const { return getLocalBounds().toFloat().reduced (0.5f).reduced (16.0f, 22.0f); }
+
+        /// Sets the point under a place on the picture to the wave there, and those between
+        /// it and the last one dragged over, so a quick stroke leaves no gaps.
+        void drawAt (juce::Point<float> at)
+        {
+            const auto plot = plotArea();
+            const float size = 2.0f * value ("size"), offset = 2.0f * value ("offset") - 1.0f;
+            if (size < 0.01f || plot.getWidth() < 1.0f)
+                return;
+            const float lowest = juce::jmin (0.0f, offset), highest = juce::jmax (1.0f, offset + size);
+            const float along = lowest + (highest - lowest) * (plot.getBottom() - at.y) / plot.getHeight();
+            const float wave = (along - offset) / size;
+            const int point = pointAt (plot, at.x);
+            const int from = lastPoint < 0 ? point : lastPoint;
+            const float fromWave = lastPoint < 0 ? wave : lastWave;
+            const int steps = std::abs (point - from);
+            for (int k = 0; k <= steps; ++k)
+            {
+                const int i = from + (point > from ? k : -k);
+                setPoint (i, steps == 0 ? wave : fromWave + (wave - fromWave) * (float) k / (float) steps);
+            }
+            lastPoint = point;
+            lastWave = juce::jlimit (0.0f, 1.0f, wave);
+            repaint();
+        }
+
+        int lastPoint = -1;
+        float lastWave = 0.0f;
 
         ToneHost& host;
         const std::string blockId;
@@ -169,6 +252,7 @@ public:
             // An LFO: a picture of it in place of what it does to the guitar, which is nothing,
             // and a way to choose what it moves besides each control's own menu.
             lfoView = std::make_unique<LfoView> (owner.host, blockId);
+            lfoView->onDrawn = [this] { owner.refresh(); };
             display = lfoView.get();
             moveButton.setButtonText ("Move a control...");
             moveButton.onClick = [this] { chooseTargets(); };
@@ -204,9 +288,24 @@ public:
             }
             bar->setSteps (spec.steps);
             bar->setDefaultValue (spec.defaultValue);
-            bar->setCentred (routeOf (spec.id) >= 0);
-            hidden.push_back (0);
-            bar->onChange = [this, key] (float v) { owner.host.setValue (key, v); };
+            // The range an LFO moves a control over is set on the control, not on the LFO.
+            // A drawn wave's points are drawn on the LFO's picture.
+            const bool drawing = type->routes > 0 && (juce::String (spec.id) == "drawn" || juce::String (spec.id).startsWith ("point"));
+            hidden.push_back (routeOf (spec.id) >= 0 || startOf (spec.id) >= 0 || drawing ? 1 : 0);
+            bar->onRangeChange = [this, key] (int end, float offset) { setRangeEnd (key, end, offset); };
+            const bool isShape = type->routes > 0 && juce::String (spec.id) == "shape";
+            if (isShape)
+                bar->format = [this, reading] (float v)
+                {
+                    return owner.host.value (guitarrero::makeKey (blockId, "drawn")) > 0.5f ? juce::String ("Drawn") : juce::String (reading (v));
+                };
+            bar->onChange = [this, key, isShape] (float v)
+            {
+                owner.host.setValue (key, v);
+                // Picking a shape leaves a drawn wave for it.
+                if (isShape)
+                    owner.host.setValue (guitarrero::makeKey (blockId, "drawn"), 0.0f);
+            };
             bar->onMenu = [this, key, bar] { showControlMenu (key, *bar); };
             addAndMakeVisible (bar);
         }
@@ -243,19 +342,6 @@ public:
             bars[i]->setDimmed (! on);
             bars[i]->setMarked (owner.host.isAutomated (key));
 
-            // An LFO's amounts are shown for the routes in use, each named after the control it moves.
-            if (const int route = routeOf (spec.id); route >= 0)
-            {
-                const bool inUse = tone != nullptr && state != nullptr && guitarrero::isRouteInUse (*tone, *state, route);
-                const auto name = inUse ? controlName (*tone, state->targets[(size_t) route]) : juce::String (spec.name);
-                if (inUse == (bool) hidden[(size_t) i] || name != bars[i]->getName())
-                {
-                    hidden[(size_t) i] = ! inUse;
-                    bars[i]->setName (name);
-                    reshown = true;
-                }
-            }
-
             // A free rate means nothing while the cycle is tied to a note length.
             if (type->routes > 0 && juce::String (spec.id) == "rate")
                 bars[i]->setDimmed (! on || guitarrero::stepOf (owner.host.value (guitarrero::makeKey (blockId, "length")), guitarrero::lfo::numLengths) != 0);
@@ -269,12 +355,36 @@ public:
                 badge += (badge.isEmpty() ? "M" : " M") + juce::String (macro + 1);
             bars[i]->setBadge (badge);
 
-            // And where the LFO has it now, while the tone plays.
-            float movedTo = -1.0f;
-            int block = 0, param = 0;
-            if (moved && chain != nullptr && chain->resolve (key, block, param) && chain->isMoved (block, param))
-                movedTo = juce::jlimit (0.0f, 1.0f, chain->getParam (block, param) + chain->offset (block, param));
-            bars[i]->setMovedTo (movedTo);
+            // And where the LFO has it now, while the tone plays, and the range it moves it over.
+            bars[i]->setMovedTo (moved ? movedNow (key) : -1.0f);
+            if (moved)
+                showRange (*bars[i], *tone, key);
+            else
+                bars[i]->clearRange();
+        }
+
+        // An LFO names the controls it moves; each takes you to its block.
+        if (type->routes > 0)
+        {
+            std::vector<std::string> targets;
+            for (int route = 0; tone != nullptr && state != nullptr && route < type->routes; ++route)
+                if (guitarrero::isRouteInUse (*tone, *state, route))
+                    targets.push_back (state->targets[(size_t) route]);
+            if (targets != shownTargets)
+            {
+                shownTargets = targets;
+                targetButtons.clear();
+                for (const auto& target : targets)
+                {
+                    auto* button = targetButtons.add (new juce::TextButton (controlName (*tone, target) + juce::String::fromUTF8 ("  \xe2\x80\xba")));
+                    button->setTooltip ("Open the block to set the range the LFO moves it over");
+                    std::string movedBlock, movedParam;
+                    guitarrero::splitKey (target, movedBlock, movedParam);
+                    button->onClick = [this, movedBlock] { owner.select (movedBlock); };
+                    addAndMakeVisible (button);
+                }
+                reshown = true;
+            }
         }
 
         if (reshown)
@@ -313,6 +423,20 @@ public:
         auto area = getLocalBounds();
         auto header = area.removeFromTop (38);
         area.removeFromTop (theme::gap + 2);
+
+        // An LFO's row of the controls it moves.
+        if (! targetButtons.isEmpty())
+        {
+            auto row = area.removeFromTop (34);
+            area.removeFromTop (theme::gap);
+            const int count = targetButtons.size();
+            const int width = juce::jmin (240, (row.getWidth() - theme::gap * (count - 1)) / count);
+            for (auto* button : targetButtons)
+            {
+                button->setBounds (row.removeFromLeft (width));
+                row.removeFromLeft (theme::gap);
+            }
+        }
         juce::Array<ValueBar*> shown;
         for (int i = 0; i < bars.size(); ++i)
         {
@@ -455,10 +579,8 @@ private:
         const int macros = owner.host.numMacros();
         const bool mod = owner.host.supportsMod();
 
-        // An LFO's amount stands for the control its route moves.
-        std::string blockOfKey, paramOfKey;
-        guitarrero::splitKey (key, blockOfKey, paramOfKey);
-        const int route = blockOfKey == blockId ? routeOf (paramOfKey) : -1;
+        // An LFO cannot move its own controls.
+        const bool own = type != nullptr && type->routes > 0;
         const bool moved = ! guitarrero::routesTo (*tone, key).empty();
 
         juce::PopupMenu menu;
@@ -469,10 +591,12 @@ private:
             menu.addItem (1000, "Move this control", true, isMod);
         }
         menu.addSectionHeader ("LFO");
-        if (route >= 0)
-            menu.addItem (2000, "Stop moving " + bar.getName());
-        else
-            menu.addItem (2001, "Move with an LFO", true, moved);
+        menu.addItem (2001, "Move with an LFO", ! own, moved);
+        if (moved)
+        {
+            menu.addItem (2002, "Swing both ways around the setting");
+            menu.addItem (2003, "Turn the range round");
+        }
         if (macros > 0)
         {
             const int current = owner.host.macroFor (key);
@@ -483,16 +607,36 @@ private:
         }
 
         juce::Component::SafePointer<Panel> safe (this);
-        const std::string mover = blockId;
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key, isMod, moved, route, mover] (int result)
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bar), [safe, key, isMod, moved] (int result)
         {
             if (safe == nullptr || result <= 0)
                 return;
             auto& builder = safe->owner;
             if (result == 1000)
                 builder.host.setMod (isMod ? guitarrero::ModControl() : guitarrero::ModControl { key, 0.0f, 1.0f });
-            else if (result == 2000)
-                builder.host.edit ([&mover, route] (guitarrero::Tone& t) { guitarrero::clearRoute (t, { mover, route }); });
+            else if (result == 2002 || result == 2003)
+                builder.host.edit ([&key, result] (guitarrero::Tone& t)
+                {
+                    const auto routes = guitarrero::routesTo (t, key);
+                    if (routes.empty())
+                        return;
+                    const auto ref = routes.front();
+                    const auto* block = t.findBlock (ref.block);
+                    if (block == nullptr)
+                        return;
+                    const auto end = [block] (const std::string& id)
+                    {
+                        const auto found = block->params.find (id);
+                        return 2.0f * (found != block->params.end() ? found->second : 0.5f) - 1.0f;
+                    };
+                    const float from = end (guitarrero::routeStartId (ref.route)), to = end (guitarrero::routeAmountId (ref.route));
+                    // Both ways: as far below the setting as above it, as far as the range reaches now.
+                    const float reach = juce::jmax (std::abs (from), std::abs (to));
+                    if (result == 2002)
+                        guitarrero::setRouteRange (t, ref, to < from ? reach : -reach, to < from ? -reach : reach);
+                    else
+                        guitarrero::setRouteRange (t, ref, to, from);
+                });
             else if (result == 2001)
                 builder.host.edit ([&key, moved] (guitarrero::Tone& t)
                 {
@@ -507,15 +651,75 @@ private:
         });
     }
 
-    /// The route of an LFO that one of its controls sets the amount of, or -1.
+    /// The route of an LFO that one of its controls sets the end of the range of, or -1.
     int routeOf (const std::string& paramId) const
     {
-        if (type == nullptr)
-            return -1;
-        for (int route = 0; route < type->routes; ++route)
+        for (int route = 0; type != nullptr && route < type->routes; ++route)
             if (paramId == guitarrero::routeAmountId (route))
                 return route;
         return -1;
+    }
+
+    /// The route of an LFO that one of its controls sets the start of the range of, or -1.
+    int startOf (const std::string& paramId) const
+    {
+        for (int route = 0; type != nullptr && route < type->routes; ++route)
+            if (paramId == guitarrero::routeStartId (route))
+                return route;
+        return -1;
+    }
+
+    /// Where the chain has a control right now, LFOs and all; -1 when it is not being moved.
+    float movedNow (const std::string& key) const
+    {
+        const auto chain = owner.host.chain();
+        int block = 0, param = 0;
+        if (chain == nullptr || ! chain->resolve (key, block, param) || ! chain->isMoved (block, param))
+            return -1.0f;
+        return juce::jlimit (0.0f, 1.0f, chain->getParam (block, param) + chain->offset (block, param));
+    }
+
+    /// The route a moved control's range belongs to: the first that moves it.
+    guitarrero::RouteRef rangeRoute (const std::string& key) const
+    {
+        const auto* tone = owner.host.tone();
+        if (tone == nullptr)
+            return {};
+        const auto routes = guitarrero::routesTo (*tone, key);
+        return routes.empty() ? guitarrero::RouteRef() : routes.front();
+    }
+
+    /// Shows on a moved control's bar the range the LFO moves it over, in its own units while it is set.
+    void showRange (ValueBar& bar, const guitarrero::Tone& tone, const std::string& key)
+    {
+        const auto route = rangeRoute (key);
+        std::string movedBlock, movedParam;
+        const auto* moved = guitarrero::splitKey (key, movedBlock, movedParam) ? tone.findBlock (movedBlock) : nullptr;
+        const auto* movedType = moved != nullptr ? guitarrero::findBlockType (moved->type) : nullptr;
+        const int param = movedType != nullptr ? movedType->findParam (movedParam) : -1;
+        if (! route.isSet() || param < 0)
+        {
+            bar.clearRange();
+            return;
+        }
+        const auto reading = movedType->params[(size_t) param].text;
+        bar.rangeFormat = [reading] (float from, float to)
+        {
+            const auto at = [&reading] (float v) { return juce::String (reading (juce::jlimit (0.0f, 1.0f, v))); };
+            return at (from) + juce::String::fromUTF8 (" \xe2\x86\x92 ") + at (to);
+        };
+        const auto end = [this, &route] (const std::string& id) { return 2.0f * owner.host.value (guitarrero::makeKey (route.block, id)) - 1.0f; };
+        bar.setRange ({ end (guitarrero::routeStartId (route.route)), end (guitarrero::routeAmountId (route.route)) });
+    }
+
+    /// Moves one end of the range an LFO moves a control over.
+    void setRangeEnd (const std::string& key, int end, float offset)
+    {
+        const auto route = rangeRoute (key);
+        if (! route.isSet())
+            return;
+        const auto id = end == 0 ? guitarrero::routeStartId (route.route) : guitarrero::routeAmountId (route.route);
+        owner.host.setValue (guitarrero::makeKey (route.block, id), juce::jlimit (0.0f, 1.0f, 0.5f + 0.5f * offset));
     }
 
     bool movesAnything() const
@@ -590,7 +794,9 @@ private:
     juce::TextButton onButton, choiceButton, removeButton, doneButton, viewButton, moveButton;
     bool showingScope = false;      // where there is room for the controls or the display but not both
     juce::OwnedArray<ValueBar> bars;
-    std::vector<char> hidden;       // per bar: an LFO's amount for a route not in use
+    std::vector<char> hidden;       // per bar: an LFO's ends of its ranges, set on the controls they move
+    juce::OwnedArray<juce::TextButton> targetButtons;     // an LFO's: the controls it moves
+    std::vector<std::string> shownTargets;
     std::unique_ptr<BlockScope> scope;
     std::unique_ptr<LfoView> lfoView;
     juce::Component* display = nullptr;     // whichever of the two the block has

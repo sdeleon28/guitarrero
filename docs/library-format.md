@@ -180,13 +180,21 @@ A tone is a chain of blocks, played from first to last.
 - An `lfo` leaves the sound alone and moves up to four other controls of the
   tone. `targets` lists the key of the control each of its routes moves, an
   empty string for a route not in use: `"targets": [ "filter.cutoff", "",
-  "volume.level" ]`. Its controls `amount1` to `amount4` say how far each
-  route pushes its control from where it is set, 0.5 being not at all, 1 all
-  the way up and 0 all the way down; `depth` scales them all. Its cycle is a
+  "volume.level" ]`. Each route moves its control over a range of its own
+  around where the control is set: from `start1` (to `start4`) at the bottom
+  of the wave to `amount1` (to `amount4`) at the top, 0.5 being where it is
+  set, 1 all the way up and 0 all the way down. A tone written before routes
+  had a start has none, which reads as 0.5. The wave goes from the start of
+  every range to its end; `size` (0.5 for the whole range, up to twice it)
+  stretches or squeezes how far along the ranges it goes and `offset` (0.5
+  for none) slides it along them. `depth` says how much of it all is heard,
+  none leaving every control where it is set. Its cycle is a
   note length from 2 bars to 1/32 (`length`), counted from the start of the
   song so that it moves the same way at the same bar every time, or `Free` at
   a `rate` of 0.05 to 20 Hz. Its `shape` is sine, triangle, square, ramp up,
-  ramp down, random (a new place each cycle) or drift (glides to one). A
+  ramp down, random (a new place each cycle) or drift (glides to one), unless
+  `drawn` is 1: then the wave is the player's own, `point1` to `point16` (0..1)
+  spread evenly over the cycle and joined by straight lines. A
   switch, or one of the LFO's own controls, cannot be a target. Another
   block's `targets` mean nothing and are not written.
 - `id` is unique within the tone. A second block of a kind gets a suffix

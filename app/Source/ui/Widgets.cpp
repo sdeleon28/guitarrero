@@ -176,6 +176,33 @@ void ValueBar::setMovedTo (float where)
     }
 }
 
+void ValueBar::clearRange()
+{
+    if (ranged)
+    {
+        ranged = false;
+        repaint();
+    }
+}
+
+void ValueBar::setRange (Range newRange)
+{
+    // The end under the finger stays where the finger has it.
+    if (draggingRange)
+        (draggedEnd == 0 ? newRange.start : newRange.end) = draggedEnd == 0 ? range.start : range.end;
+    const bool changed = ! ranged || std::abs (newRange.start - range.start) > 1.0e-5f || std::abs (newRange.end - range.end) > 1.0e-5f;
+    ranged = true;
+    range = newRange;
+    if (changed)
+        repaint();
+}
+
+juce::Rectangle<float> ValueBar::rangeLane() const
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    return bounds.withTop (bounds.getBottom() - juce::jmax (10.0f, bounds.getHeight() * 0.36f));
+}
+
 void ValueBar::setCentred (bool shouldCentre)
 {
     if (centred != shouldCentre)
@@ -379,6 +406,23 @@ void ValueBar::paint (juce::Graphics& g)
             g.fillRect (bounds.withWidth (bounds.getWidth() * value));
         }
 
+        // The lane for the range it is moved over: the stretch between the ends, each end a tick,
+        // the end the brighter, all going with the setting.
+        if (hasRange())
+        {
+            const auto lane = rangeLane();
+            g.setColour (theme::background.withAlpha (0.45f));
+            g.fillRect (lane);
+            const auto xFor = [&bounds] (float v) { return bounds.getX() + bounds.getWidth() * juce::jlimit (0.0f, 1.0f, v); };
+            const float from = xFor (value + range.start), to = xFor (value + range.end);
+            g.setColour (theme::text.withAlpha (dimmed ? 0.12f : (draggingRange ? 0.42f : 0.3f)));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (juce::jmin (from, to), lane.getY(), juce::jmax (from, to) + 0.01f, lane.getBottom()));
+            g.setColour (theme::text.withAlpha (dimmed ? 0.3f : 0.55f));
+            g.fillRect (from - 1.0f, lane.getY(), 2.0f, lane.getHeight());
+            g.setColour (dimmed ? theme::dim : theme::text);
+            g.fillRect (to - 1.5f, lane.getY(), 3.0f, lane.getHeight());
+        }
+
         // Where an LFO has the control now: a line that moves while the setting stays.
         if (movedTo >= 0.0f)
         {
@@ -387,7 +431,8 @@ void ValueBar::paint (juce::Graphics& g)
         }
     }
 
-    const auto inner = getLocalBounds().reduced (12, 0);
+    // With a range lane the words sit above it.
+    const auto inner = getLocalBounds().reduced (12, 0).withTrimmedBottom (hasRange() ? juce::roundToInt (rangeLane().getHeight()) : 0);
     const float height = juce::jlimit (12.0f, 15.0f, (float) getHeight() * 0.36f);
     g.setFont (theme::font (height, true));
     g.setColour (dimmed ? theme::dim : theme::text);
@@ -395,7 +440,9 @@ void ValueBar::paint (juce::Graphics& g)
 
     g.setFont (theme::font (height));
     g.setColour (dimmed ? theme::faint : theme::text.withAlpha (0.85f));
-    g.drawText (format ? format (value) : juce::String(), inner, juce::Justification::centredRight);
+    const auto reading = draggingRange && rangeFormat ? rangeFormat (value + range.start, value + range.end)
+                                                      : (format ? format (value) : juce::String());
+    g.drawText (reading, inner, juce::Justification::centredRight);
 
     if (badge.isNotEmpty())
     {
@@ -426,6 +473,15 @@ void ValueBar::mouseDown (const juce::MouseEvent& e)
         return;
     }
     dragStartValue = value;
+    draggingRange = hasRange() && rangeLane().contains (e.position);
+    if (draggingRange)
+    {
+        // The end nearer the finger; the end itself where both are in one place.
+        const float at = (float) e.x / (float) juce::jmax (1, getWidth());
+        const float from = juce::jlimit (0.0f, 1.0f, value + range.start), to = juce::jlimit (0.0f, 1.0f, value + range.end);
+        draggedEnd = std::abs (at - to) <= std::abs (at - from) ? 1 : 0;
+        dragStartValue = draggedEnd == 0 ? range.start : range.end;
+    }
     dragging = true;
     if (onDragStart)
         onDragStart();
@@ -450,6 +506,19 @@ void ValueBar::mouseDrag (const juce::MouseEvent& e)
 
     // Relative to where the finger went down, so a touch never makes the value jump.
     const float travel = (float) distance / (vertical ? juce::jmax (60.0f, faderTravel().getHeight()) : (float) juce::jmax (60, getWidth()));
+    if (draggingRange)
+    {
+        // An end goes no further than the ends of the control's scale.
+        const float wanted = juce::jlimit (-value, 1.0f - value, dragStartValue + travel);
+        auto& end = draggedEnd == 0 ? range.start : range.end;
+        if (std::abs (wanted - end) < 1.0e-5f)
+            return;
+        end = wanted;
+        repaint();
+        if (onRangeChange)
+            onRangeChange (draggedEnd, wanted);
+        return;
+    }
     const float wanted = juce::jlimit (0.0f, 1.0f, dragStartValue + travel);
     if (std::abs (wanted - value) < 1.0e-5f)
         return;
@@ -470,6 +539,7 @@ void ValueBar::mouseUp (const juce::MouseEvent& e)
         pick (e.position);
 
     dragging = false;
+    draggingRange = false;
     if (onDragEnd)
         onDragEnd();
     repaint();
@@ -479,10 +549,18 @@ void ValueBar::mouseUp (const juce::MouseEvent& e)
         onMenu();
 }
 
-void ValueBar::mouseDoubleClick (const juce::MouseEvent&)
+void ValueBar::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (steps > 0)
         return;     // on a picker a second tap is a second choice
+    if (hasRange() && rangeLane().contains (e.position))
+    {
+        range.start = 0.0f;
+        repaint();
+        if (onRangeChange)
+            onRangeChange (0, 0.0f);
+        return;
+    }
     value = defaultValue;
     repaint();
     if (onDragStart) onDragStart();

@@ -40,6 +40,9 @@ private:
     void paintSpectrum (juce::Graphics&, juce::Rectangle<float> plot);
     void paintSwitch (juce::Graphics&, juce::Rectangle<float> plot);
 
+    /// The block's controls as the sound has them now: each setting plus whatever an LFO is pushing it by.
+    std::array<float, (size_t) guitarrero::maxBlockParams> controlsNow() const;
+
     ToneHost& host;
     const std::string blockId;
     const guitarrero::BlockType& type;

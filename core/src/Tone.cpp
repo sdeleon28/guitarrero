@@ -322,6 +322,7 @@ RouteRef addRoute (Tone& tone, std::string_view moverId, const std::string& key,
             mover->targets.resize ((size_t) route + 1);
         mover->targets[(size_t) route] = key;
         mover->params[routeAmountId (route)] = std::clamp (0.5f + 0.5f * amount, 0.0f, 1.0f);
+        mover->params[routeStartId (route)] = 0.5f;
         return { mover->id, route };
     }
     return {};
@@ -343,6 +344,15 @@ RouteRef moveWithLfo (Tone& tone, const std::string& key, float amount)
     return addRoute (tone, tone.chain.front().id, key, amount);
 }
 
+void setRouteRange (Tone& tone, const RouteRef& ref, float from, float to)
+{
+    auto* mover = tone.findBlock (ref.block);
+    if (mover == nullptr || ref.route < 0 || ref.route >= maxRoutes)
+        return;
+    mover->params[routeStartId (ref.route)] = std::clamp (0.5f + 0.5f * from, 0.0f, 1.0f);
+    mover->params[routeAmountId (ref.route)] = std::clamp (0.5f + 0.5f * to, 0.0f, 1.0f);
+}
+
 void clearRoute (Tone& tone, const RouteRef& ref)
 {
     auto* mover = tone.findBlock (ref.block);
@@ -350,6 +360,7 @@ void clearRoute (Tone& tone, const RouteRef& ref)
         return;
     mover->targets[(size_t) ref.route].clear();
     mover->params[routeAmountId (ref.route)] = 0.5f;
+    mover->params[routeStartId (ref.route)] = 0.5f;
     while (! mover->targets.empty() && mover->targets.back().empty())
         mover->targets.pop_back();
 }

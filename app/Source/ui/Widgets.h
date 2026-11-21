@@ -45,6 +45,21 @@ public:
     /// Fills the bar from its middle, for a control that goes either way from nothing.
     void setCentred (bool shouldCentre);
 
+    /// The range something (an LFO) moves the control over: its two ends, each an offset of
+    /// -1..1 from where the control is set, so that the range goes with the setting.
+    struct Range { float start = 0.0f, end = 0.0f; };
+
+    /// Gives the bar a lane along its foot for the range it is moved over, its own to set: a
+    /// drag in the lane moves the nearer end, a double tap there puts the start back on the
+    /// setting, and onRangeChange hears which end (0 the start, 1 the end) and its new offset.
+    /// While an end is dragged the reading is rangeFormat's. The rest of the bar sets the
+    /// control as ever. Only a bar lying down, not a fader or a picker, has the lane.
+    void setRange (Range newRange);
+    void clearRange();
+    bool hasRange() const noexcept { return ranged && ! vertical && steps == 0; }
+    std::function<void (int end, float offset)> onRangeChange;
+    std::function<juce::String (float from, float to)> rangeFormat;
+
     /// Stands the bar up as a fader: dragged up and down, filled from where it
     /// rests (its default value), with its name below and its reading above.
     void setVertical (bool shouldBeVertical);
@@ -71,7 +86,10 @@ private:
 
     juce::String title, badge;
     float value = 0.0f, defaultValue = 0.5f, dragStartValue = 0.0f, movedTo = -1.0f;
-    bool centred = false;
+    bool centred = false, ranged = false, draggingRange = false;
+    Range range;
+    int draggedEnd = 1;
+    juce::Rectangle<float> rangeLane() const;
     bool dragging = false, dimmed = false, marked = false, moved = false, vertical = false;
     int steps = 0;
     juce::uint32 pressedAt = 0;

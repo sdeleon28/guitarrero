@@ -85,9 +85,14 @@ void BlockScope::timerCallback()
         repaint();
     }
 
+    // An LFO moving one of the block's controls moves its curve and threshold, heard or not.
+    bool moving = false;
+    for (int i = 0; index >= 0 && i < (int) type.params.size() && ! moving; ++i)
+        moving = chain->isMoved (index, i);
+
     const bool wasQuiet = quietTicks > ticksPerSecond / 2;
     quietTicks = heard ? 0 : juce::jmin (quietTicks + 1, 1000);
-    if (heard || wasQuiet != (quietTicks > ticksPerSecond / 2))
+    if (heard || moving || wasQuiet != (quietTicks > ticksPerSecond / 2))
         repaint();
 }
 
@@ -232,9 +237,7 @@ void BlockScope::paintLevels (juce::Graphics& g, juce::Rectangle<float> plot)
     // The level a gate or a compressor acts from.
     if (type.scope.threshold != nullptr)
     {
-        std::array<float, (size_t) guitarrero::maxBlockParams> params {};
-        for (int i = 0; i < (int) type.params.size() && i < guitarrero::maxBlockParams; ++i)
-            params[(size_t) i] = host.value (guitarrero::makeKey (blockId, type.params[(size_t) i].id));
+        const auto params = controlsNow();
         const float y = yFor (type.scope.threshold (params.data()));
         const float dashes[] = { 5.0f, 4.0f };
         g.setColour (theme::warning.withAlpha (0.9f));
@@ -348,9 +351,7 @@ void BlockScope::paintSpectrum (juce::Graphics& g, juce::Rectangle<float> plot)
     // A filter's own curve, around a line of its own through the middle: above it the filter adds, below it takes.
     if (type.scope.response != nullptr)
     {
-        std::array<float, (size_t) guitarrero::maxBlockParams> params {};
-        for (int i = 0; i < (int) type.params.size() && i < guitarrero::maxBlockParams; ++i)
-            params[(size_t) i] = host.value (guitarrero::makeKey (blockId, type.params[(size_t) i].id));
+        const auto params = controlsNow();
         std::array<float, (size_t) guitarrero::maxBlockReadouts> readouts {};
         if (const auto chain = host.chain())
             if (const int index = chain->findBlock (blockId); index >= 0)
@@ -384,6 +385,17 @@ void BlockScope::paintSpectrum (juce::Graphics& g, juce::Rectangle<float> plot)
     g.drawText ("IN", juce::Rectangle<float> (plot.getRight() - 62.0f, plot.getBottom() - 13.0f, 24.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
     g.setColour (theme::text);
     g.drawText ("OUT", juce::Rectangle<float> (plot.getRight() - 34.0f, plot.getBottom() - 13.0f, 32.0f, 11.0f).toNearestInt(), juce::Justification::topRight);
+}
+
+std::array<float, (size_t) guitarrero::maxBlockParams> BlockScope::controlsNow() const
+{
+    std::array<float, (size_t) guitarrero::maxBlockParams> params {};
+    const auto chain = host.chain();
+    const int index = chain != nullptr ? chain->findBlock (blockId) : -1;
+    for (int i = 0; i < (int) type.params.size() && i < guitarrero::maxBlockParams; ++i)
+        params[(size_t) i] = juce::jlimit (0.0f, 1.0f, host.value (guitarrero::makeKey (blockId, type.params[(size_t) i].id))
+                                                          + (index >= 0 ? chain->offset (index, i) : 0.0f));
+    return params;
 }
 
 void BlockScope::paintSwitch (juce::Graphics& g, juce::Rectangle<float> plot)

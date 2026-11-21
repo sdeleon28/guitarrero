@@ -114,7 +114,11 @@ RouteRef addRoute (Tone& tone, std::string_view moverId, const std::string& key,
 /// key that cannot be moved (a switch, or not in the tone).
 RouteRef moveWithLfo (Tone& tone, const std::string& key, float amount = 0.5f);
 
-/// Frees a route, its amount back at nothing.
+/// Sets the range a route moves its control over, each end an offset (-1..1) from where
+/// the control is set: from, at the bottom of the wave, to, at the top.
+void setRouteRange (Tone& tone, const RouteRef& route, float from, float to);
+
+/// Frees a route, its range back at nothing.
 void clearRoute (Tone& tone, const RouteRef& route);
 
 /// Frees every route that moves a control.

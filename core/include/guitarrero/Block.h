@@ -20,7 +20,7 @@ namespace guitarrero
 // knowing what it does. Adding an effect means adding one file under
 // core/src/blocks and one line to the catalogue in core/src/Block.cpp.
 
-constexpr int maxBlockParams = 12;
+constexpr int maxBlockParams = 32;
 constexpr int maxProcessSize = 256;     // the most samples a block is asked to process at once
 constexpr int maxBlockReadouts = 2;     // the most a block tells the interface about what it is doing inside
 constexpr int maxRoutes = 4;            // the most controls one moving block (an LFO) moves
@@ -28,6 +28,10 @@ constexpr int maxRoutes = 4;            // the most controls one moving block (a
 /// The id of the control that sets how far a moving block's route pushes the control it
 /// moves: "amount1" for the first route.
 std::string routeAmountId (int route);
+
+/// The control of a moving block that says where one of its routes starts from: the
+/// other end of its range, 0.5 being where the moved control is set.
+std::string routeStartId (int route);
 
 /// One control of a block. Values are always normalised 0..1.
 struct ParamSpec
