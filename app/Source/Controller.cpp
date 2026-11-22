@@ -22,7 +22,6 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
         trim = (float) props->getDoubleValue ("inputTrim", 0.5);
         channelMask.store ((std::uint32_t) props->getIntValue ("programChannels", 0));
         launchDelay.store (props->getDoubleValue ("launchDelayMs", 0.0));
-        recorder.setGrid (props->getDoubleValue ("recordGrid", 1.0));
         setlistId = toStd (props->getValue ("setlist"));
         expressionCc.store (props->getIntValue ("expressionController", 11));
     }
@@ -53,7 +52,6 @@ Controller::~Controller()
     cancelPendingUpdate();
     host.onProgramChange = nullptr;
     host.onController = nullptr;
-    finishRecordingPass();
     finishTake();
     flushSongData();
     background.removeAllJobs (true, 5000);
@@ -203,8 +201,6 @@ guitarrero::SongUserData Controller::loadJamData() const
 
 void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession)
 {
-    finishRecordingPass();
-    recordArmed = false;
     finishTake();
     flushSongData();
     auditionId.clear();
@@ -465,7 +461,7 @@ void Controller::setLoopEnabled (bool enabled)
 bool Controller::giveLoopTo (int slot)
 {
     const auto range = loop();
-    if (! isLoopEnabled() || range.isEmpty() || isRecording() || (slot != guitarrero::silentSlot && slotTone (slot) == nullptr))
+    if (! isLoopEnabled() || range.isEmpty() || (slot != guitarrero::silentSlot && slotTone (slot) == nullptr))
         return false;
 
     editSongData ([&] (guitarrero::SongUserData& data) { data.switches = guitarrero::giveStretchTo (data.switches, range, slot); });
@@ -500,7 +496,7 @@ namespace
 bool Controller::fadeLoop (Fade fade)
 {
     const auto range = loop();
-    if (! isLoopEnabled() || range.isEmpty() || isRecording())
+    if (! isLoopEnabled() || range.isEmpty())
         return false;
 
     const auto [from, to] = fadeEnds (fade);
@@ -531,7 +527,7 @@ float Controller::volumeAt (guitarrero::BeatRange range) const noexcept
 
 bool Controller::setVolumeAcross (guitarrero::BeatRange range, float position)
 {
-    if (! hasSong() || range.isEmpty() || isRecording())
+    if (! hasSong() || range.isEmpty())
         return false;
     position = juce::jlimit (0.0f, guitarrero::fullVolume, position);
     editSongData ([&] (guitarrero::SongUserData& data) { data.volume = guitarrero::fadeStretch (data.volume, range, position, position); });
@@ -548,8 +544,6 @@ void Controller::selectSlot (int slot)
         return;
     tuning = false;     // choosing a tone ends tuning
     host.session().selectSlot (slot);
-    if (recorder.isRecording() && slot != ToneRack::noSlot)
-        recorder.switchedTo (slot, position());
     sendChangeMessage();
 }
 
@@ -562,7 +556,7 @@ const guitarrero::Tone* Controller::slotTone (int slot) const
 
 bool Controller::moveSlot (int from, int to)
 {
-    if (from == to || to < 0 || to >= slotCount() || isRecording() || slotTone (from) == nullptr)
+    if (from == to || to < 0 || to >= slotCount() || slotTone (from) == nullptr)
         return false;
 
     const int live = liveSlot();
@@ -574,7 +568,7 @@ bool Controller::moveSlot (int from, int to)
 
 bool Controller::duplicateSlot (int from, int to)
 {
-    if (from == to || to < 0 || to >= slotCount() || isRecording() || slotTone (from) == nullptr)
+    if (from == to || to < 0 || to >= slotCount() || slotTone (from) == nullptr)
         return false;
 
     const auto copyId = lib.duplicateTone (slotTone (from)->id);
@@ -587,7 +581,7 @@ bool Controller::duplicateSlot (int from, int to)
 
 bool Controller::removeSlot (int slot)
 {
-    if (isRecording() || slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
+    if (slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
         return false;
 
     // The session puts what the song now plays where it is live as the slot empties: silence, inside its bars.
@@ -651,22 +645,6 @@ void Controller::moveControl (int slot, const std::string& key, float value)
     const auto* tone = slotTone (slot);
     if (tone == nullptr)
         return;
-
-    if (recorder.isRecording())
-    {
-        // Captured as automation of this song; the tone itself is left as it is.
-        recorder.paramMoved (slot, key, value, position());
-        if (const auto chain = slotChain (slot))
-        {
-            int block = 0, param = 0;
-            if (chain->resolve (key, block, param))
-            {
-                chain->setHeld (block, param, true);
-                chain->setParam (block, param, value);
-            }
-        }
-        return;
-    }
 
     editTone (tone->id, [&key, value] (guitarrero::Tone& t) { t.set (key, value); });
 }
@@ -876,12 +854,8 @@ void Controller::setModPosition (int slot, float position)
     const auto& target = targets->slots[(size_t) slot];
     const float value = target.range.valueAt (position);
 
-    // During a pass the move becomes automation of the song. Otherwise it is a
-    // performance: heard now, and not written into the tone.
-    if (recorder.isRecording())
-        moveControl (slot, target.key, value);
-    else
-        target.chain->setParam (target.block, target.param, value);
+    // A performance: heard now, and not written into the tone.
+    target.chain->setParam (target.block, target.param, value);
 }
 
 void Controller::handleController (int /*channel*/, int controller, int value)
@@ -903,11 +877,6 @@ void Controller::handleController (int /*channel*/, int controller, int value)
     const auto& target = targets->slots[(size_t) slot];
     const float moved = target.range.valueAt ((float) value / 127.0f);
     target.chain->setParam (target.block, target.param, moved);
-
-    // A recording pass notes it from the message thread, at the beat it happened on.
-    pedalValue.store (moved);
-    pedalBeat.store (position());
-    pedalSlot.store (slot);
 }
 
 void Controller::setExpressionController (int controllerNumber)
@@ -944,58 +913,7 @@ void Controller::setTuning (bool shouldTune)
     sendChangeMessage();
 }
 
-// --- recording automation ----------------------------------------------------------------
-
-void Controller::setRecording (bool shouldRecord)
-{
-    if (shouldRecord == isRecording())
-        return;
-
-    if (shouldRecord)
-    {
-        if (! hasSong())
-            return;
-        setTakeRecording (false);
-        recordArmed = true;     // the pass itself starts with playback, in the timer
-    }
-    else
-    {
-        recordArmed = false;
-        finishRecordingPass();
-    }
-    sendChangeMessage();
-}
-
-void Controller::finishRecordingPass()
-{
-    if (! recorder.isRecording())
-        return;
-
-    const bool changed = recorder.finish (currentData, [this] (int slot, const std::string& key)
-    {
-        const auto* tone = slotTone (slot);
-        return tone != nullptr ? tone->get (key, 0.5f) : 0.5f;
-    });
-
-    host.session().setSwitchPlayback (true);
-    host.session().releaseAllControls();
-
-    if (changed)
-    {
-        dataDirty = true;
-        saveSongDataSoon();
-        pushSongToSession (false);
-    }
-    sendChangeMessage();
-}
-
-void Controller::setRecordGrid (double beats)
-{
-    recorder.setGrid (beats);
-    if (props != nullptr)
-        props->setValue ("recordGrid", beats);
-    sendChangeMessage();
-}
+// --- automation ----------------------------------------------------------------------------
 
 void Controller::clearAutomation()
 {
@@ -1024,7 +942,6 @@ void Controller::setTakeRecording (bool shouldRecord)
     if (! hasSong())
         return;
 
-    setRecording (false);
     auto& session = host.session();
     const double rate = host.getSampleRate();
     const auto needed = (size_t) ((currentSong.secondsAt (currentSong.lengthBeats) + 2.0) * rate);
@@ -1355,39 +1272,6 @@ void Controller::timerCallback()
     const bool playing = isPlaying();
     const double beat = position();
 
-    // Recording passes follow playback: one pass per continuous stretch.
-    if (recorder.isRecording() && ! recorder.tick (beat, playing))
-    {
-        finishRecordingPass();
-        if (! playing)
-        {
-            recordArmed = false;
-            sendChangeMessage();
-        }
-    }
-    if (recordArmed && playing && ! recorder.isRecording())
-    {
-        recorder.start (beat, juce::jmax (0, liveSlot()));
-        host.session().setSwitchPlayback (false);
-        sendChangeMessage();
-    }
-
-    // An expression pedal moved during a pass: note it as automation.
-    if (const int slot = pedalSlot.exchange (-1); slot >= 0 && recorder.isRecording())
-    {
-        std::shared_ptr<const ModTargets> targets;
-        {
-            const juce::ScopedLock sl (modLock);
-            targets = modTargets;
-        }
-        if (targets != nullptr && targets->slots[(size_t) slot].chain != nullptr)
-        {
-            const auto& target = targets->slots[(size_t) slot];
-            recorder.paramMoved (slot, target.key, pedalValue.load(), pedalBeat.load());
-            target.chain->setHeld (target.block, target.param, true);
-        }
-    }
-
     // A take is finished and saved when the song stops.
     if (takeArmed && wasPlaying && ! playing)
     {
@@ -1419,7 +1303,7 @@ void Controller::timerCallback()
     if (++ticksUntilFolderCheck >= 2 * ticksPerSecond)
     {
         ticksUntilFolderCheck = 0;
-        if (! dataDirty && ! levelsDirty && ! recorder.isRecording() && ! takeArmed && lib.changedOutside())
+        if (! dataDirty && ! levelsDirty && ! takeArmed && lib.changedOutside())
             reloadLibrary();
     }
 }

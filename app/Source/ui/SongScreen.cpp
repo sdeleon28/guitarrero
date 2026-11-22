@@ -10,7 +10,7 @@ namespace
 
 SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToUse)
 {
-    for (auto* caption : { &tonesCaption, &programCaption, &takeCaption, &recordCaption })
+    for (auto* caption : { &tonesCaption, &programCaption, &takeCaption, &changesCaption })
         addAndMakeVisible (caption);
 
     for (int i = 0; i < ToneRack::numSlots; ++i)
@@ -54,17 +54,10 @@ SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToU
     for (auto* button : { &takeRecord, &takePlay, &takeDelete })
         addAndMakeVisible (button);
 
-    gridSwitch.onChange = [this] (int index)
-    {
-        const double bar = controller.song().beatsPerBar();
-        controller.setRecordGrid (index == 0 ? 0.0 : index == 1 ? 0.25 : index == 2 ? 1.0 : bar);
-    };
-    addAndMakeVisible (gridSwitch);
-
     clearAutomation.getProperties().set (buttonStyle::quiet, true);
     clearAutomation.onClick = [this]
     {
-        ui::confirm ("Clear recorded changes?", "Every recorded tone switch and control move of this song will be removed.", "Clear",
+        ui::confirm ("Clear tone changes and fades?", "Every tone change, control move and guitar fade of this song will be removed.", "Clear",
                      [this] { controller.clearAutomation(); });
     };
     addAndMakeVisible (clearAutomation);
@@ -219,8 +212,6 @@ void SongScreen::refresh()
     takePlay.setButtonText (controller.isPlayingTake() ? "Listening" : "Listen");
     takeDelete.setEnabled (controller.hasTake());
 
-    const double grid = controller.recordGrid();
-    gridSwitch.setSelected (grid <= 0.0 ? 0 : grid < 0.5 ? 1 : grid < 1.5 ? 2 : 3);
     clearAutomation.setEnabled (hasSong && (! controller.songData().switches.empty() || ! controller.songData().lanes.empty()
                                              || ! controller.songData().volume.empty()));
 
@@ -275,8 +266,6 @@ void SongScreen::resized()
     takeDelete.setBounds (takeRow);
     column.removeFromTop (theme::gap * 2);
 
-    recordCaption.setBounds (column.removeFromTop (22));
-    gridSwitch.setBounds (column.removeFromTop (38));
-    column.removeFromTop (theme::gap);
+    changesCaption.setBounds (column.removeFromTop (22));
     clearAutomation.setBounds (column.removeFromTop (38));
 }

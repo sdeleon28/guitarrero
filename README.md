@@ -2,7 +2,7 @@
 
 A live guitar rig for iPhone: plug an audio interface into the phone, bring a
 guitar, and the phone does the rest of the set. It holds your setlists, follows
-each song from start to finish, switches your tones where you recorded them to
+each song from start to finish, switches your tones where you told it to
 switch, and launches the right song when the band's rig sends a program change.
 
 The same app runs on the Mac, where songs are prepared, and the two keep one
@@ -30,10 +30,6 @@ library of songs, setlists and tones in sync.
   to take it out of the song: the bars it played go silent, and the tone
   stays in the library. Switching is click free and the old tone's delay and
   reverb ring out under the new one.
-- **Recording tone changes.** Press Rec and play the song, switching tones and
-  moving controls as you go. Switches snap to a grid (free, 1/16, beat or bar)
-  and every control of a tone can be recorded. Afterwards the song does it for
-  you. A pass replaces only the stretch it covered.
 - **Tone builder.** A tone is a chain of blocks: gate, a transpose that
   moves the guitar by whole semitones, from an octave down to an octave up,
   chords included, a few milliseconds late (Mix below full brings the guitar
@@ -185,8 +181,8 @@ Run `just` for the full list.
 
 - `core/` everything that can be tested without a framework: the blocks a
   tone is made of (`core/src/blocks`, one file each) and the chain that runs
-  them, the tone rack, the transport, songs and their pad layout, automation and its
-  recorder, stem playback, the session that ties them together, program change
+  them, the tone rack, the transport, songs and their pad layout, automation,
+  stem playback, the session that ties them together, program change
   handling, the tuner and the sync logic
 - `tests/` unit tests in plain C++; `tests/app/` tests of the app layer
 - `app/` JUCE application: audio and MIDI devices, the library on disk, the

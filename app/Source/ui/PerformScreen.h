@@ -150,7 +150,7 @@ private:
     Segmented modeSwitch { { "Practice", "Live" } };
     LevelMeter inputMeter, outputMeter;
     juce::TextButton previousButton { "<" }, nextButton { ">" };
-    juce::TextButton playButton { "Play" }, loopButton { "Loop" }, recordButton { "Rec" };
+    juce::TextButton playButton { "Play" }, loopButton { "Loop" };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;

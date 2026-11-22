@@ -82,8 +82,7 @@ public:
 
     /// Gives the looped stretch to a slot's tone, or with silentSlot to none, leaving
     /// the guitar silent there: the song does so from now on and carries on as before
-    /// after it. Not while recording, and only to a slot that has a tone. Returns
-    /// whether the song now does so.
+    /// after it. Only to a slot that has a tone. Returns whether the song now does so.
     bool giveLoopTo (int slot);
 
     /// Whether the whole looped stretch already plays a slot (with silentSlot: is silent).
@@ -95,8 +94,8 @@ public:
 
     /// Draws a fade across the looped stretch on the guitar's volume pedal, which
     /// sits after every tone and leaves the faders alone; Fade::none puts it back
-    /// at full. Before and after the loop the song does as it did. Not while
-    /// recording. Returns whether the song now does so.
+    /// at full. Before and after the loop the song does as it did. Returns whether
+    /// the song now does so.
     bool fadeLoop (Fade fade);
 
     /// Whether the guitar's volume already goes that way across the looped stretch.
@@ -111,7 +110,7 @@ public:
 
     /// Holds the guitar's volume pedal at one position across a stretch, as a pad's
     /// level: whatever fade was there is replaced, and before and after it the song
-    /// does as it did. Not while recording. Returns whether the song now does so.
+    /// does as it did. Returns whether the song now does so.
     bool setVolumeAcross (guitarrero::BeatRange range, float position);
 
     // --- tones ---------------------------------------------------------------
@@ -124,16 +123,16 @@ public:
 
     /// Moves a slot's tone to another slot, with its level, automation and the
     /// switches that go to it; a tone already there takes the other's place.
-    /// The tone that was playing keeps playing. Not while recording.
+    /// The tone that was playing keeps playing.
     bool moveSlot (int from, int to);
 
     /// Puts a copy of a slot's tone, made in the library under a name of its
-    /// own, in another slot, replacing what was there. Not while recording.
+    /// own, in another slot, replacing what was there.
     bool duplicateSlot (int from, int to);
 
     /// Takes a slot's tone out of the song, with its level, colour and automation;
     /// the tone stays in the library. The bars the song played it in are silent
-    /// from now on, at once if the song is playing one. Not while recording.
+    /// from now on, at once if the song is playing one.
     bool removeSlot (int slot);
     float slotFader (int slot) const;
     void setSlotFader (int slot, float gain);
@@ -157,8 +156,7 @@ public:
     /// key is "blockId.paramId", or "blockId.on" for a block's switch.
     float controlValue (int slot, const std::string& key) const;
 
-    /// The player moved a control of a slot. While recording this is captured
-    /// as automation of the song; otherwise it edits the tone itself, in the
+    /// The player moved a control of a slot: it edits the tone itself, in the
     /// library, for every song that uses it.
     void moveControl (int slot, const std::string& key, float value);
 
@@ -199,8 +197,7 @@ public:
 
     Mod mod (int slot) const;
 
-    /// The player moved the strip. Recorded as automation during a pass;
-    /// otherwise it lasts until the tone is loaded again, and is not saved.
+    /// The player moved the strip: it lasts until the tone is loaded again, and is not saved.
     void setModPosition (int slot, float position);
 
     /// A MIDI controller moved: the expression pedal moves the live tone's mod
@@ -216,11 +213,7 @@ public:
     void setTuning (bool shouldTune);
     bool isTuning() const noexcept { return tuning; }
 
-    // --- recording tone switches and control moves ------------------------------
-    bool isRecording() const noexcept { return recorder.isRecording() || recordArmed; }
-    void setRecording (bool shouldRecord);
-    double recordGrid() const noexcept { return recorder.getGrid(); }
-    void setRecordGrid (double beats);
+    /// Takes every tone switch, control lane and guitar volume change out of the song.
     void clearAutomation();
 
     // --- the reference take of the dry guitar -----------------------------------
@@ -304,7 +297,6 @@ private:
     void loadBackingAndTake();
     void applyStemMix();
     void applyBackingLevel();
-    void finishRecordingPass();
     void finishTake();
     guitarrero::SongUserData loadJamData() const;
     int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
@@ -332,9 +324,6 @@ private:
     int auditionSlot = 0;
     bool tuning = false;
     int slotBeforeTuning = 0;
-
-    guitarrero::AutomationRecorder recorder;
-    bool recordArmed = false;          // record was pressed while stopped: starts with playback
 
     bool takeArmed = false, takeAvailable = false, takeDirty = false;
     bool stemsLoading = false;
@@ -367,9 +356,6 @@ private:
     juce::CriticalSection modLock;
     std::shared_ptr<const ModTargets> modTargets;
     std::atomic<int> expressionCc { 11 }, lastCc { -1 }, lastCcValue { 0 };
-    std::atomic<int> pedalSlot { -1 };          // a pedal move waiting to be noted by a recording pass
-    std::atomic<float> pedalValue { 0.0f };
-    std::atomic<double> pedalBeat { 0.0 };      // where the song was when the pedal moved
 
     juce::CriticalSection launchLock;
     std::shared_ptr<const LaunchList> launchList;

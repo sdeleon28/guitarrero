@@ -348,7 +348,7 @@ void PadGrid::mouseDrag (const juce::MouseEvent& e)
     if (! settingLevel)
     {
         // Up or down a little more than a finger wobbles, and more up than across.
-        if (std::abs (offset.y) < 8 || std::abs (offset.y) < std::abs (offset.x) || controller.isRecording())
+        if (std::abs (offset.y) < 8 || std::abs (offset.y) < std::abs (offset.x))
             return;
         const auto& pad = pads[(size_t) pressedPad];
         levelRange = controller.levelStretchFor ({ pad.startBeat, pad.endBeat });
@@ -372,7 +372,7 @@ void PadGrid::commitLevel()
 
 void PadGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (selectingLoop || controller.isRecording() || (settingLevel && ! wheeling))
+    if (selectingLoop || (settingLevel && ! wheeling))
         return;
     if (! wheeling)
     {
@@ -478,18 +478,16 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     addAndMakeVisible (inputMeter);
     addAndMakeVisible (outputMeter);
 
-    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton,
+    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton,
                           &zoomOutButton, &zoomInButton, &editButton, &mixButton })
         addAndMakeVisible (button);
 
     for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton })
         button->getProperties().set (buttonStyle::quiet, true);
-    recordButton.getProperties().set (buttonStyle::danger, true);
 
     previousButton.onClick = [this] { controller.selectSong (controller.songIndex() - 1); };
     nextButton.onClick = [this] { controller.selectSong (controller.songIndex() + 1); };
     playButton.onClick = [this] { controller.togglePlay(); };
-    recordButton.onClick = [this] { controller.setRecording (! controller.isRecording()); };
     mixButton.onClick = [this] { if (showMix) showMix(); };
     editButton.onClick = [this] { setEditing (! editing); };
     zoomOutButton.onClick = [this] { grid.zoom (-1); refresh(); };
@@ -518,13 +516,9 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         const bool in = button == &fadeInButton;
         button->setButtonText (in ? "Fade in" : "Fade out");
         button->getProperties().set (buttonStyle::twoLines, true);
-        button->canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop() && ! controller.isRecording(); };
+        button->canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop(); };
         button->onHold = [this, in] { fadeLoop (in ? Controller::Fade::in : Controller::Fade::out); };
-        button->onTap = [this, in]
-        {
-            notify (controller.isRecording() ? juce::String ("Stop recording to fade the loop")
-                                             : "Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the loop");
-        };
+        button->onTap = [this, in] { notify ("Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the loop"); };
         addChildComponent (button);
     }
 
@@ -539,7 +533,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         button.getProperties().set (buttonStyle::twoLines, true);
 
         // With a loop on, holding a tone gives it the looped bars.
-        button.canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop() && ! controller.isRecording(); };
+        button.canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop(); };
         button.onHold = [this, i] { giveLoopTo (i); };
         button.onDrag = [this, i] (const juce::MouseEvent& e) { slotDragged (i, e); };
         button.onDrop = [this, i] (const juce::MouseEvent&) { slotDropped (i); };
@@ -738,8 +732,6 @@ juce::String PerformScreen::statusLine() const
         return notice;
     if (! controller.hasSong())
         return "No song loaded";
-    if (controller.isRecording())
-        return controller.isPlaying() ? "Recording tone changes" : "Ready to record: press Play";
     if (grid.isSelectingLoop())
         return "Selecting loop: tap the first and last pad";
     if (controller.areStemsLoading())
@@ -770,9 +762,6 @@ void PerformScreen::refresh()
     loopButton.setToggleState (controller.isLoopEnabled() || grid.isSelectingLoop(), juce::dontSendNotification);
     loopButton.setButtonText (grid.isSelectingLoop() ? "Pick 2" : "Loop");
     loopButton.setEnabled (controller.hasSong());
-
-    recordButton.setToggleState (controller.isRecording(), juce::dontSendNotification);
-    recordButton.setEnabled (controller.hasSong());
 
     // The fades are there to be held while a loop is on.
     const bool showFades = controller.isLoopEnabled() && ! grid.isSelectingLoop();
@@ -848,7 +837,7 @@ void PerformScreen::paint (juce::Graphics& g)
     g.drawText (program > 0 ? juce::String (program) + "   " + title : title,
                 titleRow, juce::Justification::centredLeft, true);
 
-    g.setColour (controller.isRecording() ? theme::record : theme::dim);
+    g.setColour (controller.isTakeRecording() ? theme::record : theme::dim);
     g.setFont (theme::font (14.0f));
     g.drawText (shownStatus, header, juce::Justification::centredLeft, true);
 }
@@ -887,8 +876,6 @@ void PerformScreen::resized()
     playButton.setBounds (bottom.removeFromLeft (76));
     bottom.removeFromLeft (theme::gap);
     loopButton.setBounds (bottom.removeFromLeft (64));
-    bottom.removeFromLeft (theme::gap);
-    recordButton.setBounds (bottom.removeFromLeft (56));
     bottom.removeFromLeft (theme::gap * 2);
 
     if (fadeInButton.isVisible())

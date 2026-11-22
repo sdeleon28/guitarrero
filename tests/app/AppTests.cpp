@@ -459,12 +459,9 @@ TEST_CASE ("Controller: the looped stretch can be given to a tone")
     controller.stop();
     runAudio (*rig.host, 0.05);
 
-    // Not while recording, and not to an empty slot.
+    // Not to an empty slot.
     controller.assignTone (3, {});
     CHECK (! controller.giveLoopTo (3));
-    controller.setRecording (true);
-    CHECK (! controller.giveLoopTo (0));
-    controller.setRecording (false);
 
     // And it is kept with the song.
     rig.stop();
@@ -506,10 +503,6 @@ TEST_CASE ("Controller: the looped stretch can be left silent, and given back to
     CHECK (controller.loopPlays (1));
     controller.stop();
     runAudio (*rig.host, 0.05);
-
-    controller.setRecording (true);
-    CHECK (! controller.giveLoopTo (guitarrero::silentSlot));
-    controller.setRecording (false);
 }
 
 TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to full")
@@ -539,11 +532,6 @@ TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to 
     CHECK (controller.loopFades (Fade::out));
     REQUIRE (controller.fadeLoop (Fade::none));
     CHECK (controller.songData().volume.empty());
-
-    // Not while recording.
-    controller.setRecording (true);
-    CHECK (! controller.fadeLoop (Fade::in));
-    controller.setRecording (false);
 
     // Kept with the song, and cleared with the rest of its automation.
     REQUIRE (controller.fadeLoop (Fade::out));
@@ -586,11 +574,6 @@ TEST_CASE ("Controller: a pad's level is held across it, or across the whole loo
     REQUIRE (controller.fadeLoop (Controller::Fade::in));
     REQUIRE (controller.setVolumeAcross (stretch, 1.0f));
     CHECK (controller.songData().volume.empty());
-
-    // Not while recording.
-    controller.setRecording (true);
-    CHECK (! controller.setVolumeAcross (pad, 0.5f));
-    controller.setRecording (false);
 }
 
 TEST_CASE ("Controller: a fade across the loop reaches the song that is playing")
@@ -638,10 +621,6 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
     CHECK (controller.liveSlot() == 0);
     controller.stop();
     runAudio (*rig.host, 0.05);
-
-    controller.setRecording (true);
-    CHECK (! controller.removeSlot (0));
-    controller.setRecording (false);
 
     // And it is kept with the song.
     rig.stop();
@@ -720,11 +699,6 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
     CHECK (controller.slotTone (0)->id != second);
     CHECK (controller.slotTone (0)->name == controller.slotTone (3)->name + " copy");
     CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);
-
-    controller.setRecording (true);
-    CHECK (! controller.moveSlot (3, 2));
-    CHECK (! controller.duplicateSlot (3, 2));
-    controller.setRecording (false);
 }
 
 TEST_CASE ("Controller: when a song plays through, the next one is lined up")
@@ -826,51 +800,7 @@ TEST_CASE ("Controller: a song answers to the program change it was imported wit
     CHECK (rig.controller->programFor (2) == 1);     // back to the import's
 }
 
-TEST_CASE ("Controller: tone changes played during a recording pass are saved with the song")
-{
-    Rig rig;
-    auto& controller = *rig.controller;
-    controller.setRecordGrid (1.0);
-
-    controller.setRecording (true);
-    CHECK (controller.isRecording());
-    runAudio (*rig.host, 0.1);
-    CHECK (controller.songData().switches.empty());  // armed, waiting for playback
-
-    controller.padTapped (0.0);
-    runAudio (*rig.host, 1.1);                       // a little past beat 2
-    controller.selectSlot (2);
-    runAudio (*rig.host, 1.0);                       // a little past beat 4
-    controller.selectSlot (1);
-    runAudio (*rig.host, 0.6);
-    controller.stop();
-    runAudio (*rig.host, 0.2);
-
-    CHECK (! controller.isRecording());
-    const auto& switches = controller.songData().switches;
-    REQUIRE (switches.size() == 3);
-    CHECK_NEAR (switches[0].beat, 2.0, 1e-9);
-    CHECK (switches[0].slot == 2);
-    CHECK_NEAR (switches[1].beat, 4.0, 1e-9);
-    CHECK (switches[1].slot == 1);
-    CHECK (switches[2].slot == 0);                   // after the pass the song carries on as before
-
-    // Played back, the song switches tones by itself.
-    controller.play (0.0);
-    runAudio (*rig.host, 0.5);
-    CHECK (controller.liveSlot() == 0);
-    runAudio (*rig.host, 1.0);
-    CHECK (controller.liveSlot() == 2);
-    controller.stop();
-
-    // And it is on disk once the app closes.
-    rig.stop();
-    Library reopened (rig.temp.folder);
-    reopened.scan();
-    CHECK (reopened.loadUserData ("song-1").switches.size() == 3);
-}
-
-TEST_CASE ("Controller: a control moved during a pass becomes automation; otherwise it edits the tone")
+TEST_CASE ("Controller: a control moved by the player edits the tone, in the rack and in the library")
 {
     Rig rig;
     auto& controller = *rig.controller;
@@ -878,25 +808,21 @@ TEST_CASE ("Controller: a control moved during a pass becomes automation; otherw
     const float original = controller.slotTone (0)->get ("amp.gain");
     const float masterBefore = controller.slotTone (0)->get ("amp.master");
 
-    // Not recording: the tone itself changes, in the rack and in the library.
     controller.moveControl (0, "amp.gain", 0.9f);
     CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.9, 1e-6);
     CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.gain"), 0.9, 1e-6);
     CHECK (controller.songData().lanes.empty());
 
-    // Recording: the tone is left alone and the move is written into the song.
-    controller.setRecording (true);
+    // Even while the song plays, it is the tone that changes, not the song.
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.moveControl (0, "amp.master", 0.8f);
     runAudio (*rig.host, 0.6);
     controller.stop();
     runAudio (*rig.host, 0.2);
-
-    CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), masterBefore, 1e-6);
-    const auto* lane = controller.songData().findLane (0, "amp.master");
-    REQUIRE (lane != nullptr);
-    CHECK_NEAR (guitarrero::valueAt (lane->points, 1.5, 0.6f, false), 0.8, 1e-6);
+    CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), 0.8, 1e-6);
+    CHECK (masterBefore != 0.8f);
+    CHECK (controller.songData().lanes.empty());
 
     // The edited tone is written to disk when the app closes.
     rig.stop();
@@ -1649,17 +1575,15 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
     CHECK_NEAR (rig.library->findTone ("metalcore-lead")->get ("delay.mix"), 0.22, 1e-6);
     CHECK (controller.songData().lanes.empty());
 
-    // During a recording pass the same move is written into the song.
-    controller.setRecording (true);
+    // Moved while the song plays, it is still a performance: nothing is written into the song.
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.setModPosition (0, 1.0f);
     runAudio (*rig.host, 0.6);
     controller.stop();
     runAudio (*rig.host, 0.2);
-    const auto* lane = controller.songData().findLane (0, "delay.mix");
-    REQUIRE (lane != nullptr);
-    CHECK_NEAR (guitarrero::valueAt (lane->points, 1.5, 0.22f, false), 0.5, 1e-6);
+    CHECK (controller.songData().lanes.empty());
+    CHECK_NEAR (rig.library->findTone ("metalcore-lead")->get ("delay.mix"), 0.22, 1e-6);
 
     // An empty slot, a tone without a mod control, and nonsense slots have no strip.
     controller.assignTone (3, {});
@@ -1727,18 +1651,16 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     controller.handleController (1, 127, 64);
     controller.setTuning (false);
 
-    // Moved during a recording pass, the pedal is written into the song.
+    // Moved while the song plays, the pedal is a performance too: the song gets no lane.
     controller.setExpressionController (11);
     controller.selectSlot (0);
-    controller.setRecording (true);
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.handleController (1, 11, 127);
     runAudio (*rig.host, 0.6);
     controller.stop();
     runAudio (*rig.host, 0.2);
-    REQUIRE (controller.songData().findLane (0, "delay.mix") != nullptr);
-    CHECK_NEAR (guitarrero::valueAt (controller.songData().findLane (0, "delay.mix")->points, 1.6, 0.22f, false), 0.5, 1e-6);
+    CHECK (controller.songData().findLane (0, "delay.mix") == nullptr);
 }
 
 TEST_CASE ("Controller: a control given to an LFO in the tone builder moves at once, and stops when taken off")

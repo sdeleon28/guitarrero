@@ -101,7 +101,7 @@ public:
             controller->onSaved = [this] { if (sync != nullptr) sync->syncSoon(); };
             sync->setAutoSync (true, [this]
             {
-                return controller != nullptr && ! controller->isPlaying() && ! controller->isRecording()
+                return controller != nullptr && ! controller->isPlaying() && ! controller->isTakeRecording()
                        && controller->mode() == Controller::Mode::practice;
             });
         }
