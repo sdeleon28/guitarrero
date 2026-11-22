@@ -168,6 +168,14 @@ void copySlot (SongUserData& data, int from, int to, const std::string& toneId);
 /// left at full everywhere is empty.
 std::vector<AutomationPoint> fadeStretch (const std::vector<AutomationPoint>& existing, BeatRange range, float from, float to);
 
+/// Copies what the song does across a stretch onto another of the same length
+/// that starts at beat `to`: which tone plays, every automation lane and the
+/// guitar's volume. What the other stretch had is replaced; before and after it
+/// the song does as it did. The two may overlap. baseOf gives a lane's value
+/// where it has no points, which is its tone's own setting.
+void copyStretch (SongUserData& data, BeatRange from, double to,
+                  const std::function<float (const AutomationLane&)>& baseOf);
+
 /// Whether the guitar's volume already goes in a straight line across a stretch,
 /// from one position at its start to another at its end.
 bool fadesAcross (const std::vector<AutomationPoint>& points, BeatRange range, float from, float to) noexcept;

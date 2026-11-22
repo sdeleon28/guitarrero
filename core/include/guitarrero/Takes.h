@@ -134,4 +134,11 @@ bool parseSongTakes (const std::string& text, SongTakes& takes);
 bool renderComp (AudioClip& reference, const TakeGroup& group,
                  const std::vector<std::shared_ptr<const AudioClip>>& takes, double framesPerBeat);
 
+/// Copies what the song's reference take (frame 0 on beat 0) holds across a stretch
+/// onto another of the same length that starts at beat `to`, crossfaded over a few
+/// milliseconds into what is there at either end. The two may overlap. Past the end
+/// of the take the stretch is silence; a take too short for the copy grows to fit it.
+/// Returns false when nothing could be written.
+bool copyTakeStretch (AudioClip& reference, BeatRange from, double to, double framesPerBeat);
+
 } // namespace guitarrero

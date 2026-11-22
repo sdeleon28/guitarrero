@@ -350,4 +350,44 @@ bool renderComp (AudioClip& reference, const TakeGroup& group,
     return true;
 }
 
+bool copyTakeStretch (AudioClip& reference, BeatRange from, double to, double framesPerBeat)
+{
+    if (reference.channels != 1 || ! reference.isFloat() || framesPerBeat <= 0.0 || to < 0.0)
+        return false;
+
+    const auto frameOf = [framesPerBeat] (double beat) { return std::max<std::int64_t> (0, std::llround (beat * framesPerBeat)); };
+    const std::int64_t sourceStart = frameOf (from.start), length = frameOf (from.end) - sourceStart;
+    const std::int64_t start = frameOf (to), end = start + length;
+    if (length <= 0)
+        return false;
+
+    // Taken out first, so a copy that overlaps its source reads it as it was.
+    std::vector<float> source ((size_t) length, 0.0f);
+    for (std::int64_t i = 0; i < length; ++i)
+        if (sourceStart + i < (std::int64_t) reference.pcmFloat.size())
+            source[(size_t) i] = reference.pcmFloat[(size_t) (sourceStart + i)];
+
+    if ((std::int64_t) reference.pcmFloat.size() < end)
+        reference.pcmFloat.resize ((size_t) end, 0.0f);
+    float* const out = reference.pcmFloat.data();
+
+    // What the song had just inside either end, to fade from and back to.
+    const auto fade = std::max<std::int64_t> (1, std::llround (crossfadeSeconds * reference.sampleRate));
+    const auto edge = std::min (fade, length / 2);
+    const std::vector<float> before (out + start, out + start + edge);
+    const std::vector<float> after (out + end - edge, out + end);
+
+    std::copy (source.begin(), source.end(), out + start);
+    for (std::int64_t i = 0; i < edge; ++i)
+    {
+        const float in = (float) (((double) i + 0.5) / (double) edge);
+        out[start + i] = before[(size_t) i] + in * (out[start + i] - before[(size_t) i]);
+
+        const float stay = (float) (((double) (edge - i) - 0.5) / (double) edge);
+        const auto f = end - edge + i;
+        out[f] = after[(size_t) i] + stay * (out[f] - after[(size_t) i]);
+    }
+    return true;
+}
+
 } // namespace guitarrero

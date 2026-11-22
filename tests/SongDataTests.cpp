@@ -698,3 +698,59 @@ TEST_CASE ("SongData: automation recorded before tones became chains is converte
     CHECK (written.find ("delay.mix") != std::string::npos);
     CHECK (written.find ("delayMix") == std::string::npos);
 }
+
+TEST_CASE ("SongData: a stretch is copied onto another with its tones, automation and volume")
+{
+    SongUserData data;
+    // Slot 0 up to beat 4, slot 1 from 4, slot 2 from 6, slot 0 again from 8; slot 3 at 13.
+    data.switches = { { 4.0, 1 }, { 6.0, 2 }, { 8.0, 0 }, { 13.0, 3 } };
+    data.lanes = { { 0, "delay.mix", { { 0.0, 0.2f }, { 4.0, 0.2f }, { 8.0, 1.0f }, { 10.0, 0.0f } } },
+                   { 1, "delay.on", { { 5.0, 0.0f } } } };
+    data.volume = fadeStretch ({}, { 4.0, 8.0 }, 0.0f, fullVolume);
+    const auto baseOf = [] (const AutomationLane& lane) { return lane.param == "delay.on" ? 1.0f : 0.5f; };
+
+    SongUserData copied = data;
+    copyStretch (copied, { 4.0, 8.0 }, 12.0, baseOf);
+
+    // The tones go as they went across the stretch, and after it as they did before.
+    CHECK (slotAt (copied.switches, 11.0) == 0);
+    CHECK (slotAt (copied.switches, 12.0) == 1);
+    CHECK (slotAt (copied.switches, 13.5) == 1);    // the switch to slot 3 that was there is gone
+    CHECK (slotAt (copied.switches, 14.0) == 2);
+    CHECK (slotAt (copied.switches, 16.0) == 3);    // what the song did at 16 before
+    CHECK (slotAt (copied.switches, 5.0) == 1);     // the source untouched
+
+    // A gliding lane glides the same way, and returns to what it did after.
+    const auto& mix = copied.lanes[0].points;
+    CHECK_NEAR (valueAt (mix, 11.0, 0.5f, false), 0.0, 1.0e-6);
+    CHECK_NEAR (valueAt (mix, 12.0, 0.5f, false), 0.2, 1.0e-6);
+    CHECK_NEAR (valueAt (mix, 14.0, 0.5f, false), 0.6, 1.0e-6);
+    CHECK_NEAR (valueAt (mix, 15.99, 0.5f, false), 1.0, 0.01);
+    CHECK_NEAR (valueAt (mix, 16.0, 0.5f, false), 0.0, 1.0e-6);
+    CHECK_NEAR (valueAt (mix, 6.0, 0.5f, false), 0.6, 1.0e-6);
+
+    // A block's switch steps where it stepped, starting from the tone's own setting.
+    const auto& on = copied.lanes[1].points;
+    CHECK (valueAt (on, 12.5, 1.0f, true) == 1.0f);
+    CHECK (valueAt (on, 13.0, 1.0f, true) == 0.0f);
+    CHECK (valueAt (on, 16.5, 1.0f, true) == 0.0f);
+
+    // The guitar's volume fades in across the copy too, and is at full around it.
+    CHECK_NEAR (valueAt (copied.volume, 11.0, fullVolume, false), 1.0, 1.0e-6);
+    CHECK_NEAR (valueAt (copied.volume, 12.0, fullVolume, false), 0.0, 1.0e-6);
+    CHECK_NEAR (valueAt (copied.volume, 14.0, fullVolume, false), 0.5, 1.0e-6);
+    CHECK_NEAR (valueAt (copied.volume, 16.0, fullVolume, false), 1.0, 1.0e-6);
+
+    // Copied over itself, half a stretch on, it reads the stretch as it was.
+    SongUserData overlapping = data;
+    copyStretch (overlapping, { 4.0, 8.0 }, 6.0, baseOf);
+    CHECK (slotAt (overlapping.switches, 5.0) == 1);
+    CHECK (slotAt (overlapping.switches, 7.0) == 1);
+    CHECK (slotAt (overlapping.switches, 9.0) == 2);
+    CHECK (slotAt (overlapping.switches, 10.0) == 0);
+
+    // An empty stretch changes nothing.
+    SongUserData untouched = data;
+    copyStretch (untouched, { 4.0, 4.0 }, 12.0, baseOf);
+    CHECK (untouched.switches.size() == data.switches.size());
+}

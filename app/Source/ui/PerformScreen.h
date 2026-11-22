@@ -59,6 +59,14 @@ public:
     bool isSelectingRange() const noexcept { return selectingRange; }
     std::function<void()> onRangeChosen;
 
+    /// While on, a press on a pad shows where a copy of the range would start, and
+    /// follows the finger: letting go copies it there, letting go off the pads does
+    /// nothing. Cmd-dragging a pad of the range does the same, carrying the range
+    /// by that pad. Either way it is decided only when the finger comes up.
+    void setPickingCopy (bool shouldPick);
+    bool isPickingCopy() const noexcept { return pickingCopy; }
+    std::function<void (double startBeat)> onCopyTo;
+
     /// Lights up a stretch for a moment, to show something just happened to it.
     void flash (guitarrero::BeatRange range);
 
@@ -109,6 +117,12 @@ private:
 
     bool selectingRange = false;
     int rangeAnchor = -1;
+
+    // A copy of the range being placed: over which pad, and how far into the range it was grabbed.
+    bool pickingCopy = false, copying = false;
+    int copyOver = -1;
+    double copyGrabbedAt = 0.0;
+    guitarrero::BeatRange copyTarget() const;
 
     // A press on a pad: a tap when let go where it went down, a level when dragged up or
     // down, the pad's takes when held still.
@@ -200,6 +214,10 @@ private:
     /// Asks, then settles the takes in a stretch as they sound.
     void commitTakes (guitarrero::BeatRange stretch);
 
+    /// Copies the range onto the bars that start at a beat, asking first when loops
+    /// with takes there would be committed.
+    void copyRange (double startBeat);
+
     Controller& controller;
     std::function<void()> showMix;
 
@@ -217,6 +235,7 @@ private:
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
     HoldButton fadeInButton, fadeOutButton;     // shown while a range is picked
     juce::TextButton commitButton { "Commit" }; // shown while the range has takes in it
+    juce::TextButton copyButton { "Copy" };     // shown while a range is picked
 
     bool editing = false;
     std::string shownTakesSong;

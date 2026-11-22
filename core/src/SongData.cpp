@@ -551,4 +551,51 @@ bool fadesAcross (const std::vector<AutomationPoint>& points, BeatRange range, f
         && std::fabs (valueArriving (points, range.end, fullVolume) - to) < near;
 }
 
+void copyStretch (SongUserData& data, BeatRange from, double to,
+                  const std::function<float (const AutomationLane&)>& baseOf)
+{
+    const double length = from.end - from.start;
+    if (length <= 0.0 || to < 0.0)
+        return;
+    const BeatRange target { to, to + length };
+    const double shift = to - from.start;
+    const auto inside = [&from] (double beat) { return beat > from.start && beat < from.end; };
+
+    // Which tone plays: the one live at the start of the stretch, then its switches.
+    {
+        std::vector<ToneSwitch> performed;
+        for (const auto& s : data.switches)
+            if (inside (s.beat))
+                performed.push_back ({ s.beat + shift, s.slot });
+        data.switches = commitSwitchPass (data.switches, target, slotAt (data.switches, from.start), performed);
+    }
+
+    // A lane as it goes across the stretch: from its value at the start, through its
+    // points, to the value it arrives at the end with.
+    const auto pass = [&] (const std::vector<AutomationPoint>& points, float base, bool isSwitch)
+    {
+        std::vector<AutomationPoint> performed { { target.start, valueAt (points, from.start, base, isSwitch) } };
+        for (const auto& p : points)
+            if (inside (p.beat))
+                performed.push_back ({ p.beat + shift, p.value });
+
+        const auto atOrAfter = std::lower_bound (points.begin(), points.end(), from.end,
+                                                 [] (const AutomationPoint& p, double b) { return p.beat < b; });
+        const float arriving = isSwitch ? (atOrAfter == points.begin() ? base : (atOrAfter - 1)->value)
+                                        : valueArriving (points, from.end, base);
+        performed.push_back ({ target.end, arriving });
+        return commitLanePass (points, target, performed, base, isSwitch);
+    };
+
+    for (auto& lane : data.lanes)
+        if (! lane.points.empty())
+            lane.points = pass (lane.points, baseOf ? baseOf (lane) : 0.0f, isSwitchKey (lane.param));
+
+    if (! data.volume.empty())
+    {
+        data.volume = pass (data.volume, fullVolume, false);
+        dropRedundantPoints (data.volume, fullVolume);
+    }
+}
+
 } // namespace guitarrero

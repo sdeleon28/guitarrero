@@ -286,3 +286,52 @@ TEST_CASE ("Takes: a comp is written into the reference take, crossfaded where t
     CHECK (shorter.pcmFloat.size() == (size_t) (6 * beat));
     CHECK (shorter.pcmFloat[(size_t) (3 * beat)] == 0.9f);
 }
+
+TEST_CASE ("Takes: a stretch of the reference take is copied onto another, crossfaded at its ends")
+{
+    const double beat = 4800.0;     // frames per beat at 48 kHz and 600 bpm, to keep things short
+    const auto fade = (std::int64_t) std::llround (0.005 * 48000.0);
+
+    // Beats 0-2 hold 0.9, beats 2-8 hold 0.5.
+    AudioClip take;
+    take.pcmFloat.assign ((size_t) (8 * beat), 0.5f);
+    std::fill (take.pcmFloat.begin(), take.pcmFloat.begin() + (std::ptrdiff_t) (2 * beat), 0.9f);
+
+    REQUIRE (copyTakeStretch (take, { 0.0, 2.0 }, 4.0, beat));
+    const auto& t = take.pcmFloat;
+    CHECK (t.size() == (size_t) (8 * beat));
+    CHECK (t[(size_t) (5 * beat)] == 0.9f);                     // the copy
+    CHECK (t[(size_t) (1 * beat)] == 0.9f);                     // the source, untouched
+    CHECK (t[(size_t) (3 * beat)] == 0.5f);                     // around it as it was
+    CHECK (t[(size_t) (7 * beat)] == 0.5f);
+    CHECK (t[(size_t) (4 * beat)] > 0.5f);                      // faded in from the song...
+    CHECK (t[(size_t) (4 * beat)] < 0.52f);
+    CHECK (t[(size_t) (4 * beat + fade)] == 0.9f);
+    CHECK (t[(size_t) (6 * beat - 1)] > 0.5f);                  // ...and back out to it
+    CHECK (t[(size_t) (6 * beat - 1)] < 0.52f);
+    CHECK (t[(size_t) (6 * beat)] == 0.5f);
+
+    // Overlapping its source, the copy reads the source as it was.
+    AudioClip ramp;
+    for (int i = 0; i < 8; ++i)
+        ramp.pcmFloat.insert (ramp.pcmFloat.end(), (size_t) beat, 0.1f * (float) i);
+    REQUIRE (copyTakeStretch (ramp, { 0.0, 4.0 }, 2.0, beat));
+    CHECK_NEAR (ramp.pcmFloat[(size_t) (3.5 * beat)], 0.1, 1.0e-6);
+    CHECK_NEAR (ramp.pcmFloat[(size_t) (5.5 * beat)], 0.3, 1.0e-6);
+    CHECK_NEAR (ramp.pcmFloat[(size_t) (6.5 * beat)], 0.6, 1.0e-6);
+
+    // Past the end of the take the copy carries silence, and the take grows to fit it.
+    AudioClip shorter;
+    shorter.pcmFloat.assign ((size_t) (3 * beat), 0.7f);
+    REQUIRE (copyTakeStretch (shorter, { 2.0, 4.0 }, 6.0, beat));
+    CHECK (shorter.pcmFloat.size() == (size_t) (8 * beat));
+    CHECK (shorter.pcmFloat[(size_t) (6.5 * beat)] == 0.7f);
+    CHECK (shorter.pcmFloat[(size_t) (7.5 * beat)] == 0.0f);
+
+    // An empty stretch, or a take that is not a mono float one, is left alone.
+    CHECK ((! copyTakeStretch (take, { 3.0, 3.0 }, 5.0, beat)));
+    AudioClip stereo;
+    stereo.channels = 2;
+    stereo.pcmFloat.assign ((size_t) (16 * beat), 0.0f);
+    CHECK ((! copyTakeStretch (stereo, { 0.0, 2.0 }, 4.0, beat)));
+}

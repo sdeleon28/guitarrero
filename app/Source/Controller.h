@@ -138,6 +138,14 @@ public:
     /// does as it did. Returns whether the song now does so.
     bool setVolumeAcross (guitarrero::BeatRange range, float position);
 
+    /// Copies what the range does onto the stretch of the same length that starts at
+    /// a beat: which tone plays, the automation, the guitar's volume and the reference
+    /// take, crossfaded into what is there at either end. What the stretch had is
+    /// replaced, and loop takes in it are committed first, as recording over them
+    /// would. Cut short at the end of the song; not while a take records. Returns
+    /// the stretch written, empty when nothing was.
+    guitarrero::BeatRange copyRangeTo (double beat);
+
     // --- tones ---------------------------------------------------------------
     int liveSlot() const noexcept;
     void selectSlot (int slot);

@@ -24,7 +24,15 @@ library of songs, setlists and tones in sync.
   or down across it, read in dB as you go; dragging any pad of the range sets
   the whole range at once. Loop turns going round the range on and off, and
   a bar along the top of its pads shows it is on; none of the above needs
-  it. The space bar plays and stops.
+  it. Copy, beside Range, puts the range onto other bars: tap it, then
+  press the pad the copy should start on. Where it would land is outlined
+  and follows the finger, and it is copied only when the finger comes up
+  (off the pads, nothing is). On the Mac, Cmd-drag a pad of the range to
+  carry the range by it. The copy takes the tones, the automation, the
+  fades and the reference take, crossfaded at its ends, in place of what
+  the bars had; loops with takes there are committed first. On a phone the
+  zoom buttons step aside while a range is picked. The space bar plays
+  and stops.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Drag a tone onto another letter to move it there (the
   two swap if both are taken), or Cmd-drag to put a copy of it there, a tone

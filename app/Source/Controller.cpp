@@ -594,6 +594,49 @@ float Controller::volumeAt (guitarrero::BeatRange range) const noexcept
     return guitarrero::valueAt (currentData.volume, range.start, guitarrero::fullVolume, false);
 }
 
+guitarrero::BeatRange Controller::copyRangeTo (double beat)
+{
+    const auto range = currentRange;
+    if (! hasSong() || range.isEmpty() || takeArmed || beat < 0.0 || std::abs (beat - range.start) < 1.0e-9)
+        return {};
+    const guitarrero::BeatRange target { beat, std::min (beat + (range.end - range.start), currentSong.lengthBeats) };
+    if (target.isEmpty())
+        return {};
+    const guitarrero::BeatRange from { range.start, range.start + (target.end - target.start) };
+
+    // Loop takes where the copy lands are settled as they sound, as recording over them would be.
+    commitTakes (target);
+
+    editSongData ([&] (guitarrero::SongUserData& data)
+    {
+        guitarrero::copyStretch (data, from, target.start, [this] (const guitarrero::AutomationLane& lane)
+        {
+            const auto* tone = slotTone (lane.slot);
+            return tone != nullptr ? tone->get (lane.param) : 0.0f;
+        });
+    });
+
+    // The take is copied into a copy of it, which then takes the place of the one being played.
+    const auto current = host.session().take();
+    if (current != nullptr && current->isFloat() && current->channels == 1)
+    {
+        auto next = std::make_shared<guitarrero::AudioClip> (*current);
+        if (guitarrero::copyTakeStretch (*next, from, target.start, next->sampleRate * 60.0 / currentSong.bpm))
+        {
+            host.session().setTake (next);
+            saveReferenceTake();
+            if (onSaved)
+                onSaved();
+        }
+    }
+
+    // Standing in the copy, its tone is heard at once rather than at the next play.
+    if (target.contains (position()) && ! currentData.switches.empty())
+        host.session().selectSlot (guitarrero::slotAt (currentData.switches, position()));
+    sendChangeMessage();
+    return target;
+}
+
 bool Controller::setVolumeAcross (guitarrero::BeatRange range, float position)
 {
     if (! hasSong() || range.isEmpty())

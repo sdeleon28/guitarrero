@@ -340,6 +340,23 @@ void PadGrid::setSelectingRange (bool shouldSelect)
     repaint();
 }
 
+void PadGrid::setPickingCopy (bool shouldPick)
+{
+    pickingCopy = shouldPick && ! controller.range().isEmpty();
+    copying = false;
+    copyOver = -1;
+    repaint();
+}
+
+guitarrero::BeatRange PadGrid::copyTarget() const
+{
+    const auto range = controller.range();
+    if (! copying || copyOver < 0 || copyOver >= (int) pads.size() || range.isEmpty())
+        return {};
+    const double start = juce::jmax (0.0, pads[(size_t) copyOver].startBeat - copyGrabbedAt);
+    return { start, juce::jmin (start + (range.end - range.start), controller.song().lengthBeats) };
+}
+
 void PadGrid::resized()
 {
     const int count = (int) pads.size();
@@ -596,6 +613,19 @@ void PadGrid::paint (juce::Graphics& g)
             }
         }
 
+        // Where a copy of the range would land, while it is being placed.
+        if (copying)
+        {
+            const auto target = copyTarget();
+            if (! target.isEmpty() && pad.endBeat > target.start + 1.0e-6 && pad.startBeat < target.end - 1.0e-6)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.25f));
+                g.fillRoundedRectangle (bounds, radius);
+                g.setColour (theme::active);
+                g.drawRoundedRectangle (bounds.reduced (1.0f), radius, 2.5f);
+            }
+        }
+
         const bool pendingSeek = i == shownPendingPad && pulse;
         const bool anchor = selectingRange && i == rangeAnchor && pulse;
         if (pendingSeek || anchor)
@@ -649,6 +679,20 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
     if (index < 0)
         return;
 
+    // Placing a copy of the range: after Copy, wherever the finger goes down; with Cmd, by a pad of the range.
+    const auto range = controller.range();
+    const auto& pressed = pads[(size_t) index];
+    const bool grabbed = e.mods.isCommandDown() && ! range.isEmpty() && ! selectingRange
+                         && pressed.startBeat >= range.start - 1.0e-6 && pressed.endBeat <= range.end + 1.0e-6;
+    if (pickingCopy || grabbed)
+    {
+        copying = true;
+        copyOver = index;
+        copyGrabbedAt = pickingCopy ? 0.0 : pressed.startBeat - range.start;
+        repaint();
+        return;
+    }
+
     if (! selectingRange)
     {
         pressedPad = index;     // played when let go, unless it turns into a drag or is held
@@ -673,6 +717,17 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
 
 void PadGrid::mouseDrag (const juce::MouseEvent& e)
 {
+    if (copying)
+    {
+        const int over = padAtPoint (e.getPosition());
+        if (over != copyOver)
+        {
+            copyOver = over;
+            repaint();
+        }
+        return;
+    }
+
     if (pressedPad < 0 || pressedPad >= (int) pads.size())
         return;
 
@@ -730,6 +785,20 @@ void PadGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
 
 void PadGrid::mouseUp (const juce::MouseEvent&)
 {
+    if (copying)
+    {
+        const auto target = copyTarget();
+        const bool moved = std::abs (target.start - controller.range().start) > 1.0e-6;
+        pickingCopy = copying = false;
+        copyOver = -1;
+        repaint();
+        if (! target.isEmpty() && moved && onCopyTo)
+            onCopyTo (target.start);
+        else if (onHint)
+            onHint ("Nothing copied");
+        return;
+    }
+
     const int index = pressedPad;
     pressedPad = -1;
     if (pressHeld)
@@ -881,6 +950,18 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     commitButton.onClick = [this] { commitTakes (controller.range()); };
     addChildComponent (commitButton);
 
+    // Copy: tap it, then press the pad the copy starts on, sliding to correct; it is
+    // copied when the finger comes up. Tapped again while placing, it gives up.
+    copyButton.onClick = [this]
+    {
+        grid.setPickingCopy (! grid.isPickingCopy());
+        if (grid.isPickingCopy())
+            notify ("Press the pad the copy starts on, slide to correct, let go to copy");
+        refresh();
+    };
+    addChildComponent (copyButton);
+    grid.onCopyTo = [this] (double startBeat) { copyRange (startBeat); };
+
     // With a range picked, holding a fade draws it across those bars on the guitar's volume.
     for (auto* button : { &fadeInButton, &fadeOutButton })
     {
@@ -988,6 +1069,39 @@ void PerformScreen::giveRangeTo (int slot)
         notify (bars.substring (0, 1).toUpperCase() + bars.substring (1) + (first == last ? " is" : " are") + " silent now");
     else
         notify (juce::String (slotLetters[slot]) + " now plays " + bars + "; hold it again to silence them");
+}
+
+void PerformScreen::copyRange (double startBeat)
+{
+    const auto from = controller.range();
+    const auto copy = [this, from, startBeat]
+    {
+        const auto written = controller.copyRangeTo (startBeat);
+        if (written.isEmpty())
+        {
+            notify ("Nothing copied");
+            return;
+        }
+        // Shown at once rather than when the change message comes round.
+        grid.rebuild();
+        grid.flash (written);
+        refresh();
+        const auto& song = controller.song();
+        notify (barsOf (song, from).substring (0, 1).toUpperCase() + barsOf (song, from).substring (1)
+                + " copied onto " + barsOf (song, written));
+    };
+
+    // Loops with takes where the copy lands are committed first, which deletes the takes they do not play.
+    const guitarrero::BeatRange target { startBeat, startBeat + (from.end - from.start) };
+    if (! controller.hasTakesIn (target))
+    {
+        copy();
+        return;
+    }
+    juce::Component::SafePointer<PerformScreen> safe (this);
+    ui::confirm ("Copy over the takes in " + barsOf (controller.song(), target) + "?",
+                 "Each loop with takes there is committed first: it keeps what it plays now, and the takes it does not play are deleted.",
+                 "Copy", [safe, copy] { if (safe != nullptr) copy(); });
 }
 
 void PerformScreen::commitTakes (guitarrero::BeatRange stretch)
@@ -1194,13 +1308,17 @@ void PerformScreen::refresh()
     fadeInButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::in), juce::dontSendNotification);
     fadeOutButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::out), juce::dontSendNotification);
     const bool showCommit = showFades && controller.hasTakesIn (controller.range());
+    copyButton.setToggleState (grid.isPickingCopy(), juce::dontSendNotification);
     if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != controller.hasRange()
-        || commitButton.isVisible() != showCommit)
+        || commitButton.isVisible() != showCommit || copyButton.isVisible() != showFades)
     {
         fadeInButton.setVisible (showFades);
         fadeOutButton.setVisible (showFades);
         commitButton.setVisible (showCommit);
+        copyButton.setVisible (showFades);
         clearRangeButton.setVisible (controller.hasRange());
+        if (! showFades)
+            grid.setPickingCopy (false);
         resized();
     }
 
@@ -1234,6 +1352,8 @@ void PerformScreen::tick()
 {
     grid.tick();
     modStrip.tick();
+    if (copyButton.getToggleState() != grid.isPickingCopy())
+        copyButton.setToggleState (grid.isPickingCopy(), juce::dontSendNotification);
     inputMeter.setLevel (controller.session().rack().readInputPeak());
     outputMeter.setLevel (controller.session().readOutputPeak());
 
@@ -1296,10 +1416,24 @@ void PerformScreen::resized()
     top.removeFromRight (12);
     modeSwitch.setBounds (top.removeFromRight (234).withHeight (controlHeight));
     top.removeFromRight (12);
-    zoomInButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
-    top.removeFromRight (4);
-    zoomOutButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
-    top.removeFromRight (12);
+
+    // On a phone, the range's buttons need the room the zoom has: it steps aside while they are up.
+    const int rangeWidth = 70 + 12 + (clearRangeButton.isVisible() ? 34 : 0) + (copyButton.isVisible() ? 68 : 0);
+    const bool zoomFits = top.getWidth() - rangeWidth >= 34 + 4 + 34 + 12;
+    zoomInButton.setVisible (zoomFits);
+    zoomOutButton.setVisible (zoomFits);
+    if (zoomFits)
+    {
+        zoomInButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
+        top.removeFromRight (4);
+        zoomOutButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
+        top.removeFromRight (12);
+    }
+    if (copyButton.isVisible())
+    {
+        copyButton.setBounds (top.removeFromRight (64).withHeight (controlHeight));
+        top.removeFromRight (4);
+    }
     if (clearRangeButton.isVisible())
     {
         clearRangeButton.setBounds (top.removeFromRight (30).withHeight (controlHeight));

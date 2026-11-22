@@ -1307,6 +1307,64 @@ TEST_CASE ("Controller: with a range and the loop off, a recording punches in an
     CHECK (pumpUntil ([&] { return rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac").existsAsFile(); }, 5000));
 }
 
+TEST_CASE ("Controller: the range is copied onto other bars with its tones, automation and recorded guitar")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setMode (Controller::Mode::playback);
+
+    // A quiet take of the whole song, then bars 3 and 4 louder, played by slot 2.
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0 + 15.5, 0.01f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 9.0, 0.2f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    REQUIRE (controller.giveRangeTo (2));
+    REQUIRE (controller.fadeRange (Controller::Fade::in));
+
+    // Not while a take records, and not onto itself.
+    controller.setTakeRecording (true);
+    CHECK (controller.copyRangeTo (20.0).isEmpty());
+    controller.setTakeRecording (false);
+    CHECK (controller.copyRangeTo (8.0).isEmpty());
+
+    const auto written = controller.copyRangeTo (20.0);
+    CHECK_NEAR (written.start, 20.0, 1e-9);
+    CHECK_NEAR (written.end, 28.0, 1e-9);
+    CHECK_NEAR (controller.range().start, 8.0, 1e-9);           // the range stays, to be copied again
+
+    const auto& data = controller.songData();
+    CHECK (guitarrero::slotAt (data.switches, 19.9) == 0);
+    CHECK (guitarrero::slotAt (data.switches, 20.0) == 2);
+    CHECK (guitarrero::slotAt (data.switches, 28.0) == 0);
+    CHECK (guitarrero::fadesAcross (data.volume, { 20.0, 28.0 }, 0.0f, guitarrero::fullVolume));
+
+    auto take = controller.session().take();
+    REQUIRE (take != nullptr);
+    CHECK (takeLevel (*take, 16.1, 19.9) < 0.01);
+    CHECK (takeLevel (*take, 20.1, 27.9) > 0.05);
+    CHECK (takeLevel (*take, 8.1, 15.9) > 0.05);                // the range itself as it was
+
+    // Cut short at the end of the song.
+    const auto last = controller.copyRangeTo (28.0);
+    CHECK_NEAR (last.end, controller.song().lengthBeats, 1e-9);
+
+    // Kept with the song, the recorded guitar too.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK (guitarrero::slotAt (reopened.loadUserData ("song-1").switches, 22.0) == 2);
+    const auto saved = reopened.loadTake ("song-1");
+    REQUIRE (saved != nullptr);
+    CHECK (takeLevel (*saved, 20.1, 27.9) > 0.05);
+}
+
 TEST_CASE ("Controller: with the loop on, each pass round the range is a take of its own, the newest playing")
 {
     Rig rig;
