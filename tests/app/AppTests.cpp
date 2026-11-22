@@ -1269,6 +1269,129 @@ TEST_CASE ("Controller: with a range and the loop off, a recording punches in an
     CHECK (pumpUntil ([&] { return rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac").existsAsFile(); }, 5000));
 }
 
+TEST_CASE ("Controller: with the loop on, each pass round the range is a take of its own, the newest playing")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto folder = rig.temp.folder.getChildFile ("songs/song-1/takes");
+    controller.setMode (Controller::Mode::playback);
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setLoopEnabled (true);
+    controller.setTakeRecording (true);
+    REQUIRE (controller.loopBeingRecorded() != nullptr);
+
+    // Two bars of count-in, three times round the two-bar loop, a little louder each time, and part of a fourth.
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0);
+    CHECK (controller.loopBeingRecorded()->currentPass() == 0);
+    runAudio (*rig.host, 4.0, 0.02f);
+    runAudio (*rig.host, 4.0, 0.05f);
+    CHECK (controller.loopBeingRecorded()->currentPass() == 1);     // just reaching the end of the second time round
+    REQUIRE (controller.loopBeingRecorded()->peaksOf (1) != nullptr);
+    CHECK (controller.loopBeingRecorded()->peaksOf (1)->peakBetween (0, 384000) > 0.04f);
+    runAudio (*rig.host, 4.0, 0.1f);
+    runAudio (*rig.host, 1.0, 0.2f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    // The three whole passes are a group, the last of them playing across the range.
+    CHECK (! controller.isTakeRecording());
+    CHECK (controller.loopBeingRecorded() == nullptr);
+    REQUIRE (controller.takes().groups.size() == 1);
+    const auto& group = controller.takes().groups[0];
+    CHECK (group.takes.size() == 3);
+    CHECK (group.takeAt (10.0) == 2);
+    CHECK (controller.hasTake());
+    auto take = controller.session().take();
+    REQUIRE (take != nullptr);
+    CHECK (takeLevel (*take, 8.1, 15.9) > 0.06);
+    CHECK (takeLevel (*take, 8.1, 15.9) < 0.08);
+    CHECK (takeLevel (*take, 0.0, 7.9) == 0.0);
+    CHECK (controller.peaksOfTake (group.takes[0]) != nullptr);
+    CHECK (pumpUntil ([&] { return folder.getChildFile ("loop-1-3.flac").existsAsFile(); }, 5000));
+    CHECK (folder.getChildFile ("takes.json").existsAsFile());
+    CHECK (folder.getChildFile ("loop-1-1.flac").existsAsFile());
+    CHECK (! folder.getChildFile ("loop-1-4.flac").existsAsFile());
+
+    // The first take for the first bar: heard there at once, the rest as it was.
+    REQUIRE (controller.chooseTake (0, { 8.0, 12.0 }, 0));
+    take = controller.session().take();
+    CHECK (takeLevel (*take, 8.1, 11.9) < 0.02);
+    CHECK (takeLevel (*take, 8.1, 11.9) > 0.01);
+    CHECK (takeLevel (*take, 12.1, 15.9) > 0.06);
+    CHECK (! controller.chooseTake (0, { 8.0, 12.0 }, 7));
+    CHECK (! controller.chooseTake (3, { 8.0, 12.0 }, 0));
+
+    // Saved a moment later, and found again when the song comes back.
+    CHECK (pumpUntil ([&] { return rig.library->loadTakeGroups ("song-1").groups[0].takesIn ({ 8.0, 16.0 }) == std::vector<int> { 0, 2 }; }, 5000));
+    controller.selectSong (1);
+    CHECK (controller.takes().groups.empty());
+    controller.selectSong (0);
+    REQUIRE (controller.takes().groups.size() == 1);
+    CHECK (pumpUntil ([&] { return controller.peaksOfTake ("loop-1-2.flac") != nullptr; }, 5000));
+    CHECK (pumpUntil ([&] { return controller.session().take() != nullptr; }, 5000));
+    CHECK (takeLevel (*controller.session().take(), 8.1, 11.9) < 0.02);
+
+    // Round the same loop again: more takes in the same group.
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setLoopEnabled (true);
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 8.0, 0.15f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    REQUIRE (controller.takes().groups.size() == 1);
+    CHECK (controller.takes().groups[0].takes.size() == 4);
+    CHECK (controller.takes().groups[0].takeAt (9.0) == 3);
+
+    // A punch over it settles the group as it sounds, and its takes go.
+    CHECK (pumpUntil ([&] { return folder.getChildFile ("loop-1-4.flac").existsAsFile(); }, 5000));
+    controller.setLoopEnabled (false);
+    controller.setRange ({ 12.0, 16.0 });
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 6.0, 0.3f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    CHECK (controller.takes().groups.empty());
+    CHECK (! folder.getChildFile ("loop-1-1.flac").existsAsFile());
+    CHECK (! folder.getChildFile ("loop-1-4.flac").existsAsFile());
+    CHECK (! folder.getChildFile ("takes.json").existsAsFile());
+    take = controller.session().take();
+    CHECK (takeLevel (*take, 8.1, 11.9) > 0.09);        // the last loop take, kept
+    CHECK (takeLevel (*take, 12.1, 15.9) > 0.2);        // the punch
+}
+
+TEST_CASE ("Controller: changing the range or the loop under an armed recording sets it up again")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setMode (Controller::Mode::playback);
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setTakeRecording (true);
+    CHECK (controller.loopBeingRecorded() == nullptr);
+
+    // Stopped, it stays armed, now going round the loop.
+    controller.setLoopEnabled (true);
+    CHECK (controller.isTakeRecording());
+    REQUIRE (controller.loopBeingRecorded() != nullptr);
+    CHECK (controller.loopBeingRecorded()->loop().start == 8.0);
+    controller.setRange ({ 4.0, 8.0 });
+    REQUIRE (controller.loopBeingRecorded() != nullptr);
+    CHECK (controller.loopBeingRecorded()->loop().start == 4.0);
+
+    // Playing, recording stops and what was recorded is kept.
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0 + 2.0 + 1.0, 0.05f);       // count-in, once round, and some
+    controller.setLoopEnabled (false);
+    CHECK (! controller.isTakeRecording());
+    CHECK (controller.isPlaying());
+    REQUIRE (controller.takes().groups.size() == 1);
+    CHECK (controller.takes().groups[0].takes.size() == 1);
+    controller.stop();
+    runAudio (*rig.host, 0.1);
+}
+
 TEST_CASE ("Controller: practice and playback load the backing, live plays the guitar alone")
 {
     Rig rig;

@@ -108,6 +108,11 @@ library of songs, setlists and tones in sync.
   else. The take's waveform is drawn across the pads, and grows on them as
   you record; the pads being written are ringed in red. Playback plays the
   take through the song's tones in place of the live input.
+- **Takes round a loop.** With the loop on, a recording goes round the range
+  into a take per pass, drawn on the loop's pads as it comes. The passes
+  that went all the way round are kept, the newest playing; recording round
+  the same loop again adds to them. Each pad of the loop shows the take it
+  plays (T3, or T1+3 where it changes partway).
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the

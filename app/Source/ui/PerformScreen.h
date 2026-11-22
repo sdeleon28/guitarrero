@@ -46,7 +46,9 @@ public:
 
 private:
     void commitLevel();
-    void drawWaveform (juce::Graphics&, juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour) const;
+    /// Draws a stretch of a waveform whose frame 0 is at originBeat.
+    void drawWaveform (juce::Graphics&, const guitarrero::TakePeaks&, double originBeat,
+                       juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour) const;
 
     juce::Rectangle<float> padBounds (int index) const;
     int padAtPoint (juce::Point<int> point) const;
@@ -86,6 +88,11 @@ private:
     std::shared_ptr<const guitarrero::TakePeaks> peaks;    // the take's waveform, as last drawn
     std::uint32_t shownPeaksVersion = 0;
     bool shownRecording = false;
+
+    // The pass of a loop being recorded, drawn over the loop's pads as it comes.
+    std::shared_ptr<const guitarrero::TakePeaks> passPeaks;
+    std::uint32_t shownPassVersion = 0;
+    int shownPass = -1;
 
     guitarrero::BeatRange flashed;
     juce::uint32 flashedAt = 0;
@@ -164,6 +171,8 @@ private:
     HoldButton fadeInButton, fadeOutButton;     // shown while a range is picked
 
     bool editing = false;
+    std::string shownTakesSong;
+    int shownTakeCount = 0;
     juce::String shownStatus, notice;
     juce::uint32 noticeUntil = 0;
 

@@ -14,6 +14,7 @@
 #include "SongData.h"
 #include "StemPlayer.h"
 #include "TakePeaks.h"
+#include "Takes.h"
 #include "ToneRack.h"
 #include "Transport.h"
 
@@ -149,6 +150,13 @@ public:
     void clearTakeWindow() noexcept;
     BeatRange takeWindow() const noexcept;
 
+    /// While set and recording, the guitar goes round a loop into takes of their
+    /// own, one per pass, instead of into the reference take, which is left as
+    /// it is. Setting another (or none) waits for the audio thread to finish
+    /// the block it is in, so once it returns the old one is the caller's alone.
+    void setLoopRecording (std::shared_ptr<LoopRecording> loop) noexcept { sharedLoop.set (std::move (loop)); }
+    std::shared_ptr<LoopRecording> loopRecording() const noexcept { return sharedLoop.get(); }
+
     /// While on, a click sounds on every beat before the start of the song, so a
     /// count-in from its first bar has something to count. It is not silenced by
     /// the kill switch, as the backing is not.
@@ -170,7 +178,14 @@ public:
     float readOutputPeak() noexcept { return outputPeak.exchange (0.0f, std::memory_order_relaxed); }
 
 private:
-    void processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take, TakePeaks* peaks,
+    struct Recording
+    {
+        AudioClip* take = nullptr;
+        TakePeaks* peaks = nullptr;
+        LoopRecording* loop = nullptr;
+    };
+
+    void processSpan (const Transport::Span& span, const CompiledAutomation* automation, const Recording& recording,
                       const float* input, float* outLeft, float* outRight) noexcept;
 
     ToneRack toneRack;
@@ -181,6 +196,7 @@ private:
     RtShared<const CompiledAutomation> sharedAutomation;
     RtShared<AudioClip> sharedTake;
     RtShared<TakePeaks> sharedPeaks;
+    RtShared<LoopRecording> sharedLoop;
 
     std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false }, guitarMuted { false };
     std::atomic<bool> countInClick { false };

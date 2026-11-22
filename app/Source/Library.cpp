@@ -428,9 +428,14 @@ std::shared_ptr<const guitarrero::StemSet> Library::loadStems (const guitarrero:
     return set;
 }
 
+juce::File Library::takesFolder (const std::string& songId) const
+{
+    return songFolder (songId).getChildFile ("takes");
+}
+
 juce::File Library::takeFile (const std::string& songId) const
 {
-    return songFolder (songId).getChildFile ("takes").getChildFile ("guitar.flac");
+    return takesFolder (songId).getChildFile ("guitar.flac");
 }
 
 bool Library::hasTake (const std::string& songId) const
@@ -445,12 +450,16 @@ std::shared_ptr<guitarrero::AudioClip> Library::loadTake (const std::string& son
 
 bool Library::saveTake (const std::string& songId, const guitarrero::AudioClip& take) const
 {
-    if (songId.empty() || ! take.isFloat() || take.pcmFloat.empty())
+    return ! songId.empty() && writeFlac (takeFile (songId), take);
+}
+
+bool Library::writeFlac (const juce::File& target, const guitarrero::AudioClip& take)
+{
+    if (! take.isFloat() || take.pcmFloat.empty() || take.channels != 1)
         return false;
 
-    const auto target = takeFile (songId);
     target.getParentDirectory().createDirectory();
-    const auto temp = target.getSiblingFile (".guitar.flac.part");
+    const auto temp = target.getSiblingFile ("." + target.getFileName() + ".part");
     temp.deleteFile();
 
     {
@@ -475,6 +484,62 @@ bool Library::saveTake (const std::string& songId, const guitarrero::AudioClip& 
 bool Library::deleteTake (const std::string& songId) const
 {
     return hasTake (songId) && takeFile (songId).deleteFile();
+}
+
+namespace
+{
+    /// A take's file name as the groups keep it: a plain name, never a path out of the folder.
+    bool isTakeName (const std::string& file)
+    {
+        return ! file.empty() && file.find_first_of ("/\\") == std::string::npos && file[0] != '.' && juce::String (file).endsWith (".flac");
+    }
+}
+
+guitarrero::SongTakes Library::loadTakeGroups (const std::string& songId) const
+{
+    guitarrero::SongTakes takes;
+    if (songId.empty())
+        return takes;
+    const auto file = takesFolder (songId).getChildFile ("takes.json");
+    if (file.existsAsFile())
+        guitarrero::parseSongTakes (file.loadFileAsString().toStdString(), takes);
+
+    // Takes whose files are not (or not safely) named as takes are left out.
+    for (auto& group : takes.groups)
+        for (const auto& name : group.takes)
+            if (! isTakeName (name))
+                group.takes.clear();
+    takes.groups.erase (std::remove_if (takes.groups.begin(), takes.groups.end(), [] (const auto& g) { return g.takes.empty(); }),
+                        takes.groups.end());
+    return takes;
+}
+
+bool Library::saveTakeGroups (const std::string& songId, const guitarrero::SongTakes& takes)
+{
+    if (songId.empty())
+        return false;
+    const auto file = takesFolder (songId).getChildFile ("takes.json");
+    const bool written = takes.groups.empty() ? (! file.existsAsFile() || file.deleteFile())
+                                              : writeText (file, guitarrero::toJson (takes));
+    remember();
+    return written;
+}
+
+std::shared_ptr<guitarrero::AudioClip> Library::loadTakeClip (const std::string& songId, const std::string& file) const
+{
+    const auto source = takesFolder (songId).getChildFile (juce::String (file));
+    return ! songId.empty() && isTakeName (file) && source.existsAsFile() ? decode (source, true) : nullptr;
+}
+
+bool Library::saveTakeClip (const std::string& songId, const std::string& file, const guitarrero::AudioClip& clip) const
+{
+    return ! songId.empty() && isTakeName (file) && writeFlac (takesFolder (songId).getChildFile (juce::String (file)), clip);
+}
+
+bool Library::deleteTakeClip (const std::string& songId, const std::string& file) const
+{
+    const auto target = takesFolder (songId).getChildFile (juce::String (file));
+    return ! songId.empty() && isTakeName (file) && target.existsAsFile() && target.deleteFile();
 }
 
 // --- sync storage ----------------------------------------------------------------------

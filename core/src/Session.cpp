@@ -213,6 +213,8 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
     const RtShared<const CompiledAutomation>::Use automation (sharedAutomation);
     const RtShared<AudioClip>::Use take (sharedTake);
     const RtShared<TakePeaks>::Use peaks (sharedPeaks);
+    const RtShared<LoopRecording>::Use loop (sharedLoop);
+    const Recording recording { take.get(), peaks.get(), loop.get() };
 
     for (int pos = 0; pos < numSamples;)
     {
@@ -229,7 +231,7 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
         if (span.numSamples <= 0)
             break;
 
-        processSpan (span, automation.get(), take.get(), peaks.get(), input + pos, outLeft + pos, outRight + pos);
+        processSpan (span, automation.get(), recording, input + pos, outLeft + pos, outRight + pos);
         pos += span.numSamples;
     }
 
@@ -244,9 +246,11 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
         outputPeak.store (peak, std::memory_order_relaxed);
 }
 
-void Session::processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take, TakePeaks* peaks,
+void Session::processSpan (const Transport::Span& span, const CompiledAutomation* automation, const Recording& into,
                            const float* input, float* outLeft, float* outRight) noexcept
 {
+    AudioClip* const take = into.take;
+    TakePeaks* const peaks = into.peaks;
     const int n = span.numSamples;
     const bool starting = span.playing && (! wasPlaying || span.discontinuity);
 
@@ -284,6 +288,8 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
         {
             takeCursor = wanted;
             takeFadeIn = (int) (0.004 * sampleRate);
+            if (into.loop != nullptr)
+                into.loop->jumped();        // round the loop, or anywhere else: the next pass begins
         }
     }
 
@@ -293,7 +299,12 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
     const double windowTo = windowEnd.load (std::memory_order_relaxed);
     const bool takeUsable = take != nullptr && take->channels == 1 && take->isFloat()
                             && std::fabs (take->sampleRate - sampleRate) < 0.5;
-    if (span.playing && takeUsable && recording)
+    const int latency = recordLatency.load (std::memory_order_relaxed);
+    if (span.playing && recording && into.loop != nullptr)
+    {
+        into.loop->write (takeCursor - latency, input, n, latency);
+    }
+    else if (span.playing && takeUsable && recording)
     {
         // The window in frames of the take; an end that is not set does not crossfade.
         const auto frames = (std::int64_t) take->pcmFloat.size();
@@ -301,7 +312,7 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
         const std::int64_t windowFirst = startSet ? std::llround (windowFrom / span.beatsPerSample) : 0;
         const std::int64_t windowLast = endSet ? std::llround (windowTo / span.beatsPerSample) : frames;
 
-        const std::int64_t first = takeCursor - recordLatency.load (std::memory_order_relaxed);
+        const std::int64_t first = takeCursor - latency;
         const std::int64_t from = std::max<std::int64_t> (0, std::max (windowFirst, std::int64_t (0)) - first);
         const std::int64_t to = std::min<std::int64_t> (n, std::min (windowLast, frames) - first);
         if (to > from)

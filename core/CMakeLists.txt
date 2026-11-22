@@ -45,6 +45,7 @@ add_library(guitarrero_core STATIC
     src/StemPlayer.cpp
     src/Sync.cpp
     src/TakePeaks.cpp
+    src/Takes.cpp
     src/Tone.cpp
     src/ToneRack.cpp
     src/Transport.cpp

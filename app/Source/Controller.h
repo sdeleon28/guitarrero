@@ -256,6 +256,27 @@ public:
     /// from where recording started. Only meaningful while recording.
     guitarrero::BeatRange takeWindow() const noexcept { return recordWindow; }
 
+    // --- takes recorded round a loop ------------------------------------------------
+
+    /// With the loop on, a recording goes round the range into a take per pass
+    /// instead of into the reference take. The passes that went all the way round
+    /// are kept as a group of takes to choose from (added to the group already
+    /// there for that very range), the newest playing across the range; the
+    /// reference take has whatever is chosen in it. A recording over part of a
+    /// group (or a loop over another stretch that overlaps one) settles that group
+    /// first, as it sounds then.
+    const guitarrero::SongTakes& takes() const noexcept { return songTakes; }
+
+    /// A take's waveform, or null while it is still loading.
+    std::shared_ptr<const guitarrero::TakePeaks> peaksOfTake (const std::string& file) const;
+
+    /// The loop being recorded now, to draw its passes as they come; null when none is.
+    std::shared_ptr<const guitarrero::LoopRecording> loopBeingRecorded() const noexcept { return loopTakes; }
+
+    /// Plays a take of a group across a stretch of its range, and puts it into the
+    /// reference take there now. Not while recording.
+    bool chooseTake (int group, guitarrero::BeatRange stretch, int take);
+
     // --- backing ----------------------------------------------------------------
     Mode mode() const noexcept { return currentMode; }
     void setMode (Mode newMode);
@@ -333,6 +354,14 @@ private:
     void finishTake();
     void startTakeFrom (double beat);
     void setRecordWindow (guitarrero::BeatRange window);
+    void rearmTake();
+    void keepLoopTakes (const guitarrero::LoopRecording& loop);
+    void commitGroup (int index);
+    void commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarrero::BeatRange keepingRange = {});
+    bool renderGroup (int index);
+    void saveReferenceTake();
+    void saveTakesSoon();
+    void flushTakes();
     guitarrero::SongUserData loadJamData() const;
     int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
 
@@ -364,6 +393,14 @@ private:
     bool stemsLoading = false;
     int loadGeneration = 0;
     guitarrero::BeatRange currentRange, recordWindow;
+    double recordReach = 0.0;           // the furthest the playhead got while recording
+
+    guitarrero::SongTakes songTakes;
+    std::map<std::string, std::shared_ptr<const guitarrero::AudioClip>> takeClips;
+    std::map<std::string, std::shared_ptr<const guitarrero::TakePeaks>> takeClipPeaks;
+    std::shared_ptr<guitarrero::LoopRecording> loopTakes;
+    bool takesDirty = false;
+    int takesSaveCountdown = 0;
     bool loopOn = false;
     int lastFinishedCount = 0;
     int ticksUntilFolderCheck = 0;
@@ -374,7 +411,9 @@ private:
     std::map<std::string, CachedChain> chains;
     double chainRate = 0.0;
 
-    juce::ThreadPool background { 2 };
+    // One thread, so files are read and written in the order asked for: a song's take
+    // is never read back before the save of it that was asked for first.
+    juce::ThreadPool background { 1 };
 
     /// Where each slot's mod control lives, for the MIDI thread to move without lookups.
     struct ModTargets

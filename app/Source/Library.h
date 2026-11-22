@@ -92,8 +92,18 @@ public:
     bool hasTake (const std::string& songId) const;
     bool deleteTake (const std::string& songId) const;
 
+    /// The takes recorded going round loops of a song, kept beside its reference
+    /// take, and each take's audio. Saving no groups removes the file.
+    guitarrero::SongTakes loadTakeGroups (const std::string& songId) const;
+    bool saveTakeGroups (const std::string& songId, const guitarrero::SongTakes& takes);
+    std::shared_ptr<guitarrero::AudioClip> loadTakeClip (const std::string& songId, const std::string& file) const;
+    bool saveTakeClip (const std::string& songId, const std::string& file, const guitarrero::AudioClip& clip) const;
+    bool deleteTakeClip (const std::string& songId, const std::string& file) const;
+
 private:
     juce::File takeFile (const std::string& songId) const;
+    juce::File takesFolder (const std::string& songId) const;
+    static bool writeFlac (const juce::File& target, const guitarrero::AudioClip& clip);
     static bool writeText (const juce::File& file, const std::string& text);
     juce::int64 fingerprint() const;
     void remember() { known = fingerprint(); }

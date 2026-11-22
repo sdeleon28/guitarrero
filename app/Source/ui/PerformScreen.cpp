@@ -184,6 +184,18 @@ void PadGrid::tick()
         shownRecording = recording;
     }
 
+    // Round a loop, the pass being recorded.
+    const auto loop = controller.loopBeingRecorded();
+    const int pass = loop != nullptr ? loop->currentPass() : -1;
+    const auto nowPass = loop != nullptr ? loop->peaksOf (pass) : nullptr;
+    if (pass != shownPass || nowPass != passPeaks || (nowPass != nullptr && nowPass->version() != shownPassVersion && blink % 3 == 0))
+    {
+        passPeaks = nowPass;
+        shownPass = pass;
+        shownPassVersion = nowPass != nullptr ? nowPass->version() : 0;
+        waveChanged = true;
+    }
+
     const bool animating = pending >= 0 || (selectingRange && rangeAnchor >= 0);
     if (waveChanged || playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
         || range.start != shownRange.start || range.end != shownRange.end || (animating && blink % 4 == 0) || flashLeft > 0.0f)
@@ -246,9 +258,27 @@ void PadGrid::paint (juce::Graphics& g)
 
         const auto ink = theme::textOn (playing ? theme::active : colour);
 
-        // The take under everything else on the pad.
-        if (peaks != nullptr)
-            drawWaveform (g, bounds.reduced (2.0f, 3.0f), pad.startBeat, pad.endBeat, ink.withAlpha (0.38f));
+        // The take under everything else on the pad; round a loop being recorded, the pass coming in.
+        const auto waveArea = bounds.reduced (2.0f, 3.0f);
+        const auto waveInk = ink.withAlpha (0.38f);
+        const auto loop = controller.loopBeingRecorded();
+        if (loop != nullptr && passPeaks != nullptr && pad.startBeat >= loop->loop().start - 1.0e-6 && pad.endBeat <= loop->loop().end + 1.0e-6)
+            drawWaveform (g, *passPeaks, loop->loop().start, waveArea, pad.startBeat, pad.endBeat, waveInk);
+        else if (peaks != nullptr)
+            drawWaveform (g, *peaks, 0.0, waveArea, pad.startBeat, pad.endBeat, waveInk);
+
+        // Which of a loop's takes the pad plays, top right: "T3", or "T1+3" where it changes.
+        const auto& takes = controller.takes();
+        if (const int group = takes.groupAt (pad.startBeat); group >= 0 && bounds.getWidth() >= 24.0f)
+        {
+            juce::StringArray numbers;
+            for (const int take : takes.groups[(size_t) group].takesIn ({ pad.startBeat, pad.endBeat }))
+                numbers.add (juce::String (take + 1));
+            g.setFont (theme::font (juce::jlimit (8.0f, 11.0f, bounds.getHeight() * 0.3f), true));
+            g.setColour (ink.withAlpha (0.9f));
+            g.drawFittedText ("T" + numbers.joinIntoString ("+"), bounds.reduced (4.0f, 3.0f).toNearestInt(),
+                              juce::Justification::topRight, 1, 0.7f);
+        }
 
         // Name each section on its first pad when there is room.
         if (pad.section != lastSection && bounds.getWidth() >= 30.0f)
@@ -351,23 +381,24 @@ void PadGrid::paint (juce::Graphics& g)
     }
 }
 
-void PadGrid::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour) const
+void PadGrid::drawWaveform (juce::Graphics& g, const guitarrero::TakePeaks& wave, double originBeat,
+                            juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour) const
 {
     const double bpm = controller.song().bpm;
-    if (peaks == nullptr || bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
+    if (bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
         return;
 
     // One column per pixel, as tall as the loudest sample in it, on a dB scale: a dry
     // guitar is quiet, and its dynamics read better that way than in plain amplitude.
-    const double framesPerBeat = peaks->sampleRate() * 60.0 / bpm;
+    const double framesPerBeat = wave.sampleRate() * 60.0 / bpm;
     const int columns = (int) area.getWidth();
     const double beatsPerColumn = (endBeat - startBeat) / columns;
     const float middle = area.getCentreY(), half = area.getHeight() * 0.5f;
     g.setColour (colour);
     for (int x = 0; x < columns; ++x)
     {
-        const double from = startBeat + x * beatsPerColumn;
-        const float peak = peaks->peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
+        const double from = startBeat + x * beatsPerColumn - originBeat;
+        const float peak = wave.peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
         if (peak <= 1.0e-4f)
             continue;
         const float height = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak) + 54.0f) / 54.0f) * half;
@@ -654,6 +685,16 @@ void PerformScreen::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     grid.rebuild();
     refresh();
+
+    // Takes kept from going round a loop are pointed out, the first time they appear.
+    int count = 0;
+    for (const auto& group : controller.takes().groups)
+        count += (int) group.takes.size();
+    if (controller.song().id == shownTakesSong && count > shownTakeCount)
+        notify (juce::String (count - shownTakeCount) + (count - shownTakeCount == 1 ? " take" : " takes")
+                + " kept, the newest playing: hold a pad to choose another");
+    shownTakesSong = controller.song().id;
+    shownTakeCount = count;
 }
 
 void PerformScreen::setEditing (bool shouldEdit)
@@ -848,6 +889,13 @@ juce::String PerformScreen::statusLine() const
         const auto window = controller.takeWindow();
         if (beat < window.start)
             return "Counting in: recording from bar " + barOf (window.start);
+        if (const auto loop = controller.loopBeingRecorded())
+        {
+            const int pass = loop->currentPass();
+            if (pass >= loop->maxPasses())
+                return "No room for more takes: stop to keep them";
+            return "Recording take " + juce::String (pass + 1) + ", round bars " + barOf (window.start) + " to " + barOf (window.end - 1.0e-6);
+        }
         if (beat >= window.end)
             return "Recorded to bar " + barOf (window.end - 1.0e-6) + ": " + where;
         return "Recording: " + where;

@@ -9,6 +9,8 @@ identical by syncing, so anything can be edited on either device.
       songs/<song-id>/<stem>.flac   audio referenced by song.json
       songs/<song-id>/user.json     what the app adds to a song: tones, automation, mix, program change
       songs/<song-id>/takes/guitar.flac   the reference take: the dry guitar recorded against the song (24-bit mono, frame 0 on beat 0)
+      songs/<song-id>/takes/takes.json    takes recorded round loops, still to be chosen between
+      songs/<song-id>/takes/<group>-<n>.flac   one of those takes (24-bit mono, frame 0 on its loop's first beat)
       setlists/<setlist-id>.json    an ordered list of songs
       tones/<tone-id>.json          the tone library
       boards/<board-id>.json        pedalboards: sets of four tones that go together
@@ -140,6 +142,39 @@ keeps its tones and automation.
 - `color`, on a slot, on `guitars`, on `backing` or on a stem, is the colour
   the player gave that fader in the mixer. Left out, a stem's fader is the
   colour its `song.json` gives it and the tones' faders are red.
+
+## songs/<id>/takes/takes.json
+
+Recording with the loop on puts each pass round the loop into a take of its
+own. The takes of one loop are a *group*; its *comp* says which take plays
+where across the loop, and the reference take (`guitar.flac`) has the comp
+rendered into it, so playing a song never needs this file. Committing a group
+deletes its takes and its entry; with no groups left the file goes too.
+
+```json
+{
+  "format": 1,
+  "nextGroup": 3,
+  "groups": [
+    {
+      "id": "loop-2",
+      "start": 32.0,
+      "end": 48.0,
+      "takes": ["loop-2-1.flac", "loop-2-2.flac", "loop-2-3.flac"],
+      "comp": [[32.0, 40.0, 2], [40.0, 48.0, 0]]
+    }
+  ]
+}
+```
+
+- `start`, `end` – the loop, in beats.
+- `takes` – the takes' files beside this one, in the order they were recorded.
+  A name that is not a plain `.flac` file name drops the group.
+- `comp` – `[start, end, take]` stretches in beats, `take` counting from 0.
+  It is read as a series of choices over the newest take, so a comp with gaps,
+  overlaps or takes that are not there still comes out whole.
+- `nextGroup` – numbers the next group, so a group's files never take the
+  name of one that went before.
 
 ## tones/<id>.json
 
