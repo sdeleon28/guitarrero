@@ -85,8 +85,10 @@ library of songs, setlists and tones in sync.
   the tone it uses, so old mixes recall exactly; the plugin says when the
   library's version has moved on and updates on request. Sixteen macro knobs
   can each be tied to any control for the host to automate.
-- **Practice and live.** Practice plays the song's backing stems under your
-  guitar. Live sends out the guitar and nothing else.
+- **Practice, playback and live.** Practice plays the song's backing stems
+  under your guitar. Playback plays them under your reference take instead,
+  through the song's tones, so you can work on the sounds while the guitar
+  plays itself. Live sends out the guitar and nothing else.
 - **Mixer.** The backing and the song's tones, each a group: a fader for each
   stem and a mute, a fader for each tone, and one fader that moves the whole
   group. The two group faders belong to the setlist, so a tone sounds as loud
@@ -94,8 +96,10 @@ library of songs, setlists and tones in sync.
   (in live mode, the master), the backing's sets the song against it. A stem's fader takes its
   colour from its name when the song is imported (bass blue, vox cyan, click
   yellow and so on); tap a fader's name to give it another.
-- **Reference take.** Record your dry guitar against a song and later listen
-  to it back through the song's tones, in place of the live input.
+- **Reference take.** In Playback, press Rec and then Play to record your dry
+  guitar against the song, over what was there; stopping saves it. From
+  then on Playback plays it through the song's tones in place of the live
+  input.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the

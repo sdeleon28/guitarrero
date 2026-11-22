@@ -3,8 +3,9 @@
 #include "../Controller.h"
 #include "Widgets.h"
 
-/// The current song's set-up: which tones it uses, its program change, its
-/// reference take and its tone changes. Levels are on the mix screen.
+/// The current song's set-up: which tones it uses, its program change and its
+/// tone changes. Levels are on the mix screen; the reference take is recorded
+/// from the play screen.
 class SongScreen final : public juce::Component, private juce::ChangeListener
 {
 public:
@@ -24,8 +25,7 @@ private:
 
     Controller& controller;
 
-    Caption tonesCaption { "Tones" }, programCaption { "Program change" },
-            takeCaption { "Reference take" }, changesCaption { "Tone changes and fades" };
+    Caption tonesCaption { "Tones" }, programCaption { "Program change" }, changesCaption { "Tone changes and fades" };
 
     std::array<juce::TextButton, (size_t) guitarrero::ToneRack::numSlots> toneButtons;
 
@@ -34,6 +34,6 @@ private:
     juce::String programText;
     juce::Rectangle<int> programArea;
 
-    juce::TextButton takeRecord { "Record" }, takePlay { "Listen" }, takeDelete { "Delete" };
+
     juce::TextButton clearAutomation { "Clear tone changes and fades" };
 };

@@ -102,7 +102,7 @@ public:
             sync->setAutoSync (true, [this]
             {
                 return controller != nullptr && ! controller->isPlaying() && ! controller->isTakeRecording()
-                       && controller->mode() == Controller::Mode::practice;
+                       && controller->mode() != Controller::Mode::live;
             });
         }
 

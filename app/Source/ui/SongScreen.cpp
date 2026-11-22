@@ -10,7 +10,7 @@ namespace
 
 SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToUse)
 {
-    for (auto* caption : { &tonesCaption, &programCaption, &takeCaption, &changesCaption })
+    for (auto* caption : { &tonesCaption, &programCaption, &changesCaption })
         addAndMakeVisible (caption);
 
     for (int i = 0; i < ToneRack::numSlots; ++i)
@@ -42,17 +42,6 @@ SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToU
     programDown.onClick = [stepProgram] { stepProgram (-1); };
     programUp.onClick = [stepProgram] { stepProgram (1); };
 
-    takeRecord.getProperties().set (buttonStyle::danger, true);
-    takeRecord.onClick = [this] { controller.setTakeRecording (! controller.isTakeRecording()); };
-    takePlay.onClick = [this] { controller.setPlayingTake (! controller.isPlayingTake()); };
-    takeDelete.getProperties().set (buttonStyle::quiet, true);
-    takeDelete.onClick = [this]
-    {
-        ui::confirm ("Delete the reference take?", "The recording of your guitar for this song will be removed.", "Delete",
-                     [this] { controller.deleteTake(); });
-    };
-    for (auto* button : { &takeRecord, &takePlay, &takeDelete })
-        addAndMakeVisible (button);
 
     clearAutomation.getProperties().set (buttonStyle::quiet, true);
     clearAutomation.onClick = [this]
@@ -118,7 +107,7 @@ void SongScreen::chooseTone (int slot)
         if (safe == nullptr || result <= 0)
             return;
         const auto& all = safe->controller.library().tones();
-        // None takes the tone out of the song, its bars going silent; while recording, it only empties the slot.
+        // None takes the tone out of the song, its bars going silent.
         if (result == 1 && safe->controller.removeSlot (slot))
             return;
         safe->controller.assignTone (slot, result == 1 ? std::string() : all[(size_t) result - 2].id);
@@ -204,13 +193,6 @@ void SongScreen::refresh()
     programDown.setEnabled (hasSong && own > 0);
     programUp.setEnabled (hasSong && own < 127);
 
-    takeRecord.setEnabled (hasSong);
-    takeRecord.setToggleState (controller.isTakeRecording(), juce::dontSendNotification);
-    takeRecord.setButtonText (controller.isTakeRecording() ? "Recording" : "Record");
-    takePlay.setEnabled (controller.hasTake());
-    takePlay.setToggleState (controller.isPlayingTake(), juce::dontSendNotification);
-    takePlay.setButtonText (controller.isPlayingTake() ? "Listening" : "Listen");
-    takeDelete.setEnabled (controller.hasTake());
 
     clearAutomation.setEnabled (hasSong && (! controller.songData().switches.empty() || ! controller.songData().lanes.empty()
                                              || ! controller.songData().volume.empty()));
@@ -256,15 +238,6 @@ void SongScreen::resized()
     programArea = programRow;
     column.removeFromTop (theme::gap * 2);
 
-    takeCaption.setBounds (column.removeFromTop (22));
-    auto takeRow = column.removeFromTop (40);
-    const int third = (takeRow.getWidth() - 2 * theme::gap) / 3;
-    takeRecord.setBounds (takeRow.removeFromLeft (third));
-    takeRow.removeFromLeft (theme::gap);
-    takePlay.setBounds (takeRow.removeFromLeft (third));
-    takeRow.removeFromLeft (theme::gap);
-    takeDelete.setBounds (takeRow);
-    column.removeFromTop (theme::gap * 2);
 
     changesCaption.setBounds (column.removeFromTop (22));
     clearAutomation.setBounds (column.removeFromTop (38));

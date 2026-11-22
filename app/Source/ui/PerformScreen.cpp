@@ -491,17 +491,30 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     addAndMakeVisible (inputMeter);
     addAndMakeVisible (outputMeter);
 
-    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &rangeButton,
+    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton, &rangeButton,
                           &zoomOutButton, &zoomInButton, &editButton, &mixButton })
         addAndMakeVisible (button);
     addChildComponent (clearRangeButton);
 
     for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton, &clearRangeButton })
         button->getProperties().set (buttonStyle::quiet, true);
+    recordButton.getProperties().set (buttonStyle::danger, true);
 
     previousButton.onClick = [this] { controller.selectSong (controller.songIndex() - 1); };
     nextButton.onClick = [this] { controller.selectSong (controller.songIndex() + 1); };
     playButton.onClick = [this] { controller.togglePlay(); };
+
+    // The take is recorded in playback, where the song's take plays wherever the guitar is not being recorded.
+    recordButton.onClick = [this]
+    {
+        if (controller.mode() != Controller::Mode::playback && ! controller.isTakeRecording())
+        {
+            notify ("Takes are recorded in Playback: switch to it first");
+            return;
+        }
+        controller.setTakeRecording (! controller.isTakeRecording());
+        refresh();
+    };
     mixButton.onClick = [this] { if (showMix) showMix(); };
     editButton.onClick = [this] { setEditing (! editing); };
     zoomOutButton.onClick = [this] { grid.zoom (-1); refresh(); };
@@ -550,7 +563,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
 
     modeSwitch.onChange = [this] (int index)
     {
-        controller.setMode (index == 1 ? Controller::Mode::live : Controller::Mode::practice);
+        controller.setMode (index == 1 ? Controller::Mode::playback : index == 2 ? Controller::Mode::live : Controller::Mode::practice);
     };
 
     for (int i = 0; i < ToneRack::numSlots; ++i)
@@ -769,10 +782,14 @@ juce::String PerformScreen::statusLine() const
     const juce::String where = section + "   bar " + juce::String (bar) + " of " + juce::String (song.numBars());
 
     if (! controller.isPlaying())
-        return "Stopped at " + where;
+        return (controller.isTakeRecording() ? "Ready to record, press Play: " : "Stopped at ") + where;
     if (beat < 0.0)
         return "Counting in";
-    return (controller.isPlayingTake() ? "Playing your take: " : "Playing: ") + where;
+    if (controller.isTakeRecording())
+        return "Recording: " + where;
+    if (controller.mode() == Controller::Mode::playback)
+        return (controller.hasTake() ? "Playing your take: " : "No take yet, press Rec to record one: ") + where;
+    return "Playing: " + where;
 }
 
 void PerformScreen::refresh()
@@ -809,7 +826,10 @@ void PerformScreen::refresh()
     zoomOutButton.setEnabled (grid.canZoom (-1) && ! editing);
     zoomInButton.setEnabled (grid.canZoom (1) && ! editing);
     editButton.setToggleState (editing, juce::dontSendNotification);
-    modeSwitch.setSelected (controller.mode() == Controller::Mode::live ? 1 : 0);
+    modeSwitch.setSelected (controller.mode() == Controller::Mode::playback ? 1 : controller.mode() == Controller::Mode::live ? 2 : 0);
+
+    recordButton.setToggleState (controller.isTakeRecording(), juce::dontSendNotification);
+    recordButton.setEnabled (controller.hasSong());
 
     const int live = controller.liveSlot();
     for (int i = 0; i < ToneRack::numSlots; ++i)
@@ -884,7 +904,7 @@ void PerformScreen::resized()
     inputMeter.setBounds (meters.removeFromTop (6));
     outputMeter.setBounds (meters.removeFromBottom (6));
     top.removeFromRight (12);
-    modeSwitch.setBounds (top.removeFromRight (160).withHeight (controlHeight));
+    modeSwitch.setBounds (top.removeFromRight (234).withHeight (controlHeight));
     top.removeFromRight (12);
     zoomInButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
     top.removeFromRight (4);
@@ -908,6 +928,8 @@ void PerformScreen::resized()
     playButton.setBounds (bottom.removeFromLeft (76));
     bottom.removeFromLeft (theme::gap);
     loopButton.setBounds (bottom.removeFromLeft (64));
+    bottom.removeFromLeft (theme::gap);
+    recordButton.setBounds (bottom.removeFromLeft (56));
     bottom.removeFromLeft (theme::gap * 2);
 
     if (fadeInButton.isVisible())

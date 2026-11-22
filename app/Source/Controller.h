@@ -18,7 +18,10 @@ class Controller final : public juce::ChangeBroadcaster,
                          private juce::AsyncUpdater
 {
 public:
-    enum class Mode { practice = 0, live };
+    /// Practice plays the backing under the guitar; playback plays it under the
+    /// song's reference take, through the tones, so they can be worked on hands
+    /// free, and is where the take is recorded; live sends out the guitar alone.
+    enum class Mode { practice = 0, playback, live };
 
     Controller (AudioHost& audioHost, Library& libraryToUse, juce::PropertiesFile* settingsFile);
     ~Controller() override;
@@ -229,11 +232,11 @@ public:
 
     // --- the reference take of the dry guitar -----------------------------------
     bool hasTake() const noexcept { return takeAvailable; }
+
+    /// Arms recording the take: the guitar is written into it while the song
+    /// plays, and the take is saved when the song stops. Only in playback mode.
     bool isTakeRecording() const noexcept { return takeArmed; }
     void setTakeRecording (bool shouldRecord);
-    bool isPlayingTake() const noexcept;
-    void setPlayingTake (bool shouldPlayTake);
-    void deleteTake();
 
     // --- backing ----------------------------------------------------------------
     Mode mode() const noexcept { return currentMode; }
@@ -308,6 +311,7 @@ private:
     void loadBackingAndTake();
     void applyStemMix();
     void applyBackingLevel();
+    void applyGuitarSource();
     void finishTake();
     guitarrero::SongUserData loadJamData() const;
     int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }

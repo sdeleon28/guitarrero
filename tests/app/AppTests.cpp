@@ -1114,29 +1114,44 @@ TEST_CASE ("Controller: program changes on channels it is not listening to are i
     CHECK (controller.songIndex() == 2);
 }
 
-TEST_CASE ("Controller: the reference take is recorded with the song, saved, and can be listened to")
+TEST_CASE ("Controller: the reference take is recorded in playback, saved, and played back through the tones")
 {
     Rig rig;
     auto& controller = *rig.controller;
+    using Source = guitarrero::Session::GuitarSource;
     CHECK (! controller.hasTake());
 
+    // Not in practice or live: the take is recorded where it is heard.
+    controller.setTakeRecording (true);
+    CHECK (! controller.isTakeRecording());
+    controller.setMode (Controller::Mode::live);
+    controller.setTakeRecording (true);
+    CHECK (! controller.isTakeRecording());
+    CHECK (controller.session().getGuitarSource() == Source::live);
+
+    // In playback the tones play the take; while one is recorded, they play the guitar.
+    controller.setMode (Controller::Mode::playback);
+    CHECK (controller.session().getGuitarSource() == Source::take);
     controller.setTakeRecording (true);
     CHECK (controller.isTakeRecording());
+    CHECK (controller.session().getGuitarSource() == Source::live);
     controller.padTapped (0.0);
     runAudio (*rig.host, 1.0, 0.05f);
     controller.stop();
     runAudio (*rig.host, 0.2);
 
-    // Stopping finishes the take.
+    // Stopping finishes the take, and the tones are back on it.
     CHECK (! controller.isTakeRecording());
     CHECK (controller.hasTake());
+    CHECK (controller.session().getGuitarSource() == Source::take);
     const auto file = rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac");
     CHECK (pumpUntil ([&] { return file.existsAsFile(); }, 5000));
 
-    controller.setPlayingTake (true);
-    CHECK (controller.isPlayingTake());
-    controller.setPlayingTake (false);
-    CHECK (! controller.isPlayingTake());
+    // Leaving playback hands the tones back to the guitar, and ends a recording that was armed.
+    controller.setTakeRecording (true);
+    controller.setMode (Controller::Mode::practice);
+    CHECK (! controller.isTakeRecording());
+    CHECK (controller.session().getGuitarSource() == Source::live);
 
     // It belongs to its song: another song has none, and coming back finds it again.
     controller.selectSong (1);
@@ -1145,13 +1160,9 @@ TEST_CASE ("Controller: the reference take is recorded with the song, saved, and
     CHECK (controller.hasTake());
     CHECK (pumpUntil ([&] { return controller.session().take() != nullptr; }, 5000));
     CHECK (controller.session().take()->numFrames() > 40000);
-
-    controller.deleteTake();
-    CHECK (! controller.hasTake());
-    CHECK (! file.existsAsFile());
 }
 
-TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone")
+TEST_CASE ("Controller: practice and playback load the backing, live plays the guitar alone")
 {
     Rig rig;
     auto& controller = *rig.controller;
@@ -1203,8 +1214,9 @@ TEST_CASE ("Controller: practice loads the backing, live plays the guitar alone"
     pump (300);
     CHECK (controller.session().stems().stems() == nullptr);
 
-    controller.setMode (Controller::Mode::practice);
+    controller.setMode (Controller::Mode::playback);
     CHECK (pumpUntil ([&] { return controller.session().stems().stems() != nullptr; }, 10000));
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
 }
 
 TEST_CASE ("Controller: changes made by a sync or an import are picked up")

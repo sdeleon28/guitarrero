@@ -18,7 +18,9 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
 
     if (props != nullptr)
     {
-        currentMode = props->getIntValue ("mode", 0) == 1 ? Mode::live : Mode::practice;
+        // Saved as 0 practice, 1 live and 2 playback: live kept its number from before playback was added.
+        const int saved = props->getIntValue ("mode", 0);
+        currentMode = saved == 1 ? Mode::live : saved == 2 ? Mode::playback : Mode::practice;
         trim = (float) props->getDoubleValue ("inputTrim", 0.5);
         channelMask.store ((std::uint32_t) props->getIntValue ("programChannels", 0));
         launchDelay.store (props->getDoubleValue ("launchDelayMs", 0.0));
@@ -229,7 +231,7 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
     currentRange = {};      // loading a song into the session clears the transport's loop
     loopOn = false;
 
-    host.session().setGuitarSource (guitarrero::Session::GuitarSource::live);
+    applyGuitarSource();
     refreshModTargets();
     lastFinishedCount = host.session().transport().finishedCount();
     loadBackingAndTake();
@@ -954,7 +956,7 @@ void Controller::setTakeRecording (bool shouldRecord)
         return;
     }
 
-    if (! hasSong())
+    if (! hasSong() || currentMode != Mode::playback)
         return;
 
     auto& session = host.session();
@@ -992,6 +994,7 @@ void Controller::finishTake()
 
     auto& session = host.session();
     session.setTakeRecording (false);
+    applyGuitarSource();
     if (! session.takeWasWritten())
         return;
 
@@ -1009,28 +1012,11 @@ void Controller::finishTake()
     });
 }
 
-bool Controller::isPlayingTake() const noexcept
+void Controller::applyGuitarSource()
 {
-    return host.session().getGuitarSource() == guitarrero::Session::GuitarSource::take;
-}
-
-void Controller::setPlayingTake (bool shouldPlayTake)
-{
-    if (shouldPlayTake)
-        setTakeRecording (false);
-    host.session().setGuitarSource (shouldPlayTake && takeAvailable ? guitarrero::Session::GuitarSource::take
-                                                                    : guitarrero::Session::GuitarSource::live);
-    sendChangeMessage();
-}
-
-void Controller::deleteTake()
-{
-    setTakeRecording (false);
-    setPlayingTake (false);
-    host.session().setTake (nullptr);
-    lib.deleteTake (currentSong.id);
-    takeAvailable = false;
-    sendChangeMessage();
+    // Playback feeds the tones from the take, except while one is being recorded.
+    const bool fromTake = currentMode == Mode::playback && ! takeArmed;
+    host.session().setGuitarSource (fromTake ? guitarrero::Session::GuitarSource::take : guitarrero::Session::GuitarSource::live);
 }
 
 // --- backing ------------------------------------------------------------------------------------
@@ -1039,13 +1025,16 @@ void Controller::setMode (Mode newMode)
 {
     if (newMode == currentMode)
         return;
+    if (newMode != Mode::playback)
+        setTakeRecording (false);       // the take is only recorded in playback
     currentMode = newMode;
     if (props != nullptr)
-        props->setValue ("mode", currentMode == Mode::live ? 1 : 0);
+        props->setValue ("mode", currentMode == Mode::live ? 1 : currentMode == Mode::playback ? 2 : 0);
     applyBackingLevel();
+    applyGuitarSource();
 
-    // Live mode never loads the backing; practice needs it.
-    if (currentMode == Mode::practice && host.session().stems().stems() == nullptr)
+    // Live mode never loads the backing; practice and playback need it.
+    if (currentMode != Mode::live && host.session().stems().stems() == nullptr)
         loadBackingAndTake();
     sendChangeMessage();
 }
@@ -1105,7 +1094,7 @@ void Controller::loadBackingAndTake()
     takeAvailable = lib.hasTake (currentSong.id);
     applyStemMix();
 
-    const bool wantStems = currentMode == Mode::practice && ! currentSong.stems.empty();
+    const bool wantStems = currentMode != Mode::live && ! currentSong.stems.empty();
     stemsLoading = wantStems;
     if (! wantStems && ! takeAvailable)
         return;

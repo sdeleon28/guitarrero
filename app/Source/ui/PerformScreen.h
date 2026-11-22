@@ -147,10 +147,10 @@ private:
     ModStrip modStrip;
     SlotToneHost editedSlot;
     ToneBuilder editor;
-    Segmented modeSwitch { { "Practice", "Live" } };
+    Segmented modeSwitch { { "Practice", "Playback", "Live" } };
     LevelMeter inputMeter, outputMeter;
     juce::TextButton previousButton { "<" }, nextButton { ">" };
-    juce::TextButton playButton { "Play" }, loopButton { "Loop" };
+    juce::TextButton playButton { "Play" }, loopButton { "Loop" }, recordButton { "Rec" };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
     juce::TextButton rangeButton { "Range" }, clearRangeButton { "x" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
