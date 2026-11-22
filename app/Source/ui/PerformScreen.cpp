@@ -1258,16 +1258,23 @@ void PerformScreen::paint (juce::Graphics& g)
     const int index = controller.songIndex();
     const auto title = juce::String::fromUTF8 (controller.song().title.c_str());
 
-    auto titleRow = header.removeFromTop (header.getHeight() * 3 / 5);
+    const auto heading = juce::String::fromUTF8 (guitarrero::headedTitle (title.toStdString(), controller.programFor (index)).c_str());
+
+    // The title over the status, or, on a line of its own, the title with the status after it.
+    const bool oneLine = header.getHeight() < 40;
+    auto titleRow = oneLine ? header.removeFromLeft (header.getWidth() * 3 / 5) : header.removeFromTop (header.getHeight() * 3 / 5);
+
+    // Short of room, the title gets smaller before it gets cut.
+    auto size = juce::jmin (24.0f, (float) titleRow.getHeight() * 0.8f);
+    while (size > 14.0f && juce::GlyphArrangement::getStringWidth (theme::font (size, true), heading) > (float) titleRow.getWidth())
+        size -= 1.0f;
     g.setColour (theme::text);
-    g.setFont (theme::font (juce::jmin (24.0f, (float) titleRow.getHeight() * 0.8f), true));
-    const int program = controller.programFor (index);
-    g.drawText (program > 0 ? juce::String (program) + "   " + title : title,
-                titleRow, juce::Justification::centredLeft, true);
+    g.setFont (theme::font (size, true));
+    g.drawText (heading, titleRow, juce::Justification::centredLeft, true);
 
     g.setColour (controller.isTakeRecording() ? theme::record : theme::dim);
     g.setFont (theme::font (14.0f));
-    g.drawText (shownStatus, header, juce::Justification::centredLeft, true);
+    g.drawText (shownStatus, header, oneLine ? juce::Justification::centredRight : juce::Justification::centredLeft, true);
 }
 
 void PerformScreen::resized()
@@ -1301,6 +1308,11 @@ void PerformScreen::resized()
     rangeButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
     top.removeFromRight (12);
     headerArea = top;
+
+    // On a phone the controls leave the title no room: it takes a line of its own below them.
+    constexpr int narrowestTitle = 240;
+    if (headerArea.getWidth() < narrowestTitle)
+        headerArea = area.removeFromTop (26).withTrimmedLeft (4);
 
     area.removeFromTop (theme::gap);
 

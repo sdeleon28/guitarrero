@@ -271,3 +271,13 @@ TEST_CASE ("Slug: a taken id gets a numeric suffix")
     CHECK (uniqueSlug ("Intro", { "intro", "intro-2", "intro-3" }) == "intro-4");
     CHECK (uniqueSlug ("Intro", { "outro" }) == "intro");
 }
+
+TEST_CASE ("Song: the heading leaves out a program change the title already starts with")
+{
+    CHECK (headedTitle ("06-BONJOUR", 6) == "06-BONJOUR");
+    CHECK (headedTitle ("10-EXTRANO", 10) == "10-EXTRANO");
+    CHECK (headedTitle ("Flissa", 3) == "3   Flissa");
+    CHECK (headedTitle ("06-BONJOUR", 2) == "2   06-BONJOUR");
+    CHECK (headedTitle ("1979", 19) == "19   1979");
+    CHECK (headedTitle ("06-BONJOUR", 0) == "06-BONJOUR");
+}

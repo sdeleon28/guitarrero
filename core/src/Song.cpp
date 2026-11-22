@@ -304,4 +304,17 @@ std::string uniqueSlug (const std::string& text, const std::vector<std::string>&
     }
 }
 
+std::string headedTitle (const std::string& title, int program)
+{
+    if (program <= 0)
+        return title;
+
+    std::size_t digits = 0;
+    while (digits < title.size() && digits < 4 && title[digits] >= '0' && title[digits] <= '9')
+        ++digits;
+    if (digits > 0 && std::stoi (title.substr (0, digits)) == program)
+        return title;
+    return std::to_string (program) + "   " + title;
+}
+
 } // namespace guitarrero

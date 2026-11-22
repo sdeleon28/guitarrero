@@ -87,4 +87,9 @@ std::string slugify (const std::string& text);
 /// A slug based on text that is not in taken, made unique with a numeric suffix.
 std::string uniqueSlug (const std::string& text, const std::vector<std::string>& taken);
 
+/// A song's title as the Play screen heads it: after the program change that
+/// launches it, unless the title already starts with that number ("06-BONJOUR"
+/// on 6 stays as it is, "Flissa" on 3 reads "3   Flissa"). Program 0 is none.
+std::string headedTitle (const std::string& title, int program);
+
 } // namespace guitarrero
