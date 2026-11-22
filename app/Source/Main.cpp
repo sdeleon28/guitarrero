@@ -12,7 +12,12 @@ class GuitarreroApplication final : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return false; }
+    // A snapshot or a smoke test may run beside the app that is open.
+    bool moreThanOneInstanceAllowed() override
+    {
+        const auto arguments = getCommandLineParameters();
+        return arguments.contains ("--snapshot") || arguments.contains ("--smoke-test");
+    }
 
     void initialise (const juce::String& commandLine) override
     {
