@@ -13,6 +13,7 @@ add_executable(guitarrero_tests
     SongTests.cpp
     StemPlayerTests.cpp
     SyncTests.cpp
+    TakePeaksTests.cpp
     ToneRackTests.cpp
     ToneTests.cpp
     TransportTests.cpp

@@ -105,8 +105,9 @@ library of songs, setlists and tones in sync.
   either side, and Play starts two bars before the range. Rec pressed while
   the song plays punches in at once (or at the range). While recording you
   hear yourself where the guitar is being written and the take everywhere
-  else. Playback plays the take through the song's tones in place of the
-  live input.
+  else. The take's waveform is drawn across the pads, and grows on them as
+  you record; the pads being written are ringed in red. Playback plays the
+  take through the song's tones in place of the live input.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the

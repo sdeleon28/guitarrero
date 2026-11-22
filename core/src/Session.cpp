@@ -176,6 +176,14 @@ void Session::replaceSong (std::shared_ptr<const PreparedSong> song)
     sharedSong.set (std::move (song));
 }
 
+void Session::setTake (std::shared_ptr<AudioClip> take)
+{
+    // The peaks go first: for a block the audio thread may see the new peaks with the old
+    // take, which only ever means a few samples drawn from the wrong one.
+    sharedPeaks.set (take != nullptr ? TakePeaks::of (*take) : nullptr);
+    sharedTake.set (std::move (take));
+}
+
 void Session::setTakeWindow (BeatRange window) noexcept
 {
     windowStart.store (window.start, std::memory_order_relaxed);
@@ -204,6 +212,7 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
     playhead.beginBlock();
     const RtShared<const CompiledAutomation>::Use automation (sharedAutomation);
     const RtShared<AudioClip>::Use take (sharedTake);
+    const RtShared<TakePeaks>::Use peaks (sharedPeaks);
 
     for (int pos = 0; pos < numSamples;)
     {
@@ -220,7 +229,7 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
         if (span.numSamples <= 0)
             break;
 
-        processSpan (span, automation.get(), take.get(), input + pos, outLeft + pos, outRight + pos);
+        processSpan (span, automation.get(), take.get(), peaks.get(), input + pos, outLeft + pos, outRight + pos);
         pos += span.numSamples;
     }
 
@@ -235,7 +244,7 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
         outputPeak.store (peak, std::memory_order_relaxed);
 }
 
-void Session::processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take,
+void Session::processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take, TakePeaks* peaks,
                            const float* input, float* outLeft, float* outRight) noexcept
 {
     const int n = span.numSamples;
@@ -307,6 +316,8 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
                 const float w = (float) std::min (1.0, std::min (in, outOf));
                 out[frame] = w >= 1.0f ? input[i] : out[frame] + w * (input[i] - out[frame]);
             }
+            if (peaks != nullptr && peaks->numFrames() == frames)
+                peaks->wrote (first + from, out + first + from, (int) (to - from));
             takeWritten.store (true, std::memory_order_relaxed);
         }
     }

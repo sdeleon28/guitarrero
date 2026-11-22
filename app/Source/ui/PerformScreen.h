@@ -9,7 +9,8 @@
 /// The song laid out as pads, one per bar or group of bars, coloured by
 /// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it;
 /// dragging one up or down turns the guitar up or down across it, or across the
-/// whole range when the pad lies in it.
+/// whole range when the pad lies in it. The reference take's waveform is drawn
+/// across the pads, and grows on them as it is recorded.
 class PadGrid final : public juce::Component
 {
 public:
@@ -45,6 +46,7 @@ public:
 
 private:
     void commitLevel();
+    void drawWaveform (juce::Graphics&, juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour) const;
 
     juce::Rectangle<float> padBounds (int index) const;
     int padAtPoint (juce::Point<int> point) const;
@@ -80,6 +82,10 @@ private:
     guitarrero::BeatRange shownRange;
     bool shownLoopEnabled = false;
     int blink = 0;
+
+    std::shared_ptr<const guitarrero::TakePeaks> peaks;    // the take's waveform, as last drawn
+    std::uint32_t shownPeaksVersion = 0;
+    bool shownRecording = false;
 
     guitarrero::BeatRange flashed;
     juce::uint32 flashedAt = 0;

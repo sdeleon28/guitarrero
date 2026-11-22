@@ -711,6 +711,14 @@ TEST_CASE ("Session: the dry guitar is recorded against the song")
         CHECK (take->pcmFloat[(size_t) (beat + i)] == in[(size_t) i]);
     CHECK (take->pcmFloat[(size_t) beat + 9600] == 0.0f);
 
+    // Its waveform grows with it.
+    const auto peaks = session->takePeaks();
+    REQUIRE (peaks != nullptr);
+    CHECK (peaks->numFrames() == (std::int64_t) take->pcmFloat.size());
+    CHECK (peaks->peakBetween (0, beat - TakePeaks::framesPerPeak) == 0.0f);
+    CHECK_NEAR (peaks->peakBetween (beat, beat + 9600), in.back(), 1e-6);
+    CHECK (peaks->peakBetween (beat + 9600 + TakePeaks::framesPerPeak, 4 * beat) == 0.0f);
+
     // With recording off the take is left alone.
     session->setTakeRecording (false);
     run (*session, signature (4800, 500000));

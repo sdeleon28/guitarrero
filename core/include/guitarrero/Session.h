@@ -13,6 +13,7 @@
 #include "Song.h"
 #include "SongData.h"
 #include "StemPlayer.h"
+#include "TakePeaks.h"
 #include "ToneRack.h"
 #include "Transport.h"
 
@@ -124,9 +125,13 @@ public:
 
     /// The current song's reference take: the dry guitar, mono, float, with
     /// frame 0 on beat 0. Null for none. To record, give a clip at the device's
-    /// sample rate long enough for the song and switch recording on.
-    void setTake (std::shared_ptr<AudioClip> take) noexcept { sharedTake.set (std::move (take)); }
+    /// sample rate long enough for the song and switch recording on. Its peaks
+    /// are worked out here, so this is not for the audio thread.
+    void setTake (std::shared_ptr<AudioClip> take);
     std::shared_ptr<AudioClip> take() const noexcept { return sharedTake.get(); }
+
+    /// The current take's waveform, kept up to date as it is recorded. Null with no take.
+    std::shared_ptr<const TakePeaks> takePeaks() const noexcept { return sharedPeaks.get(); }
 
     /// While on and the song is playing, the interface input is written into
     /// the take at the playhead, replacing what was there.
@@ -165,7 +170,7 @@ public:
     float readOutputPeak() noexcept { return outputPeak.exchange (0.0f, std::memory_order_relaxed); }
 
 private:
-    void processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take,
+    void processSpan (const Transport::Span& span, const CompiledAutomation* automation, AudioClip* take, TakePeaks* peaks,
                       const float* input, float* outLeft, float* outRight) noexcept;
 
     ToneRack toneRack;
@@ -175,6 +180,7 @@ private:
     RtShared<const PreparedSong> sharedSong;
     RtShared<const CompiledAutomation> sharedAutomation;
     RtShared<AudioClip> sharedTake;
+    RtShared<TakePeaks> sharedPeaks;
 
     std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false }, guitarMuted { false };
     std::atomic<bool> countInClick { false };

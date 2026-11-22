@@ -171,8 +171,21 @@ void PadGrid::tick()
     if (flashLeft > 0.0f)
         flashLeft = juce::jmax (0.0f, 1.0f - (float) (juce::Time::getMillisecondCounter() - flashedAt) / 600.0f);
 
+    // The take's waveform: a new take, or more of it recorded, is drawn a few times a second.
+    const auto nowPeaks = controller.session().takePeaks();
+    const bool recording = controller.isTakeRecording();
+    bool waveChanged = nowPeaks != peaks || recording != shownRecording;
+    if (nowPeaks != nullptr && nowPeaks->version() != shownPeaksVersion && blink % 3 == 0)
+        waveChanged = true;
+    if (waveChanged)
+    {
+        peaks = nowPeaks;
+        shownPeaksVersion = peaks != nullptr ? peaks->version() : 0;
+        shownRecording = recording;
+    }
+
     const bool animating = pending >= 0 || (selectingRange && rangeAnchor >= 0);
-    if (playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
+    if (waveChanged || playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
         || range.start != shownRange.start || range.end != shownRange.end || (animating && blink % 4 == 0) || flashLeft > 0.0f)
     {
         shownPlayingPad = playing;
@@ -232,6 +245,10 @@ void PadGrid::paint (juce::Graphics& g)
         }
 
         const auto ink = theme::textOn (playing ? theme::active : colour);
+
+        // The take under everything else on the pad.
+        if (peaks != nullptr)
+            drawWaveform (g, bounds.reduced (2.0f, 3.0f), pad.startBeat, pad.endBeat, ink.withAlpha (0.38f));
 
         // Name each section on its first pad when there is room.
         if (pad.section != lastSection && bounds.getWidth() >= 30.0f)
@@ -293,6 +310,17 @@ void PadGrid::paint (juce::Graphics& g)
             g.fillRoundedRectangle (bounds, radius);
         }
 
+        // While recording, the pads being written are ringed in red.
+        if (shownRecording)
+        {
+            const auto window = controller.takeWindow();
+            if (pad.endBeat > window.start + 1.0e-6 && pad.startBeat < window.end - 1.0e-6)
+            {
+                g.setColour (theme::record);
+                g.drawRoundedRectangle (bounds.reduced (1.0f), radius, 2.0f);
+            }
+        }
+
         const bool pendingSeek = i == shownPendingPad && pulse;
         const bool anchor = selectingRange && i == rangeAnchor && pulse;
         if (pendingSeek || anchor)
@@ -320,6 +348,31 @@ void PadGrid::paint (juce::Graphics& g)
         g.setFont (theme::font (13.0f, true));
         g.setColour (theme::text);
         g.drawText (reading, bubble, juce::Justification::centred, false);
+    }
+}
+
+void PadGrid::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour) const
+{
+    const double bpm = controller.song().bpm;
+    if (peaks == nullptr || bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
+        return;
+
+    // One column per pixel, as tall as the loudest sample in it, on a dB scale: a dry
+    // guitar is quiet, and its dynamics read better that way than in plain amplitude.
+    const double framesPerBeat = peaks->sampleRate() * 60.0 / bpm;
+    const int columns = (int) area.getWidth();
+    const double beatsPerColumn = (endBeat - startBeat) / columns;
+    const float middle = area.getCentreY(), half = area.getHeight() * 0.5f;
+    g.setColour (colour);
+    for (int x = 0; x < columns; ++x)
+    {
+        const double from = startBeat + x * beatsPerColumn;
+        const float peak = peaks->peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
+        if (peak <= 1.0e-4f)
+            continue;
+        const float height = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak) + 54.0f) / 54.0f) * half;
+        if (height >= 0.5f)
+            g.fillRect (area.getX() + (float) x, middle - height, 1.0f, height * 2.0f);
     }
 }
 
