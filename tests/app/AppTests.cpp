@@ -194,6 +194,44 @@ TEST_CASE ("Library: stems are decoded and a guitar take survives being saved an
 
 // --- Sync storage and service ------------------------------------------------------------
 
+TEST_CASE ("Library: a loop's takes are kept beside the reference take, and only under plain names")
+{
+    TempFolder temp;
+    addSong (temp.folder, "a", "A");
+    Library library (temp.folder);
+    library.scan();
+    CHECK (library.loadTakeGroups ("a").groups.empty());
+
+    guitarrero::SongTakes takes;
+    takes.addTakes ({ 4.0, 8.0 }, 2);
+    REQUIRE (library.saveTakeGroups ("a", takes));
+    CHECK (temp.folder.getChildFile ("songs/a/takes/takes.json").existsAsFile());
+    CHECK (! library.changedOutside());                 // its own write is not someone else's
+    CHECK (library.loadTakeGroups ("a").groups.size() == 1);
+
+    guitarrero::AudioClip clip;
+    clip.pcmFloat.assign (4800, 0.25f);
+    REQUIRE (library.saveTakeClip ("a", "loop-1-1.flac", clip));
+    const auto loaded = library.loadTakeClip ("a", "loop-1-1.flac");
+    REQUIRE (loaded != nullptr);
+    CHECK (loaded->pcmFloat.size() == 4800);
+    CHECK_NEAR (loaded->pcmFloat[100], 0.25, 1e-6);
+    CHECK (library.loadTakeClip ("a", "loop-1-2.flac") == nullptr);
+
+    // Nothing but a plain .flac name in the takes folder.
+    CHECK (! library.saveTakeClip ("a", "../escape.flac", clip));
+    CHECK (! library.saveTakeClip ("a", "guitar.wav", clip));
+    CHECK (library.loadTakeClip ("a", "../../song.json") == nullptr);
+    takes.groups[0].takes[1] = "../user.json";
+    REQUIRE (library.saveTakeGroups ("a", takes));
+    CHECK (library.loadTakeGroups ("a").groups.empty());
+
+    CHECK (library.deleteTakeClip ("a", "loop-1-1.flac"));
+    CHECK (! library.deleteTakeClip ("a", "loop-1-1.flac"));
+    REQUIRE (library.saveTakeGroups ("a", {}));
+    CHECK (! temp.folder.getChildFile ("songs/a/takes/takes.json").existsAsFile());
+}
+
 TEST_CASE ("DiskSyncStorage: lists, reads, writes and removes library files only")
 {
     TempFolder temp;
@@ -1360,6 +1398,54 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     take = controller.session().take();
     CHECK (takeLevel (*take, 8.1, 11.9) > 0.09);        // the last loop take, kept
     CHECK (takeLevel (*take, 12.1, 15.9) > 0.2);        // the punch
+}
+
+TEST_CASE ("Controller: committing a range settles its loops as they sound and deletes their other takes")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto folder = rig.temp.folder.getChildFile ("songs/song-1/takes");
+    controller.setMode (Controller::Mode::playback);
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setLoopEnabled (true);
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0);
+    runAudio (*rig.host, 4.0, 0.02f);
+    runAudio (*rig.host, 4.0, 0.2f);
+    runAudio (*rig.host, 0.5);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    REQUIRE (controller.takes().groups.size() == 1);
+    REQUIRE (controller.chooseTake (0, { 8.0, 12.0 }, 0));
+    CHECK (controller.hasTakesIn ({ 0.0, 9.0 }));
+    CHECK (! controller.hasTakesIn ({ 0.0, 8.0 }));
+
+    // Nothing to commit outside it, and nothing while recording.
+    CHECK (controller.commitTakes ({ 0.0, 8.0 }) == 0);
+    controller.setTakeRecording (true);
+    CHECK (controller.commitTakes ({ 8.0, 16.0 }) == 0);
+    controller.setTakeRecording (false);
+
+    // Any stretch that reaches into the loop commits all of it.
+    CHECK (controller.commitTakes ({ 10.0, 11.0 }) == 1);
+    CHECK (controller.takes().groups.empty());
+    CHECK (pumpUntil ([&] { return ! folder.getChildFile ("loop-1-1.flac").existsAsFile()
+                                   && ! folder.getChildFile ("loop-1-2.flac").existsAsFile(); }, 5000));
+    CHECK (! folder.getChildFile ("takes.json").existsAsFile());
+
+    // The reference take keeps what was chosen, in memory and, once saved, on disk.
+    const auto take = controller.session().take();
+    CHECK (takeLevel (*take, 8.1, 11.9) < 0.02);
+    CHECK (takeLevel (*take, 12.1, 15.9) > 0.1);
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK (reopened.loadTakeGroups ("song-1").groups.empty());
+    const auto saved = reopened.loadTake ("song-1");
+    REQUIRE (saved != nullptr);
+    CHECK (takeLevel (*saved, 8.1, 11.9) < 0.02);
+    CHECK (takeLevel (*saved, 12.1, 15.9) > 0.1);
 }
 
 TEST_CASE ("Controller: changing the range or the loop under an armed recording sets it up again")

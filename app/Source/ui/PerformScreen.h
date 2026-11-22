@@ -34,7 +34,7 @@ private:
     Controller& controller;
     int shownGroup = -1;
     guitarrero::BeatRange stretch;
-    juce::TextButton closeButton { "x" };
+    juce::TextButton commitButton { "Commit" }, closeButton { "x" };
 };
 
 /// The song laid out as pads, one per bar or group of bars, coloured by
@@ -197,6 +197,9 @@ private:
     /// already fades that way, puts it back at full.
     void fadeRange (Controller::Fade fade);
 
+    /// Asks, then settles the takes in a stretch as they sound.
+    void commitTakes (guitarrero::BeatRange stretch);
+
     Controller& controller;
     std::function<void()> showMix;
 
@@ -213,6 +216,7 @@ private:
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
     HoldButton fadeInButton, fadeOutButton;     // shown while a range is picked
+    juce::TextButton commitButton { "Commit" }; // shown while the range has takes in it
 
     bool editing = false;
     std::string shownTakesSong;

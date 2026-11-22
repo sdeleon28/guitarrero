@@ -66,6 +66,31 @@ TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse
     closeButton.getProperties().set (buttonStyle::quiet, true);
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
+
+    // Settles the loop as it sounds; the other takes are deleted.
+    commitButton.onClick = [this]
+    {
+        const auto& groups = controller.takes().groups;
+        if (shownGroup < 0 || shownGroup >= (int) groups.size())
+            return;
+        const auto range = groups[(size_t) shownGroup].range;
+        juce::Component::SafePointer<TakeLanes> safe (this);
+        ui::confirm ("Commit these takes?", "The loop keeps what it plays now; the takes it does not play are deleted.", "Commit",
+                     [safe, range]
+        {
+            if (safe == nullptr)
+                return;
+            if (safe->controller.commitTakes (range) == 0)
+            {
+                if (safe->onHint)
+                    safe->onHint ("Stop recording to commit takes");
+                return;
+            }
+            if (safe->onHint)
+                safe->onHint ("Takes committed: " + barsOf (safe->controller.song(), range) + " keep what they play");
+        });
+    };
+    addAndMakeVisible (commitButton);
 }
 
 int TakeLanes::heightFor (int takes, int available)
@@ -83,7 +108,9 @@ void TakeLanes::show (int groupIndex, guitarrero::BeatRange shownStretch)
 
 void TakeLanes::resized()
 {
-    closeButton.setBounds (getLocalBounds().removeFromTop (lanesHeader).removeFromRight (lanesHeader).reduced (3));
+    auto header = getLocalBounds().removeFromTop (lanesHeader);
+    closeButton.setBounds (header.removeFromRight (lanesHeader).reduced (3));
+    commitButton.setBounds (header.removeFromRight (72).reduced (2, 3));
 }
 
 juce::Rectangle<int> TakeLanes::laneArea (int take) const
@@ -111,10 +138,10 @@ void TakeLanes::paint (juce::Graphics& g)
     const auto& group = groups[(size_t) shownGroup];
     const auto& song = controller.song();
 
-    auto header = getLocalBounds().removeFromTop (lanesHeader).reduced (10, 0).withTrimmedRight (lanesHeader);
+    auto header = getLocalBounds().removeFromTop (lanesHeader).reduced (10, 0).withTrimmedRight (lanesHeader + 72);
     g.setColour (theme::text);
     g.setFont (theme::font (12.5f, true));
-    g.drawFittedText ("Takes for " + barsOf (song, stretch) + "   number: the whole loop", header,
+    g.drawFittedText ("Takes for " + barsOf (song, stretch) + "  (number: whole loop)", header,
                       juce::Justification::centredLeft, 1, 0.75f);
 
     const auto heard = group.takesIn (stretch);
@@ -851,6 +878,9 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         notify ("Hold a tone to give it these bars, a fade to fade the guitar across them, or tap Loop to go round them");
     };
 
+    commitButton.onClick = [this] { commitTakes (controller.range()); };
+    addChildComponent (commitButton);
+
     // With a range picked, holding a fade draws it across those bars on the guitar's volume.
     for (auto* button : { &fadeInButton, &fadeOutButton })
     {
@@ -958,6 +988,23 @@ void PerformScreen::giveRangeTo (int slot)
         notify (bars.substring (0, 1).toUpperCase() + bars.substring (1) + (first == last ? " is" : " are") + " silent now");
     else
         notify (juce::String (slotLetters[slot]) + " now plays " + bars + "; hold it again to silence them");
+}
+
+void PerformScreen::commitTakes (guitarrero::BeatRange stretch)
+{
+    juce::Component::SafePointer<PerformScreen> safe (this);
+    ui::confirm ("Commit the takes in " + barsOf (controller.song(), stretch) + "?",
+                 "Each loop with takes there keeps what it plays now; the takes it does not play are deleted.", "Commit",
+                 [safe, stretch]
+    {
+        if (safe == nullptr)
+            return;
+        const int settled = safe->controller.commitTakes (stretch);
+        if (settled == 0)
+            safe->notify ("Stop recording to commit takes");
+        else
+            safe->notify (juce::String (settled) + (settled == 1 ? " loop's takes" : " loops' takes") + " committed");
+    });
 }
 
 void PerformScreen::fadeRange (Controller::Fade fade)
@@ -1146,10 +1193,13 @@ void PerformScreen::refresh()
     const bool showFades = controller.hasRange() && ! grid.isSelectingRange();
     fadeInButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::in), juce::dontSendNotification);
     fadeOutButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::out), juce::dontSendNotification);
-    if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != controller.hasRange())
+    const bool showCommit = showFades && controller.hasTakesIn (controller.range());
+    if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != controller.hasRange()
+        || commitButton.isVisible() != showCommit)
     {
         fadeInButton.setVisible (showFades);
         fadeOutButton.setVisible (showFades);
+        commitButton.setVisible (showCommit);
         clearRangeButton.setVisible (controller.hasRange());
         resized();
     }
@@ -1270,6 +1320,11 @@ void PerformScreen::resized()
         fadeInButton.setBounds (bottom.removeFromLeft (60));
         bottom.removeFromLeft (theme::gap);
         fadeOutButton.setBounds (bottom.removeFromLeft (60));
+        bottom.removeFromLeft (theme::gap * 2);
+    }
+    if (commitButton.isVisible())
+    {
+        commitButton.setBounds (bottom.removeFromLeft (72));
         bottom.removeFromLeft (theme::gap * 2);
     }
 

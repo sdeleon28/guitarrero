@@ -116,7 +116,10 @@ library of songs, setlists and tones in sync.
   its takes drop down from it as lanes, each with its playing across the
   pad: tap a lane to play that take across the pad, or its number to play
   it across the whole loop. It is heard at once, even while the song plays,
-  crossfaded where one take gives way to the next.
+  crossfaded where one take gives way to the next. Commit (in the lanes, or
+  beside the fades while the range has takes in it) settles a loop as it
+  sounds and deletes the takes it does not play; so does recording over it
+  any other way.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the

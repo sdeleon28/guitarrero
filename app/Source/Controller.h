@@ -277,6 +277,14 @@ public:
     /// reference take there now. Not while recording.
     bool chooseTake (int group, guitarrero::BeatRange stretch, int take);
 
+    /// Whether any group of takes lies (even partly) in a stretch.
+    bool hasTakesIn (guitarrero::BeatRange stretch) const;
+
+    /// Settles the groups of takes that lie in a stretch as they sound now: the
+    /// reference take keeps what they play, and the takes go, from memory and disk.
+    /// Not while recording. Returns how many groups were settled.
+    int commitTakes (guitarrero::BeatRange stretch);
+
     // --- backing ----------------------------------------------------------------
     Mode mode() const noexcept { return currentMode; }
     void setMode (Mode newMode);

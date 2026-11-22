@@ -1203,18 +1203,47 @@ bool Controller::chooseTake (int group, guitarrero::BeatRange stretch, int take)
     return true;
 }
 
+bool Controller::hasTakesIn (guitarrero::BeatRange stretch) const
+{
+    return ! songTakes.groupsOverlapping (stretch).empty();
+}
+
+int Controller::commitTakes (guitarrero::BeatRange stretch)
+{
+    if (takeArmed)
+        return 0;
+    const auto groups = songTakes.groupsOverlapping (stretch);
+    if (groups.empty())
+        return 0;
+
+    // The reference take is written first, with every choice in it, then the takes can go.
+    flushTakes();
+    for (const int index : groups)
+        commitGroup (index);
+    sendChangeMessage();
+    return (int) groups.size();
+}
+
 void Controller::commitGroup (int index)
 {
     if (index < 0 || index >= (int) songTakes.groups.size())
         return;
 
-    // The reference take already has the chosen takes in it; the rest go.
-    for (const auto& file : songTakes.groups[(size_t) index].takes)
+    // The reference take already has the chosen takes in it; the rest go. Their files go
+    // in turn with the other file work, after any save of them still waiting.
+    const auto files = songTakes.groups[(size_t) index].takes;
+    for (const auto& file : files)
     {
-        lib.deleteTakeClip (currentSong.id, file);
         takeClips.erase (file);
         takeClipPeaks.erase (file);
     }
+    const std::string songId = currentSong.id;
+    Library* library = &lib;
+    background.addJob ([files, songId, library]
+    {
+        for (const auto& file : files)
+            library->deleteTakeClip (songId, file);
+    });
     songTakes.groups.erase (songTakes.groups.begin() + index);
     lib.saveTakeGroups (currentSong.id, songTakes);
     if (onSaved)
