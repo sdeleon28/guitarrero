@@ -62,11 +62,14 @@ public:
                 controller->reloadLibrary();
         });
 
-        // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>]" renders
-        // one screen to an image and exits.
+        // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>] [--range <from>-<to>]"
+        // renders one screen to an image and exits; the range is in beats.
         if (snapshot)
         {
             const auto target = juce::File::getCurrentWorkingDirectory().getChildFile (valueOf ("--snapshot"));
+            if (has ("--range"))
+                controller->setRange ({ valueOf ("--range").upToFirstOccurrenceOf ("-", false, false).getDoubleValue(),
+                                        valueOf ("--range").fromFirstOccurrenceOf ("-", false, false).getDoubleValue() });
             MainComponent component (*controller, *sync, {});
             if (has ("--size"))
             {
