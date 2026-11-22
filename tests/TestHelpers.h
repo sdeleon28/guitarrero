@@ -57,13 +57,15 @@ inline bool allFinite (const std::vector<float>& v)
     return true;
 }
 
-inline float peak (const std::vector<float>& v)
+inline float peak (const float* data, int numSamples)
 {
     float p = 0.0f;
-    for (float s : v)
-        p = std::fmax (p, std::fabs (s));
+    for (int i = 0; i < numSamples; ++i)
+        p = std::fmax (p, std::fabs (data[i]));
     return p;
 }
+
+inline float peak (const std::vector<float>& v) { return peak (v.data(), (int) v.size()); }
 
 /// Every capture and cabinet of the catalogue, loaded once for all tests.
 inline const guitarrero::Resources& resources()

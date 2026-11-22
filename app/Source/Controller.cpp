@@ -423,14 +423,43 @@ void Controller::togglePlay()
 {
     if (isPlaying())
         stop();
-    else if (hasSong())
+    else if (! hasSong())
+        return;
+    else if (takeArmed)
+    {
+        // A recording starts at the range, or at the bar the playhead is in.
+        const double bar = currentSong.beatsPerBar();
+        const double here = position() >= currentSong.lengthBeats ? 0.0 : juce::jmax (0.0, position());
+        startTakeFrom (hasRange() ? currentRange.start : std::floor (here / bar + 1.0e-9) * bar);
+    }
+    else
+    {
         host.session().transport().play();
+    }
 }
 
 void Controller::play (double fromBeat)
 {
-    if (hasSong())
+    if (! hasSong())
+        return;
+    if (takeArmed)
+        startTakeFrom (fromBeat);
+    else
         host.session().transport().play (fromBeat);
+}
+
+void Controller::startTakeFrom (double beat)
+{
+    beat = juce::jlimit (0.0, currentSong.lengthBeats, beat);
+    setRecordWindow (hasRange() ? currentRange : guitarrero::BeatRange { beat, std::numeric_limits<double>::infinity() });
+    host.session().setCountInClick (true);
+    host.session().transport().play (beat - countInBars * currentSong.beatsPerBar());
+}
+
+void Controller::setRecordWindow (guitarrero::BeatRange window)
+{
+    recordWindow = window;
+    host.session().setTakeWindow (window);
 }
 
 void Controller::stop()
@@ -442,10 +471,16 @@ void Controller::padTapped (double beat)
 {
     if (! hasSong())
         return;
-    if (isPlaying())
-        host.session().transport().seek (beat);
-    else
-        host.session().transport().play (beat);
+    if (! isPlaying())
+    {
+        play (beat);
+        return;
+    }
+
+    // Recording the song from a point on, jumping back records from there too.
+    if (takeArmed && ! hasRange() && beat < recordWindow.start)
+        setRecordWindow ({ beat, recordWindow.end });
+    host.session().transport().seek (beat);
 }
 
 void Controller::setRange (guitarrero::BeatRange range)
@@ -978,11 +1013,14 @@ void Controller::setTakeRecording (bool shouldRecord)
         take = longer;
     }
 
-    session.setGuitarSource (guitarrero::Session::GuitarSource::live);
+    // Armed while playing it punches in now, or at the range; from stopped, Play sets where.
+    const double here = juce::jmax (0.0, position());
+    setRecordWindow (hasRange() ? currentRange : guitarrero::BeatRange { here, std::numeric_limits<double>::infinity() });
     session.setTake (take);
     session.takeWasWritten();
     session.setTakeRecording (true);
     takeArmed = true;
+    applyGuitarSource();
     sendChangeMessage();
 }
 
@@ -994,6 +1032,7 @@ void Controller::finishTake()
 
     auto& session = host.session();
     session.setTakeRecording (false);
+    session.setCountInClick (false);
     applyGuitarSource();
     if (! session.takeWasWritten())
         return;
@@ -1014,8 +1053,9 @@ void Controller::finishTake()
 
 void Controller::applyGuitarSource()
 {
-    // Playback feeds the tones from the take, except while one is being recorded.
-    const bool fromTake = currentMode == Mode::playback && ! takeArmed;
+    // Playback feeds the tones from the take; while one is being recorded, the
+    // session gives them the guitar wherever it is being written.
+    const bool fromTake = currentMode == Mode::playback;
     host.session().setGuitarSource (fromTake ? guitarrero::Session::GuitarSource::take : guitarrero::Session::GuitarSource::live);
 }
 

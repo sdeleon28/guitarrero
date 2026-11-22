@@ -781,12 +781,26 @@ juce::String PerformScreen::statusLine() const
     const auto section = sectionLabel (song, song.sectionAt (beat));
     const juce::String where = section + "   bar " + juce::String (bar) + " of " + juce::String (song.numBars());
 
+    const auto barOf = [&song] (double at) { return juce::String ((int) std::floor (at / song.beatsPerBar() + 1.0e-9) + 1); };
     if (! controller.isPlaying())
-        return (controller.isTakeRecording() ? "Ready to record, press Play: " : "Stopped at ") + where;
+    {
+        if (! controller.isTakeRecording())
+            return "Stopped at " + where;
+        return controller.hasRange() ? "Ready to record bars " + barOf (controller.range().start) + " to "
+                                           + barOf (controller.range().end - 1.0e-6) + ": press Play"
+                                     : "Ready to record from bar " + barOf (juce::jmax (0.0, beat)) + ": press Play or a pad";
+    }
+    if (controller.isTakeRecording())
+    {
+        const auto window = controller.takeWindow();
+        if (beat < window.start)
+            return "Counting in: recording from bar " + barOf (window.start);
+        if (beat >= window.end)
+            return "Recorded to bar " + barOf (window.end - 1.0e-6) + ": " + where;
+        return "Recording: " + where;
+    }
     if (beat < 0.0)
         return "Counting in";
-    if (controller.isTakeRecording())
-        return "Recording: " + where;
     if (controller.mode() == Controller::Mode::playback)
         return (controller.hasTake() ? "Playing your take: " : "No take yet, press Rec to record one: ") + where;
     return "Playing: " + where;

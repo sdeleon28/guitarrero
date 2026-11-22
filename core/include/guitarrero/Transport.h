@@ -87,6 +87,7 @@ public:
     double audioPosition() const noexcept { return pos; }
     bool audioIsPlaying() const noexcept { return playing; }
     double audioBeatsPerSample() const noexcept { return tempo / (60.0 * sampleRate); }
+    double audioBeatsPerBar() const noexcept { return barBeats; }
 
 private:
     struct Command

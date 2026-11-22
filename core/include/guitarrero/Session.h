@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -132,6 +133,22 @@ public:
     void setTakeRecording (bool shouldRecord) noexcept { recordingTake.store (shouldRecord, std::memory_order_relaxed); }
     bool isTakeRecording() const noexcept { return recordingTake.load (std::memory_order_relaxed); }
 
+    /// Where in the song the take is written while recording; all of it unless
+    /// set. The guitar is crossfaded into and out of what the take had over a few
+    /// milliseconds at each end that lies in the song, so a punch in or out
+    /// leaves no click. With the take as the source and recording on, the tones
+    /// hear the interface input inside the window (and while stopped) and the
+    /// take everywhere else: the player hears themselves where they are being
+    /// recorded, and the take around it.
+    void setTakeWindow (BeatRange window) noexcept;
+    void clearTakeWindow() noexcept;
+    BeatRange takeWindow() const noexcept;
+
+    /// While on, a click sounds on every beat before the start of the song, so a
+    /// count-in from its first bar has something to count. It is not silenced by
+    /// the kill switch, as the backing is not.
+    void setCountInClick (bool shouldClick) noexcept { countInClick.store (shouldClick, std::memory_order_relaxed); }
+
     /// True once anything has been written to the take since this was last asked.
     bool takeWasWritten() noexcept { return takeWritten.exchange (false, std::memory_order_relaxed); }
 
@@ -160,6 +177,9 @@ private:
     RtShared<AudioClip> sharedTake;
 
     std::atomic<bool> followSwitches { true }, recordingTake { false }, takeWritten { false }, guitarMuted { false };
+    std::atomic<bool> countInClick { false };
+    std::atomic<double> windowStart { -std::numeric_limits<double>::infinity() };
+    std::atomic<double> windowEnd { std::numeric_limits<double>::infinity() };
     std::atomic<int> guitarSource { 0 }, recordLatency { 0 };
     std::atomic<float> outputPeak { 0.0f };
 
@@ -170,6 +190,10 @@ private:
     double idleBeat = 0.0;              // keeps tempo-matched blocks running at the song's tempo while stopped
     std::int64_t takeCursor = 0;        // song position in device samples, counted while playback is continuous
     int takeFadeIn = 0;
+    float monitorGain = 0.0f;           // 1 where the tones hear the input instead of the take while recording
+    double nextClickBeat = 0.0;
+    int clickLeft = 0, clickLength = 1;
+    double clickPhase = 0.0, clickStep = 0.0;
     float guitarGain = 0.0f, guitarGainStep = 0.002f;   // the kill switch closing and opening without a click
     std::vector<float> guitar;
 };

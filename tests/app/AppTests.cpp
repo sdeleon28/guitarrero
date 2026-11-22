@@ -1129,14 +1129,15 @@ TEST_CASE ("Controller: the reference take is recorded in playback, saved, and p
     CHECK (! controller.isTakeRecording());
     CHECK (controller.session().getGuitarSource() == Source::live);
 
-    // In playback the tones play the take; while one is recorded, they play the guitar.
+    // In playback the tones play the take, and go on doing so while one is recorded: the session
+    // hands them the guitar wherever it is being written.
     controller.setMode (Controller::Mode::playback);
     CHECK (controller.session().getGuitarSource() == Source::take);
     controller.setTakeRecording (true);
     CHECK (controller.isTakeRecording());
-    CHECK (controller.session().getGuitarSource() == Source::live);
+    CHECK (controller.session().getGuitarSource() == Source::take);
     controller.padTapped (0.0);
-    runAudio (*rig.host, 1.0, 0.05f);
+    runAudio (*rig.host, 5.0, 0.05f);                // the two bars' count-in, and a second of song
     controller.stop();
     runAudio (*rig.host, 0.2);
 
@@ -1160,6 +1161,112 @@ TEST_CASE ("Controller: the reference take is recorded in playback, saved, and p
     CHECK (controller.hasTake());
     CHECK (pumpUntil ([&] { return controller.session().take() != nullptr; }, 5000));
     CHECK (controller.session().take()->numFrames() > 40000);
+}
+
+namespace
+{
+    /// How loud the take is over a stretch of beats, at 120 bpm and 48 kHz.
+    double takeLevel (const guitarrero::AudioClip& take, double fromBeat, double toBeat)
+    {
+        const auto first = (size_t) (fromBeat * 24000.0), last = std::min (take.pcmFloat.size(), (size_t) (toBeat * 24000.0));
+        double sum = 0.0;
+        for (size_t i = first; i < last; ++i)
+            sum += (double) take.pcmFloat[i] * take.pcmFloat[i];
+        return last > first ? std::sqrt (sum / (double) (last - first)) : 0.0;
+    }
+}
+
+TEST_CASE ("Controller: a recording counts in two bars, from the song's run-up at its start")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setMode (Controller::Mode::playback);
+    controller.setTakeRecording (true);
+
+    // From the top of the song: eight beats of run-up, clicked, before the song starts.
+    controller.togglePlay();
+    runAudio (*rig.host, 1.0);
+    CHECK (controller.isPlaying());
+    CHECK_NEAR (controller.position(), -6.0, 0.2);
+    CHECK_NEAR (controller.takeWindow().start, 0.0, 1e-9);
+    controller.stop();
+    runAudio (*rig.host, 0.1);
+
+    // From a pad further in, the two bars before it play, and the take starts at the pad.
+    controller.setTakeRecording (true);
+    controller.padTapped (16.0);
+    runAudio (*rig.host, 0.5);
+    CHECK_NEAR (controller.position(), 9.0, 0.2);
+    CHECK_NEAR (controller.takeWindow().start, 16.0, 1e-9);
+    runAudio (*rig.host, 5.0, 0.05f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    const auto take = controller.session().take();
+    REQUIRE (take != nullptr);
+    CHECK (takeLevel (*take, 8.0, 15.9) == 0.0);        // the count-in is not recorded
+    CHECK (takeLevel (*take, 16.1, 18.0) > 0.02);
+
+    // Stopped mid-bar, Play counts in to the start of that bar.
+    controller.setTakeRecording (true);
+    controller.session().transport().seek (13.0);
+    runAudio (*rig.host, 0.05);
+    controller.togglePlay();
+    runAudio (*rig.host, 0.1);
+    CHECK_NEAR (controller.takeWindow().start, 12.0, 1e-9);
+    CHECK (controller.position() < 5.0);
+    controller.stop();
+    runAudio (*rig.host, 0.1);
+}
+
+TEST_CASE ("Controller: with a range and the loop off, a recording punches in and out of it")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setMode (Controller::Mode::playback);
+
+    // A first take of the whole song, quiet.
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0 + 15.5, 0.01f);            // count-in, then 31 of the song's 32 beats
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    CHECK (! controller.isTakeRecording());
+    auto take = controller.session().take();
+    REQUIRE (take != nullptr);
+    CHECK (takeLevel (*take, 1.0, 31.0) > 0.005);
+
+    // Punched into bars 3 and 4, louder: Play counts in from bar 1.
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setTakeRecording (true);
+    CHECK_NEAR (controller.takeWindow().start, 8.0, 1e-9);
+    controller.togglePlay();
+    runAudio (*rig.host, 0.2);
+    CHECK_NEAR (controller.position(), 0.4, 0.2);
+    runAudio (*rig.host, 9.0, 0.1f);                    // through the range and out the other side
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    take = controller.session().take();
+    CHECK (takeLevel (*take, 1.0, 7.9) < 0.01);         // before and after the range, the first take
+    CHECK (takeLevel (*take, 8.1, 15.9) > 0.05);
+    CHECK (takeLevel (*take, 16.1, 18.0) < 0.01);
+    CHECK (takeLevel (*take, 16.1, 18.0) > 0.005);
+
+    // Armed while playing, it punches in at the range when the playhead gets there.
+    controller.setRange ({ 20.0, 24.0 });
+    controller.play (16.0);
+    runAudio (*rig.host, 0.2);
+    controller.setTakeRecording (true);
+    runAudio (*rig.host, 5.0, 0.2f);
+    controller.setTakeRecording (false);                // turned off while playing: saved, and playing on
+    CHECK (controller.isPlaying());
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    take = controller.session().take();
+    CHECK (takeLevel (*take, 16.1, 19.9) < 0.01);
+    CHECK (takeLevel (*take, 20.1, 23.9) > 0.1);
+    CHECK (pumpUntil ([&] { return rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac").existsAsFile(); }, 5000));
 }
 
 TEST_CASE ("Controller: practice and playback load the backing, live plays the guitar alone")

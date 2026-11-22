@@ -96,10 +96,17 @@ library of songs, setlists and tones in sync.
   (in live mode, the master), the backing's sets the song against it. A stem's fader takes its
   colour from its name when the song is imported (bass blue, vox cyan, click
   yellow and so on); tap a fader's name to give it another.
-- **Reference take.** In Playback, press Rec and then Play to record your dry
-  guitar against the song, over what was there; stopping saves it. From
-  then on Playback plays it through the song's tones in place of the live
-  input.
+- **Reference take.** In Playback, press Rec and then Play (or a pad) to
+  record your dry guitar against the song, over what was there; stopping, or
+  pressing Rec again, saves it. Recording counts in for two bars: the backing
+  before the point you start from plays, and at the top of the song a click
+  counts the beats. With a range picked and the loop off, the recording
+  punches in at the range and out at its end, crossfading into the take on
+  either side, and Play starts two bars before the range. Rec pressed while
+  the song plays punches in at once (or at the range). While recording you
+  hear yourself where the guitar is being written and the take everywhere
+  else. Playback plays the take through the song's tones in place of the
+  live input.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the

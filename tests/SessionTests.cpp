@@ -754,6 +754,102 @@ TEST_CASE ("Session: nothing is recorded during the count-in, and recording stop
     CHECK (take->pcmFloat.size() == 12000);
 }
 
+TEST_CASE ("Session: a punch writes the take inside its window only, crossfading at each end")
+{
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
+    auto take = emptyTake (3.0);
+    std::fill (take->pcmFloat.begin(), take->pcmFloat.end(), 0.5f);     // what was recorded before
+    session->setTake (take);
+    session->setTakeWindow ({ 1.0, 3.0 });
+    session->setTakeRecording (true);
+    session->transport().play (0.0);
+
+    const auto in = signature (4 * beat);
+    run (*session, in);
+    const auto& t = take->pcmFloat;
+    const int fade = 240;           // 5 ms
+
+    // Before and after the window the old take is untouched.
+    CHECK (t[0] == 0.5f);
+    CHECK (t[(size_t) beat - 1] == 0.5f);
+    CHECK (t[(size_t) (3 * beat)] == 0.5f);
+    CHECK (t[(size_t) (3 * beat + 5000)] == 0.5f);
+
+    // Inside, the guitar as it was played, once the crossfade is through.
+    for (int i = beat + fade; i < 3 * beat - fade; i += 101)
+        CHECK (t[(size_t) i] == in[(size_t) i]);
+
+    // At the ends it goes over from the old take to the guitar and back, a little at a time.
+    const auto mix = [] (float from, float to, float w) { return from + w * (to - from); };
+    CHECK_NEAR (t[(size_t) beat], mix (0.5f, in[(size_t) beat], 1.0f / fade), 1e-6);
+    CHECK_NEAR (t[(size_t) (beat + fade / 2)], mix (0.5f, in[(size_t) (beat + fade / 2)], (fade / 2 + 1.0f) / fade), 1e-6);
+    CHECK_NEAR (t[(size_t) (3 * beat - 1)], mix (0.5f, in[(size_t) (3 * beat - 1)], 1.0f / fade), 1e-6);
+    CHECK (session->takeWindow().start == 1.0);
+
+    // Cleared, the whole song is written again, with no crossfade at its start.
+    session->clearTakeWindow();
+    session->transport().play (0.0);
+    const auto again = signature (beat, 7000000);
+    run (*session, again);
+    CHECK (t[0] == again[0]);
+}
+
+TEST_CASE ("Session: recording over the take, the player hears themselves inside the window and the take around it")
+{
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
+    auto take = emptyTake (4.0);
+    for (size_t i = 0; i < take->pcmFloat.size(); ++i)
+        take->pcmFloat[i] = 0.2f * (float) std::sin (2.0 * 3.14159265358979323846 * 330.0 * (double) i / sr);
+    session->setTake (take);
+    session->setGuitarSource (Session::GuitarSource::take);
+    session->setTakeWindow ({ 2.0, 4.0 });
+
+    // Not recording: only the take is heard, whatever comes in.
+    session->transport().play (0.0);
+    const auto unplugged = runSilence (*session, 2 * beat);
+    CHECK (db (rms (unplugged.l.data() + 4800, beat)) > -50.0);
+
+    // Recording with the guitar silent: the take until beat 2, then silence while the guitar is
+    // being recorded, then the take again after the window.
+    session->setTakeRecording (true);
+    session->transport().play (0.0);
+    const auto out = runSilence (*session, 5 * beat);
+    CHECK (db (rms (out.l.data() + 4800, beat)) > -50.0);
+    CHECK (db (rms (out.l.data() + 2 * beat + 2400, beat)) < -80.0);
+    CHECK (db (rms (out.l.data() + 4 * beat + 2400, beat / 2)) > -50.0);
+
+    // Stopped while recording, the guitar can be heard, to get ready by.
+    session->transport().stop();
+    runSilence (*session, 4800);
+    CHECK (db (rms (run (*session, sine (220.0, sr, 9600, 0.2f)).l)) > -50.0);
+    session->setTakeRecording (false);
+    runSilence (*session, 4800);
+    CHECK (db (peak (run (*session, sine (220.0, sr, 9600, 0.2f)).l)) < -80.0);
+}
+
+TEST_CASE ("Session: the count-in clicks on each beat before the song, and only when asked to")
+{
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
+    session->setGuitarMuted (true);     // the click is heard through the kill switch
+
+    // Without it, a run-up is silent.
+    session->transport().play (-2.0);
+    CHECK (db (peak (runSilence (*session, 2 * beat).l)) < -100.0);
+
+    // With it, a click lands on beat -2 and beat -1, and none on the song's first beat.
+    session->setCountInClick (true);
+    session->transport().play (-2.0);
+    const auto out = runSilence (*session, 3 * beat);
+    CHECK (db (peak (out.l.data(), 1200)) > -20.0);
+    CHECK (db (peak (out.l.data() + 2400, beat - 2400)) < -100.0);
+    CHECK (db (peak (out.l.data() + beat, 1200)) > -20.0);
+    CHECK (db (peak (out.l.data() + 2 * beat, beat)) < -100.0);
+    CHECK (db (peak (out.r.data() + beat, 1200)) > -20.0);
+}
+
 TEST_CASE ("Session: a take that cannot be recorded into is left alone")
 {
     auto session = makeSession();

@@ -71,9 +71,20 @@ public:
     // --- transport ----------------------------------------------------------
     bool isPlaying() const noexcept;
     double position() const noexcept;
+
+    /// Plays from where the playhead is, or stops. With a take armed, it counts
+    /// in first: see play().
     void togglePlay();
+
+    /// Plays from a beat. With a take armed it counts in for two bars first,
+    /// starting that far before the beat, so the backing before it is heard and
+    /// a click counts the beats before the song's start. What is recorded is the
+    /// range if there is one (Play starts at the range then), or else the song
+    /// from that beat on.
     void play (double fromBeat);
     void stop();
+
+    static constexpr int countInBars = 2;
 
     /// A pad was tapped: starts playing from there, or while playing jumps there at the next bar line.
     void padTapped (double beat);
@@ -234,9 +245,16 @@ public:
     bool hasTake() const noexcept { return takeAvailable; }
 
     /// Arms recording the take: the guitar is written into it while the song
-    /// plays, and the take is saved when the song stops. Only in playback mode.
+    /// plays, inside the take window, and the take is saved when the song stops
+    /// or recording is turned off. Only in playback mode. Turned on while the
+    /// song plays, it punches in at once (or at the range); see play() for
+    /// starting from stopped.
     bool isTakeRecording() const noexcept { return takeArmed; }
     void setTakeRecording (bool shouldRecord);
+
+    /// Where the take is being written: the range punched into, or the song
+    /// from where recording started. Only meaningful while recording.
+    guitarrero::BeatRange takeWindow() const noexcept { return recordWindow; }
 
     // --- backing ----------------------------------------------------------------
     Mode mode() const noexcept { return currentMode; }
@@ -313,6 +331,8 @@ private:
     void applyBackingLevel();
     void applyGuitarSource();
     void finishTake();
+    void startTakeFrom (double beat);
+    void setRecordWindow (guitarrero::BeatRange window);
     guitarrero::SongUserData loadJamData() const;
     int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
 
@@ -343,7 +363,7 @@ private:
     bool takeArmed = false, takeAvailable = false, takeDirty = false;
     bool stemsLoading = false;
     int loadGeneration = 0;
-    guitarrero::BeatRange currentRange;
+    guitarrero::BeatRange currentRange, recordWindow;
     bool loopOn = false;
     int lastFinishedCount = 0;
     int ticksUntilFolderCheck = 0;

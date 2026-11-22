@@ -10,6 +10,11 @@ namespace guitarrero
 namespace
 {
     constexpr int spanSize = maxProcessSize;   // automation is evaluated at least this often
+    constexpr double punchFadeSeconds = 0.005; // how long a punch in or out crossfades into the take
+    constexpr double monitorFadeSeconds = 0.004;
+    constexpr double clickSeconds = 0.035;
+    constexpr float clickLevel = 0.3f;
+    constexpr double farAway = 1.0e12;         // beats: an end of the window that is not set
 
     /// Transparent below the knee, then eases into a hard ceiling just under full scale.
     inline float softLimit (float x) noexcept
@@ -110,6 +115,9 @@ void Session::prepare (double newSampleRate, int maxBlockSize)
     automatedSlot = -2;
     wasPlaying = false;
     takeFadeIn = 0;
+    monitorGain = 0.0f;
+    clickLeft = 0;
+    clickLength = std::max (1, (int) (clickSeconds * sampleRate));
     guitarGain = 0.0f;                                                      // the guitar fades in, if it is to be heard at all
     guitarGainStep = (float) (1.0 - std::exp (-1.0 / (0.004 * sampleRate)));
 }
@@ -166,6 +174,22 @@ void Session::replaceSong (std::shared_ptr<const PreparedSong> song)
 
     sharedAutomation.set (song->automation);
     sharedSong.set (std::move (song));
+}
+
+void Session::setTakeWindow (BeatRange window) noexcept
+{
+    windowStart.store (window.start, std::memory_order_relaxed);
+    windowEnd.store (window.end, std::memory_order_relaxed);
+}
+
+void Session::clearTakeWindow() noexcept
+{
+    setTakeWindow ({ -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity() });
+}
+
+BeatRange Session::takeWindow() const noexcept
+{
+    return { windowStart.load (std::memory_order_relaxed), windowEnd.load (std::memory_order_relaxed) };
 }
 
 void Session::releaseAllControls()
@@ -255,17 +279,34 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
     }
 
     // --- record the dry guitar ----------------------------------------------
+    const bool recording = recordingTake.load (std::memory_order_relaxed);
+    const double windowFrom = windowStart.load (std::memory_order_relaxed);
+    const double windowTo = windowEnd.load (std::memory_order_relaxed);
     const bool takeUsable = take != nullptr && take->channels == 1 && take->isFloat()
                             && std::fabs (take->sampleRate - sampleRate) < 0.5;
-    if (span.playing && takeUsable && recordingTake.load (std::memory_order_relaxed))
+    if (span.playing && takeUsable && recording)
     {
-        const std::int64_t first = takeCursor - recordLatency.load (std::memory_order_relaxed);
+        // The window in frames of the take; an end that is not set does not crossfade.
         const auto frames = (std::int64_t) take->pcmFloat.size();
-        const std::int64_t from = std::max<std::int64_t> (0, -first);
-        const std::int64_t to = std::min<std::int64_t> (n, frames - first);
+        const bool startSet = windowFrom > -farAway, endSet = windowTo < farAway;
+        const std::int64_t windowFirst = startSet ? std::llround (windowFrom / span.beatsPerSample) : 0;
+        const std::int64_t windowLast = endSet ? std::llround (windowTo / span.beatsPerSample) : frames;
+
+        const std::int64_t first = takeCursor - recordLatency.load (std::memory_order_relaxed);
+        const std::int64_t from = std::max<std::int64_t> (0, std::max (windowFirst, std::int64_t (0)) - first);
+        const std::int64_t to = std::min<std::int64_t> (n, std::min (windowLast, frames) - first);
         if (to > from)
         {
-            std::copy (input + from, input + to, take->pcmFloat.data() + first + from);
+            const double fade = std::max (1.0, punchFadeSeconds * sampleRate);
+            float* const out = take->pcmFloat.data();
+            for (std::int64_t i = from; i < to; ++i)
+            {
+                const std::int64_t frame = first + i;
+                const double in = startSet ? (double) (frame - windowFirst + 1) / fade : 2.0;
+                const double outOf = endSet ? (double) (windowLast - frame) / fade : 2.0;
+                const float w = (float) std::min (1.0, std::min (in, outOf));
+                out[frame] = w >= 1.0f ? input[i] : out[frame] + w * (input[i] - out[frame]);
+            }
             takeWritten.store (true, std::memory_order_relaxed);
         }
     }
@@ -281,6 +322,17 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
             const double step = take->sampleRate / sampleRate;
             mixClip (*take, (double) takeCursor * step, step, 1.0f, 1.0f, envelopeStart, takeFadeIn > 0 ? fadeStep : 0.0f,
                      guitar.data(), nullptr, n);
+        }
+
+        // Recording, the player hears themselves inside the window, and while stopped.
+        const float step = 1.0f / (float) std::max (1.0, monitorFadeSeconds * sampleRate);
+        for (int i = 0; i < n; ++i)
+        {
+            const double at = span.startBeat + (double) i * span.beatsPerSample;
+            const float wanted = recording && (! span.playing || (at >= windowFrom && at < windowTo)) ? 1.0f : 0.0f;
+            monitorGain = wanted > monitorGain ? std::min (wanted, monitorGain + step) : std::max (wanted, monitorGain - step);
+            if (monitorGain > 0.0f)
+                guitar[(size_t) i] += monitorGain * (input[i] - guitar[(size_t) i]);
         }
     }
     else
@@ -330,6 +382,45 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
     }
 
     backing.render (span, outLeft, outRight, n);
+
+    // --- the count-in's click, on the beats before the song starts ----------------
+    if (span.playing && countInClick.load (std::memory_order_relaxed))
+    {
+        if (starting)
+            nextClickBeat = std::ceil (span.startBeat - 1.0e-9);
+        const double barBeats = std::max (1.0, playhead.audioBeatsPerBar());
+        for (int i = 0; i < n; ++i)
+        {
+            const double at = span.startBeat + (double) i * span.beatsPerSample;
+            if (at >= nextClickBeat - 1.0e-9)
+            {
+                if (nextClickBeat < -1.0e-9)
+                {
+                    // The first beat of each bar is higher, so the count can be followed by ear.
+                    const double inBar = std::fmod (nextClickBeat, barBeats);
+                    const bool downbeat = std::fabs (inBar) < 1.0e-6 || std::fabs (std::fabs (inBar) - barBeats) < 1.0e-6;
+                    clickStep = 2.0 * 3.14159265358979323846 * (downbeat ? 1600.0 : 1000.0) / sampleRate;
+                    clickPhase = 0.0;
+                    clickLeft = clickLength;
+                }
+                nextClickBeat += 1.0;
+            }
+            if (clickLeft > 0)
+            {
+                const float envelope = (float) clickLeft / (float) clickLength;
+                const float s = clickLevel * envelope * envelope * (float) std::sin (clickPhase);
+                clickPhase += clickStep;
+                --clickLeft;
+                outLeft[i] += s;
+                outRight[i] += s;
+            }
+        }
+    }
+    else
+    {
+        clickLeft = 0;
+    }
+
     wasPlaying = span.playing;
 }
 
