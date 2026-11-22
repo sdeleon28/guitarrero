@@ -9,7 +9,7 @@
 /// The song laid out as pads, one per bar or group of bars, coloured by
 /// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it;
 /// dragging one up or down turns the guitar up or down across it, or across the
-/// whole loop when the pad lies in it.
+/// whole range when the pad lies in it.
 class PadGrid final : public juce::Component
 {
 public:
@@ -21,10 +21,10 @@ public:
     /// Follows the playhead; call regularly.
     void tick();
 
-    /// While on, two taps mark the ends of the loop instead of seeking.
-    void setSelectingLoop (bool shouldSelect);
-    bool isSelectingLoop() const noexcept { return selectingLoop; }
-    std::function<void()> onLoopChosen;
+    /// While on, two taps mark the ends of the range instead of seeking.
+    void setSelectingRange (bool shouldSelect);
+    bool isSelectingRange() const noexcept { return selectingRange; }
+    std::function<void()> onRangeChosen;
 
     /// Lights up a stretch for a moment, to show something just happened to it.
     void flash (guitarrero::BeatRange range);
@@ -64,8 +64,8 @@ private:
     int columns = 16, rows = 1;
     float padWidth = 0.0f, padHeight = 0.0f;   // of a column, a full-length pad
 
-    bool selectingLoop = false;
-    int loopAnchor = -1;
+    bool selectingRange = false;
+    int rangeAnchor = -1;
 
     // A press on a pad: a tap when let go where it went down, a level when dragged up or down.
     int pressedPad = -1;
@@ -77,7 +77,7 @@ private:
 
     // What was last painted, to repaint only when something moved.
     int shownPlayingPad = -2, shownPendingPad = -2;
-    guitarrero::BeatRange shownLoop;
+    guitarrero::BeatRange shownRange;
     bool shownLoopEnabled = false;
     int blink = 0;
 
@@ -134,11 +134,11 @@ private:
 
     /// Shows a line in place of the status for a few seconds.
     void notify (const juce::String& message);
-    void giveLoopTo (int slot);
+    void giveRangeTo (int slot);
 
-    /// Held with a loop on: fades the guitar that way across it, or, if it already
-    /// fades that way, puts it back at full.
-    void fadeLoop (Controller::Fade fade);
+    /// Held with a range picked: fades the guitar that way across it, or, if it
+    /// already fades that way, puts it back at full.
+    void fadeRange (Controller::Fade fade);
 
     Controller& controller;
     std::function<void()> showMix;
@@ -152,9 +152,10 @@ private:
     juce::TextButton previousButton { "<" }, nextButton { ">" };
     juce::TextButton playButton { "Play" }, loopButton { "Loop" };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
+    juce::TextButton rangeButton { "Range" }, clearRangeButton { "x" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
-    HoldButton fadeInButton, fadeOutButton;     // shown while a loop is on
+    HoldButton fadeInButton, fadeOutButton;     // shown while a range is picked
 
     bool editing = false;
     juce::String shownStatus, notice;

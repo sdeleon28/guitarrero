@@ -14,15 +14,17 @@ library of songs, setlists and tones in sync.
   coloured by section as GroupCtl paints them on the Launchpad. Tap a pad to
   play from it; while playing, a tap jumps there at the next bar line. A pad
   is as wide as it is long and names the tones heard in it, or Mute where
-  the guitar is left silent. Loop any stretch by picking its first and last
-  pad, then hold a tone to give it those bars; hold it again to leave them
-  silent. Hold Fade in or Fade out to fade the guitar across the loop, and
-  hold it again to take the fade off; the fade is drawn on the pads. It
-  works like a volume pedal after every tone, so it carries across tone
-  changes and leaves every fader where you put it. Drag a pad up or down to
-  turn the guitar up or down across it, read in dB as you go; with a loop on,
-  dragging any pad in it sets the whole loop at once. The space bar plays and
-  stops.
+  the guitar is left silent. Tap Range, top right, and then the first and
+  last pad of a stretch to pick it (x clears it); the pads outside it dim.
+  Hold a tone to give it those bars; hold it again to leave them silent.
+  Hold Fade in or Fade out to fade the guitar across the range, and hold it
+  again to take the fade off; the fade is drawn on the pads. It works like a
+  volume pedal after every tone, so it carries across tone changes and leaves
+  every fader where you put it. Drag a pad up or down to turn the guitar up
+  or down across it, read in dB as you go; dragging any pad of the range sets
+  the whole range at once. Loop turns going round the range on and off, and
+  a bar along the top of its pads shows it is on; none of the above needs
+  it. The space bar plays and stops.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Drag a tone onto another letter to move it there (the
   two swap if both are taken), or Cmd-drag to put a copy of it there, a tone

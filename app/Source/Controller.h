@@ -75,34 +75,45 @@ public:
     /// A pad was tapped: starts playing from there, or while playing jumps there at the next bar line.
     void padTapped (double beat);
 
-    guitarrero::BeatRange loop() const noexcept;
-    bool isLoopEnabled() const noexcept;
-    void setLoop (guitarrero::BeatRange range);
+    // --- the range and the loop ----------------------------------------------
+
+    /// The stretch of the song the player picked: what holding a tone or a fade
+    /// acts on, what a recording punches in and out of, and what the loop goes
+    /// round. Empty for none. A new song starts with none.
+    guitarrero::BeatRange range() const noexcept { return currentRange; }
+    bool hasRange() const noexcept { return ! currentRange.isEmpty(); }
+
+    /// Picks a stretch; an empty one clears it, and with it the loop. Picking
+    /// another leaves the loop on or off as it was.
+    void setRange (guitarrero::BeatRange range);
+
+    /// Whether playback goes round the range. Only with a range.
+    bool isLoopEnabled() const noexcept { return loopOn; }
     void setLoopEnabled (bool enabled);
 
-    /// Gives the looped stretch to a slot's tone, or with silentSlot to none, leaving
-    /// the guitar silent there: the song does so from now on and carries on as before
+    /// Gives the range to a slot's tone, or with silentSlot to none, leaving the
+    /// guitar silent there: the song does so from now on and carries on as before
     /// after it. Only to a slot that has a tone. Returns whether the song now does so.
-    bool giveLoopTo (int slot);
+    bool giveRangeTo (int slot);
 
-    /// Whether the whole looped stretch already plays a slot (with silentSlot: is silent).
-    bool loopPlays (int slot) const;
+    /// Whether the whole range already plays a slot (with silentSlot: is silent).
+    bool rangePlays (int slot) const;
 
-    /// How the guitar's volume goes across the looped stretch: up from silence to
-    /// full, down from full to silence, or at full throughout.
+    /// How the guitar's volume goes across the range: up from silence to full,
+    /// down from full to silence, or at full throughout.
     enum class Fade { none = 0, in, out };
 
-    /// Draws a fade across the looped stretch on the guitar's volume pedal, which
-    /// sits after every tone and leaves the faders alone; Fade::none puts it back
-    /// at full. Before and after the loop the song does as it did. Returns whether
+    /// Draws a fade across the range on the guitar's volume pedal, which sits
+    /// after every tone and leaves the faders alone; Fade::none puts it back at
+    /// full. Before and after the range the song does as it did. Returns whether
     /// the song now does so.
-    bool fadeLoop (Fade fade);
+    bool fadeRange (Fade fade);
 
-    /// Whether the guitar's volume already goes that way across the looped stretch.
-    bool loopFades (Fade fade) const;
+    /// Whether the guitar's volume already goes that way across the range.
+    bool rangeFades (Fade fade) const;
 
-    /// The stretch a pad's level is set over: the whole loop when it is on and the
-    /// pad lies in it, so a loop's pads are turned up or down together; else the pad.
+    /// The stretch a pad's level is set over: the whole range when the pad lies
+    /// in it, so a range's pads are turned up or down together; else the pad.
     guitarrero::BeatRange levelStretchFor (guitarrero::BeatRange pad) const noexcept;
 
     /// The guitar's volume pedal position at the start of a stretch, 0 silent to 1 full.
@@ -328,6 +339,8 @@ private:
     bool takeArmed = false, takeAvailable = false, takeDirty = false;
     bool stemsLoading = false;
     int loadGeneration = 0;
+    guitarrero::BeatRange currentRange;
+    bool loopOn = false;
     int lastFinishedCount = 0;
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;

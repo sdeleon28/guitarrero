@@ -421,39 +421,96 @@ TEST_CASE ("Controller: tapping a pad plays from it, and again jumps at the bar 
     runAudio (*rig.host, 0.1);
     CHECK (controller.isPlaying());
 
-    controller.setLoop ({ 0.0, 4.0 });
-    runAudio (*rig.host, 0.1);
-    CHECK (controller.isLoopEnabled());
-    controller.setLoop ({});
-    runAudio (*rig.host, 0.1);
-    CHECK (! controller.isLoopEnabled());
 }
 
-TEST_CASE ("Controller: the looped stretch can be given to a tone")
+TEST_CASE ("Controller: a range is picked apart from the loop, which only goes round it when turned on")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    auto& transport = controller.session().transport();
+
+    // No range, no loop.
+    CHECK (! controller.hasRange());
+    controller.setLoopEnabled (true);
+    CHECK (! controller.isLoopEnabled());
+
+    // A range on its own leaves playback going straight through it.
+    controller.setRange ({ 0.0, 4.0 });
+    CHECK (controller.hasRange());
+    CHECK (! controller.isLoopEnabled());
+    controller.play (0.0);
+    runAudio (*rig.host, 2.5);                       // 5 beats at 120 bpm
+    CHECK (controller.position() > 4.0);
+    CHECK (! transport.isLoopEnabled());
+
+    // Turned on, the loop goes round it.
+    controller.setLoopEnabled (true);
+    CHECK (controller.isLoopEnabled());
+    controller.play (0.0);
+    runAudio (*rig.host, 2.5);
+    CHECK (transport.isLoopEnabled());
+    CHECK (controller.position() < 4.0);
+
+    // Another range keeps the loop on and goes round that one instead.
+    controller.setRange ({ 8.0, 12.0 });
+    CHECK (controller.isLoopEnabled());
+    runAudio (*rig.host, 0.05);
+    CHECK_NEAR (transport.loop().start, 8.0, 1e-9);
+    CHECK_NEAR (transport.loop().end, 12.0, 1e-9);
+
+    // Off again, the range stays.
+    controller.setLoopEnabled (false);
+    runAudio (*rig.host, 0.05);
+    CHECK (controller.hasRange());
+    CHECK (! transport.isLoopEnabled());
+
+    // Cleared, there is neither; and a new song starts with neither.
+    controller.setLoopEnabled (true);
+    controller.setRange ({});
+    CHECK (! controller.hasRange());
+    CHECK (! controller.isLoopEnabled());
+    runAudio (*rig.host, 0.05);
+    CHECK (! transport.isLoopEnabled());
+    controller.setRange ({ 4.0, 8.0 });
+    controller.setLoopEnabled (true);
+    controller.selectSong (1);
+    CHECK (! controller.hasRange());
+    CHECK (! controller.isLoopEnabled());
+
+    // A range is kept within the song.
+    controller.setRange ({ -4.0, 1.0e6 });
+    CHECK_NEAR (controller.range().start, 0.0, 1e-9);
+    CHECK_NEAR (controller.range().end, controller.song().lengthBeats, 1e-9);
+    controller.stop();
+    runAudio (*rig.host, 0.05);
+}
+
+TEST_CASE ("Controller: the range can be given to a tone, with the loop on or off")
 {
     Rig rig;
     auto& controller = *rig.controller;
 
-    // Without a loop there is nothing to give.
-    CHECK (! controller.giveLoopTo (1));
+    // Without a range there is nothing to give.
+    CHECK (! controller.giveRangeTo (1));
     CHECK (controller.songData().switches.empty());
 
-    controller.setLoop ({ 8.0, 16.0 });
-    runAudio (*rig.host, 0.05);
-    REQUIRE (controller.giveLoopTo (2));
+    controller.setRange ({ 8.0, 16.0 });
+    CHECK (! controller.isLoopEnabled());
+    REQUIRE (controller.giveRangeTo (2));
     const auto& switches = controller.songData().switches;
     CHECK (guitarrero::slotAt (switches, 4.0) == 0);
     CHECK (guitarrero::slotAt (switches, 8.0) == 2);
     CHECK (guitarrero::slotAt (switches, 15.9) == 2);
     CHECK (guitarrero::slotAt (switches, 16.0) == 0);
 
-    // Played inside the loop, the song now switches to it by itself.
+    // Played inside the range, the song now switches to it by itself.
+    controller.setLoopEnabled (true);
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.liveSlot() == 2);
 
     // Given again, the newer tone wins, and is heard at once.
-    REQUIRE (controller.giveLoopTo (1));
+    REQUIRE (controller.giveRangeTo (1));
     CHECK (controller.liveSlot() == 1);
     CHECK (guitarrero::slotsIn (controller.songData().switches, { 8.0, 16.0 }) == std::vector<int> { 1 });
     controller.stop();
@@ -461,7 +518,7 @@ TEST_CASE ("Controller: the looped stretch can be given to a tone")
 
     // Not to an empty slot.
     controller.assignTone (3, {});
-    CHECK (! controller.giveLoopTo (3));
+    CHECK (! controller.giveRangeTo (3));
 
     // And it is kept with the song.
     rig.stop();
@@ -470,25 +527,25 @@ TEST_CASE ("Controller: the looped stretch can be given to a tone")
     CHECK (guitarrero::slotAt (reopened.loadUserData ("song-1").switches, 10.0) == 1);
 }
 
-TEST_CASE ("Controller: the looped stretch can be left silent, and given back to a tone")
+TEST_CASE ("Controller: the range can be left silent, and given back to a tone")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    CHECK (! controller.giveLoopTo (guitarrero::silentSlot));     // no loop yet
+    CHECK (! controller.giveRangeTo (guitarrero::silentSlot));     // no range yet
 
-    controller.setLoop ({ 8.0, 16.0 });
-    runAudio (*rig.host, 0.05);
-    REQUIRE (controller.giveLoopTo (2));
-    CHECK (controller.loopPlays (2));
-    CHECK (! controller.loopPlays (1));
-    CHECK (! controller.loopPlays (guitarrero::silentSlot));
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setLoopEnabled (true);
+    REQUIRE (controller.giveRangeTo (2));
+    CHECK (controller.rangePlays (2));
+    CHECK (! controller.rangePlays (1));
+    CHECK (! controller.rangePlays (guitarrero::silentSlot));
 
     // Silenced while playing inside it: the guitar goes quiet at once, and the song carries on after it.
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.liveSlot() == 2);
-    REQUIRE (controller.giveLoopTo (guitarrero::silentSlot));
-    CHECK (controller.loopPlays (guitarrero::silentSlot));
+    REQUIRE (controller.giveRangeTo (guitarrero::silentSlot));
+    CHECK (controller.rangePlays (guitarrero::silentSlot));
     CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
     const auto& switches = controller.songData().switches;
     CHECK (guitarrero::slotAt (switches, 7.9) == 0);
@@ -498,28 +555,27 @@ TEST_CASE ("Controller: the looped stretch can be left silent, and given back to
     // Round the loop it stays silent; given to a tone again, that tone is heard.
     runAudio (*rig.host, 0.5);
     CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
-    REQUIRE (controller.giveLoopTo (1));
+    REQUIRE (controller.giveRangeTo (1));
     CHECK (controller.liveSlot() == 1);
-    CHECK (controller.loopPlays (1));
+    CHECK (controller.rangePlays (1));
     controller.stop();
     runAudio (*rig.host, 0.05);
 }
 
-TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to full")
+TEST_CASE ("Controller: the guitar fades in or out across the range, and back to full")
 {
     Rig rig;
     auto& controller = *rig.controller;
     using Fade = Controller::Fade;
-    CHECK (! controller.fadeLoop (Fade::in));                   // no loop yet
-    CHECK (! controller.loopFades (Fade::none));
+    CHECK (! controller.fadeRange (Fade::in));                   // no range yet
+    CHECK (! controller.rangeFades (Fade::none));
 
     controller.setSlotFader (0, 0.5f);
-    controller.setLoop ({ 8.0, 16.0 });
-    runAudio (*rig.host, 0.05);
-    CHECK (controller.loopFades (Fade::none));
-    REQUIRE (controller.fadeLoop (Fade::in));
-    CHECK (controller.loopFades (Fade::in));
-    CHECK (! controller.loopFades (Fade::out));
+    controller.setRange ({ 8.0, 16.0 });                        // the loop is off: fades do not need it
+    CHECK (controller.rangeFades (Fade::none));
+    REQUIRE (controller.fadeRange (Fade::in));
+    CHECK (controller.rangeFades (Fade::in));
+    CHECK (! controller.rangeFades (Fade::out));
     const auto& volume = controller.songData().volume;
     CHECK_NEAR (guitarrero::valueAt (volume, 4.0, guitarrero::fullVolume, false), 1.0, 1e-6);
     CHECK_NEAR (guitarrero::valueAt (volume, 12.0, guitarrero::fullVolume, false), 0.5, 1e-6);
@@ -528,13 +584,13 @@ TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to 
     CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
 
     // Turned round, and then put back to full: nothing is left of it.
-    REQUIRE (controller.fadeLoop (Fade::out));
-    CHECK (controller.loopFades (Fade::out));
-    REQUIRE (controller.fadeLoop (Fade::none));
+    REQUIRE (controller.fadeRange (Fade::out));
+    CHECK (controller.rangeFades (Fade::out));
+    REQUIRE (controller.fadeRange (Fade::none));
     CHECK (controller.songData().volume.empty());
 
     // Kept with the song, and cleared with the rest of its automation.
-    REQUIRE (controller.fadeLoop (Fade::out));
+    REQUIRE (controller.fadeRange (Fade::out));
     rig.stop();
     rig.start();
     rig.controller->selectSong (0);
@@ -543,13 +599,13 @@ TEST_CASE ("Controller: the guitar fades in or out across the loop, and back to 
     CHECK (rig.controller->songData().volume.empty());
 }
 
-TEST_CASE ("Controller: a pad's level is held across it, or across the whole loop it lies in")
+TEST_CASE ("Controller: a pad's level is held across it, or across the whole range it lies in")
 {
     Rig rig;
     auto& controller = *rig.controller;
     const guitarrero::BeatRange pad { 4.0, 8.0 };
 
-    // With no loop, a pad is turned down on its own and the rest of the song stays at full.
+    // With no range, a pad is turned down on its own and the rest of the song stays at full.
     CHECK (controller.levelStretchFor (pad).start == 4.0);
     CHECK (controller.levelStretchFor (pad).end == 8.0);
     CHECK_NEAR (controller.volumeAt (pad), 1.0, 1e-6);
@@ -560,9 +616,8 @@ TEST_CASE ("Controller: a pad's level is held across it, or across the whole loo
     CHECK_NEAR (guitarrero::valueAt (volume, 2.0, guitarrero::fullVolume, false), 1.0, 1e-6);
     CHECK_NEAR (guitarrero::valueAt (volume, 8.0, guitarrero::fullVolume, false), 1.0, 1e-6);
 
-    // A pad inside the loop stands for the whole loop; one outside it is still on its own.
-    controller.setLoop ({ 0.0, 16.0 });
-    runAudio (*rig.host, 0.05);
+    // A pad inside the range stands for the whole range, looped or not; one outside it is still on its own.
+    controller.setRange ({ 0.0, 16.0 });
     const auto stretch = controller.levelStretchFor (pad);
     CHECK (stretch.start == 0.0);
     CHECK (stretch.end == 16.0);
@@ -571,18 +626,17 @@ TEST_CASE ("Controller: a pad's level is held across it, or across the whole loo
     CHECK (guitarrero::fadesAcross (controller.songData().volume, { 0.0, 16.0 }, 0.25f, 0.25f));
 
     // A level replaces a fade, and back at full nothing is left of it.
-    REQUIRE (controller.fadeLoop (Controller::Fade::in));
+    REQUIRE (controller.fadeRange (Controller::Fade::in));
     REQUIRE (controller.setVolumeAcross (stretch, 1.0f));
     CHECK (controller.songData().volume.empty());
 }
 
-TEST_CASE ("Controller: a fade across the loop reaches the song that is playing")
+TEST_CASE ("Controller: a fade across the range reaches the song that is playing")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.setLoop ({ 0.0, 8.0 });
-    runAudio (*rig.host, 0.05);
-    REQUIRE (controller.fadeLoop (Controller::Fade::in));
+    controller.setRange ({ 0.0, 8.0 });
+    REQUIRE (controller.fadeRange (Controller::Fade::in));
     controller.play (0.0);
     runAudio (*rig.host, 0.2);
 

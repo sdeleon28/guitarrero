@@ -226,6 +226,8 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
 
     if (! alreadyInSession)
         host.session().loadSong (prepare (currentSong, currentData));
+    currentRange = {};      // loading a song into the session clears the transport's loop
+    loopOn = false;
 
     host.session().setGuitarSource (guitarrero::Session::GuitarSource::live);
     refreshModTargets();
@@ -444,24 +446,39 @@ void Controller::padTapped (double beat)
         host.session().transport().play (beat);
 }
 
-guitarrero::BeatRange Controller::loop() const noexcept   { return host.session().transport().loop(); }
-bool Controller::isLoopEnabled() const noexcept        { return host.session().transport().isLoopEnabled(); }
-
-void Controller::setLoop (guitarrero::BeatRange range)
+void Controller::setRange (guitarrero::BeatRange range)
 {
-    host.session().transport().setLoop (range);
-    host.session().transport().setLoopEnabled (! range.isEmpty());
+    if (! hasSong() || range.isEmpty())
+    {
+        range = {};
+        loopOn = false;
+    }
+    else
+    {
+        // Within the song, as the transport keeps it.
+        range.start = juce::jlimit (0.0, currentSong.lengthBeats, range.start);
+        range.end = juce::jlimit (range.start, currentSong.lengthBeats, range.end);
+        if (range.isEmpty())
+            loopOn = false;
+    }
+    currentRange = range;
+    auto& transport = host.session().transport();
+    transport.setLoop (currentRange);
+    transport.setLoopEnabled (loopOn);
+    sendChangeMessage();
 }
 
 void Controller::setLoopEnabled (bool enabled)
 {
-    host.session().transport().setLoopEnabled (enabled);
+    loopOn = enabled && hasRange();
+    host.session().transport().setLoopEnabled (loopOn);
+    sendChangeMessage();
 }
 
-bool Controller::giveLoopTo (int slot)
+bool Controller::giveRangeTo (int slot)
 {
-    const auto range = loop();
-    if (! isLoopEnabled() || range.isEmpty() || (slot != guitarrero::silentSlot && slotTone (slot) == nullptr))
+    const auto range = currentRange;
+    if (range.isEmpty() || (slot != guitarrero::silentSlot && slotTone (slot) == nullptr))
         return false;
 
     editSongData ([&] (guitarrero::SongUserData& data) { data.switches = guitarrero::giveStretchTo (data.switches, range, slot); });
@@ -472,10 +489,9 @@ bool Controller::giveLoopTo (int slot)
     return true;
 }
 
-bool Controller::loopPlays (int slot) const
+bool Controller::rangePlays (int slot) const
 {
-    const auto range = loop();
-    return isLoopEnabled() && ! range.isEmpty() && guitarrero::slotsIn (currentData.switches, range) == std::vector<int> { slot };
+    return hasRange() && guitarrero::slotsIn (currentData.switches, currentRange) == std::vector<int> { slot };
 }
 
 namespace
@@ -493,10 +509,10 @@ namespace
     }
 }
 
-bool Controller::fadeLoop (Fade fade)
+bool Controller::fadeRange (Fade fade)
 {
-    const auto range = loop();
-    if (! isLoopEnabled() || range.isEmpty())
+    const auto range = currentRange;
+    if (range.isEmpty())
         return false;
 
     const auto [from, to] = fadeEnds (fade);
@@ -504,18 +520,17 @@ bool Controller::fadeLoop (Fade fade)
     return true;
 }
 
-bool Controller::loopFades (Fade fade) const
+bool Controller::rangeFades (Fade fade) const
 {
-    const auto range = loop();
     const auto [from, to] = fadeEnds (fade);
-    return isLoopEnabled() && guitarrero::fadesAcross (currentData.volume, range, from, to);
+    return hasRange() && guitarrero::fadesAcross (currentData.volume, currentRange, from, to);
 }
 
 guitarrero::BeatRange Controller::levelStretchFor (guitarrero::BeatRange pad) const noexcept
 {
-    const auto range = loop();
+    const auto range = currentRange;
     constexpr double near = 1.0e-6;
-    if (isLoopEnabled() && ! range.isEmpty() && pad.start >= range.start - near && pad.end <= range.end + near)
+    if (! range.isEmpty() && pad.start >= range.start - near && pad.end <= range.end + near)
         return range;
     return pad;
 }

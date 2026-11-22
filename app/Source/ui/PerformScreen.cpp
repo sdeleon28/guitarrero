@@ -34,7 +34,7 @@ void PadGrid::rebuild()
     {
         barsEach = guitarrero::fitBarsPerPad (song, largestPadCount);
         zoomedByHand = false;
-        loopAnchor = -1;
+        rangeAnchor = -1;
     }
     laidOutSong = song.id;
     pads = guitarrero::buildPads (song, barsEach);
@@ -111,10 +111,10 @@ void PadGrid::flash (guitarrero::BeatRange range)
     repaint();
 }
 
-void PadGrid::setSelectingLoop (bool shouldSelect)
+void PadGrid::setSelectingRange (bool shouldSelect)
 {
-    selectingLoop = shouldSelect;
-    loopAnchor = -1;
+    selectingRange = shouldSelect;
+    rangeAnchor = -1;
     repaint();
 }
 
@@ -165,19 +165,19 @@ void PadGrid::tick()
     const int playing = guitarrero::padAt (pads, controller.position());
     const auto& transport = controller.session().transport();
     const int pending = transport.hasPendingSeek() ? guitarrero::padAt (pads, transport.pendingSeek()) : -1;
-    const auto loop = controller.loop();
+    const auto range = controller.range();
     const bool loopOn = controller.isLoopEnabled();
 
     if (flashLeft > 0.0f)
         flashLeft = juce::jmax (0.0f, 1.0f - (float) (juce::Time::getMillisecondCounter() - flashedAt) / 600.0f);
 
-    const bool animating = pending >= 0 || (selectingLoop && loopAnchor >= 0);
+    const bool animating = pending >= 0 || (selectingRange && rangeAnchor >= 0);
     if (playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
-        || loop.start != shownLoop.start || loop.end != shownLoop.end || (animating && blink % 4 == 0) || flashLeft > 0.0f)
+        || range.start != shownRange.start || range.end != shownRange.end || (animating && blink % 4 == 0) || flashLeft > 0.0f)
     {
         shownPlayingPad = playing;
         shownPendingPad = pending;
-        shownLoop = loop;
+        shownRange = range;
         shownLoopEnabled = loopOn;
         repaint();
     }
@@ -197,7 +197,7 @@ void PadGrid::paint (juce::Graphics& g)
     }
 
     const bool pulse = (blink / 8) % 2 == 0;
-    const auto loop = shownLoop;
+    const auto range = shownRange;
     int lastSection = -1;
 
     for (int i = 0; i < (int) pads.size(); ++i)
@@ -207,15 +207,28 @@ void PadGrid::paint (juce::Graphics& g)
         const float radius = juce::jmin (7.0f, bounds.getHeight() * 0.22f);
         const auto colour = theme::sectionColour (pad.colour);
         const bool playing = i == shownPlayingPad;
-        const bool inLoop = shownLoopEnabled && pad.startBeat >= loop.start - 1.0e-6 && pad.endBeat <= loop.end + 1.0e-6;
+        const bool hasRange = ! range.isEmpty();
+        const bool inRange = hasRange && pad.startBeat >= range.start - 1.0e-6 && pad.endBeat <= range.end + 1.0e-6;
 
-        // The playhead is the one bright pad; its section colour stays as a rim.
-        g.setColour (playing ? theme::active : colour.withMultipliedBrightness (inLoop || ! shownLoopEnabled ? 1.0f : 0.45f));
+        // The playhead is the one bright pad; its section colour stays as a rim. With a
+        // range picked, the pads outside it are dimmed.
+        g.setColour (playing ? theme::active : colour.withMultipliedBrightness (inRange || ! hasRange ? 1.0f : 0.45f));
         g.fillRoundedRectangle (bounds, radius);
         if (playing)
         {
             g.setColour (colour);
             g.drawRoundedRectangle (bounds.reduced (1.5f), radius, 3.0f);
+        }
+
+        // With the loop on, a bar along the top of each pad it goes round.
+        if (inRange && shownLoopEnabled)
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (bounds, radius);
+            g.reduceClipRegion (clip);
+            g.setColour (playing ? theme::background.withAlpha (0.6f) : theme::active);
+            g.fillRect (bounds.withHeight (3.0f));
         }
 
         const auto ink = theme::textOn (playing ? theme::active : colour);
@@ -281,7 +294,7 @@ void PadGrid::paint (juce::Graphics& g)
         }
 
         const bool pendingSeek = i == shownPendingPad && pulse;
-        const bool anchor = selectingLoop && i == loopAnchor && pulse;
+        const bool anchor = selectingRange && i == rangeAnchor && pulse;
         if (pendingSeek || anchor)
         {
             g.setColour (theme::active);
@@ -318,25 +331,25 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
     if (index < 0)
         return;
 
-    if (! selectingLoop)
+    if (! selectingRange)
     {
         pressedPad = index;     // played when let go, unless it turns into a drag
         return;
     }
 
-    if (loopAnchor < 0)
+    if (rangeAnchor < 0)
     {
-        loopAnchor = index;
+        rangeAnchor = index;
         repaint();
         return;
     }
 
-    controller.setLoop (guitarrero::rangeOfPads (pads, loopAnchor, index));
-    selectingLoop = false;
-    loopAnchor = -1;
+    controller.setRange (guitarrero::rangeOfPads (pads, rangeAnchor, index));
+    selectingRange = false;
+    rangeAnchor = -1;
     repaint();
-    if (onLoopChosen)
-        onLoopChosen();
+    if (onRangeChosen)
+        onRangeChosen();
 }
 
 void PadGrid::mouseDrag (const juce::MouseEvent& e)
@@ -372,7 +385,7 @@ void PadGrid::commitLevel()
 
 void PadGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (selectingLoop || (settingLevel && ! wheeling))
+    if (selectingRange || (settingLevel && ! wheeling))
         return;
     if (! wheeling)
     {
@@ -478,11 +491,12 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     addAndMakeVisible (inputMeter);
     addAndMakeVisible (outputMeter);
 
-    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton,
+    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &rangeButton,
                           &zoomOutButton, &zoomInButton, &editButton, &mixButton })
         addAndMakeVisible (button);
+    addChildComponent (clearRangeButton);
 
-    for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton })
+    for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton, &clearRangeButton })
         button->getProperties().set (buttonStyle::quiet, true);
 
     previousButton.onClick = [this] { controller.selectSong (controller.songIndex() - 1); };
@@ -493,32 +507,44 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     zoomOutButton.onClick = [this] { grid.zoom (-1); refresh(); };
     zoomInButton.onClick = [this] { grid.zoom (1); refresh(); };
 
-    // Loop: off -> choose two pads -> on -> off.
+    // Range: tap it, then the first and last pad; tapped again while picking, it gives up.
+    // x clears it. The loop goes round it, and only turns on and off.
+    rangeButton.onClick = [this]
+    {
+        grid.setSelectingRange (! grid.isSelectingRange());
+        refresh();
+    };
+    clearRangeButton.onClick = [this]
+    {
+        grid.setSelectingRange (false);
+        controller.setRange ({});
+        refresh();
+    };
     loopButton.onClick = [this]
     {
-        if (grid.isSelectingLoop())
-            grid.setSelectingLoop (false);
-        else if (controller.isLoopEnabled())
-            controller.setLoop ({});
-        else
-            grid.setSelectingLoop (true);
+        if (! controller.hasRange())
+        {
+            notify ("Pick a range to loop first: tap Range, then the first and last pad");
+            return;
+        }
+        controller.setLoopEnabled (! controller.isLoopEnabled());
         refresh();
     };
-    grid.onLoopChosen = [this]
+    grid.onRangeChosen = [this]
     {
         refresh();
-        notify ("Loop on: hold a tone to give it these bars, or a fade to fade the guitar across them");
+        notify ("Hold a tone to give it these bars, a fade to fade the guitar across them, or tap Loop to go round them");
     };
 
-    // With a loop on, holding a fade draws it across the looped bars on the guitar's volume.
+    // With a range picked, holding a fade draws it across those bars on the guitar's volume.
     for (auto* button : { &fadeInButton, &fadeOutButton })
     {
         const bool in = button == &fadeInButton;
         button->setButtonText (in ? "Fade in" : "Fade out");
         button->getProperties().set (buttonStyle::twoLines, true);
-        button->canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop(); };
-        button->onHold = [this, in] { fadeLoop (in ? Controller::Fade::in : Controller::Fade::out); };
-        button->onTap = [this, in] { notify ("Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the loop"); };
+        button->canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange(); };
+        button->onHold = [this, in] { fadeRange (in ? Controller::Fade::in : Controller::Fade::out); };
+        button->onTap = [this, in] { notify ("Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the range"); };
         addChildComponent (button);
     }
 
@@ -532,9 +558,9 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         auto& button = slotButtons[(size_t) i];
         button.getProperties().set (buttonStyle::twoLines, true);
 
-        // With a loop on, holding a tone gives it the looped bars.
-        button.canHold = [this] { return controller.isLoopEnabled() && ! grid.isSelectingLoop(); };
-        button.onHold = [this, i] { giveLoopTo (i); };
+        // With a range picked, holding a tone gives it those bars.
+        button.canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange(); };
+        button.onHold = [this, i] { giveRangeTo (i); };
         button.onDrag = [this, i] (const juce::MouseEvent& e) { slotDragged (i, e); };
         button.onDrop = [this, i] (const juce::MouseEvent&) { slotDropped (i); };
         button.onTap = [this, i]
@@ -586,12 +612,12 @@ void PerformScreen::notify (const juce::String& message)
     repaint (headerArea);
 }
 
-void PerformScreen::giveLoopTo (int slot)
+void PerformScreen::giveRangeTo (int slot)
 {
-    // Held on the tone that already plays the whole loop, the bars are left silent.
-    const auto range = controller.loop();
-    const bool silencing = controller.loopPlays (slot);
-    if (! controller.giveLoopTo (silencing ? guitarrero::silentSlot : slot))
+    // Held on the tone that already plays the whole range, the bars are left silent.
+    const auto range = controller.range();
+    const bool silencing = controller.rangePlays (slot);
+    if (! controller.giveRangeTo (silencing ? guitarrero::silentSlot : slot))
         return;
 
     // Shown at once rather than when the change message comes round.
@@ -609,12 +635,12 @@ void PerformScreen::giveLoopTo (int slot)
         notify (juce::String (slotLetters[slot]) + " now plays " + bars + "; hold it again to silence them");
 }
 
-void PerformScreen::fadeLoop (Controller::Fade fade)
+void PerformScreen::fadeRange (Controller::Fade fade)
 {
-    // Held on the fade the loop already has, the guitar is back at full there.
-    const auto range = controller.loop();
-    const bool removing = controller.loopFades (fade);
-    if (! controller.fadeLoop (removing ? Controller::Fade::none : fade))
+    // Held on the fade the range already has, the guitar is back at full there.
+    const auto range = controller.range();
+    const bool removing = controller.rangeFades (fade);
+    if (! controller.fadeRange (removing ? Controller::Fade::none : fade))
         return;
 
     grid.rebuild();
@@ -622,10 +648,10 @@ void PerformScreen::fadeLoop (Controller::Fade fade)
     refresh();
 
     if (removing)
-        notify ("The guitar is at full across the loop again");
+        notify ("The guitar is at full across the range again");
     else
         notify (juce::String ("The guitar fades ") + (fade == Controller::Fade::in ? "in" : "out")
-                + " across the loop; hold it again to take the fade off");
+                + " across the range; hold it again to take the fade off");
 }
 
 int PerformScreen::slotButtonAt (juce::Point<float> point) const
@@ -732,8 +758,8 @@ juce::String PerformScreen::statusLine() const
         return notice;
     if (! controller.hasSong())
         return "No song loaded";
-    if (grid.isSelectingLoop())
-        return "Selecting loop: tap the first and last pad";
+    if (grid.isSelectingRange())
+        return "Picking a range: tap its first and last pad";
     if (controller.areStemsLoading())
         return "Loading backing";
 
@@ -759,18 +785,22 @@ void PerformScreen::refresh()
     playButton.setToggleState (playing, juce::dontSendNotification);
     playButton.setEnabled (controller.hasSong());
 
-    loopButton.setToggleState (controller.isLoopEnabled() || grid.isSelectingLoop(), juce::dontSendNotification);
-    loopButton.setButtonText (grid.isSelectingLoop() ? "Pick 2" : "Loop");
+    loopButton.setToggleState (controller.isLoopEnabled(), juce::dontSendNotification);
     loopButton.setEnabled (controller.hasSong());
 
-    // The fades are there to be held while a loop is on.
-    const bool showFades = controller.isLoopEnabled() && ! grid.isSelectingLoop();
-    fadeInButton.setToggleState (showFades && controller.loopFades (Controller::Fade::in), juce::dontSendNotification);
-    fadeOutButton.setToggleState (showFades && controller.loopFades (Controller::Fade::out), juce::dontSendNotification);
-    if (fadeInButton.isVisible() != showFades)
+    rangeButton.setToggleState (controller.hasRange() || grid.isSelectingRange(), juce::dontSendNotification);
+    rangeButton.setButtonText (grid.isSelectingRange() ? "Pick 2" : "Range");
+    rangeButton.setEnabled (controller.hasSong());
+
+    // The fades are there to be held while a range is picked.
+    const bool showFades = controller.hasRange() && ! grid.isSelectingRange();
+    fadeInButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::in), juce::dontSendNotification);
+    fadeOutButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::out), juce::dontSendNotification);
+    if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != controller.hasRange())
     {
         fadeInButton.setVisible (showFades);
         fadeOutButton.setVisible (showFades);
+        clearRangeButton.setVisible (controller.hasRange());
         resized();
     }
 
@@ -811,11 +841,6 @@ void PerformScreen::tick()
         repaint (headerArea);
     }
 
-    // The loop goes on and off on the audio thread, a block after it is asked to,
-    // so the buttons that belong to it follow it from here.
-    if (const bool fadesWanted = controller.isLoopEnabled() && ! grid.isSelectingLoop();
-        fadesWanted != fadeInButton.isVisible())
-        refresh();
 
     // Recorded tone switches move the live tone without anyone telling the screen.
     const int live = controller.liveSlot();
@@ -864,6 +889,13 @@ void PerformScreen::resized()
     zoomInButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
     top.removeFromRight (4);
     zoomOutButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
+    top.removeFromRight (12);
+    if (clearRangeButton.isVisible())
+    {
+        clearRangeButton.setBounds (top.removeFromRight (30).withHeight (controlHeight));
+        top.removeFromRight (4);
+    }
+    rangeButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
     top.removeFromRight (12);
     headerArea = top;
 
