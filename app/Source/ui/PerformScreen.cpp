@@ -16,13 +16,198 @@ namespace
             return "Intro";
         return juce::String::fromUTF8 (name.c_str());
     }
+
+    constexpr juce::uint32 holdMilliseconds = 450;
+
+    /// Draws a stretch of a waveform whose frame 0 is at originBeat: one column per pixel,
+    /// as tall as the loudest sample in it, on a dB scale. A dry guitar is quiet, and its
+    /// dynamics read better that way than in plain amplitude.
+    void drawWave (juce::Graphics& g, const guitarrero::TakePeaks& wave, double originBeat, double bpm,
+                   juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour)
+    {
+        if (bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
+            return;
+
+        const double framesPerBeat = wave.sampleRate() * 60.0 / bpm;
+        const int columns = (int) area.getWidth();
+        const double beatsPerColumn = (endBeat - startBeat) / columns;
+        const float middle = area.getCentreY(), half = area.getHeight() * 0.5f;
+        g.setColour (colour);
+        for (int x = 0; x < columns; ++x)
+        {
+            const double from = startBeat + x * beatsPerColumn - originBeat;
+            const float peak = wave.peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
+            if (peak <= 1.0e-4f)
+                continue;
+            const float height = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak) + 54.0f) / 54.0f) * half;
+            if (height >= 0.5f)
+                g.fillRect (area.getX() + (float) x, middle - height, 1.0f, height * 2.0f);
+        }
+    }
+
+    juce::String barsOf (const guitarrero::Song& song, guitarrero::BeatRange range)
+    {
+        const double bar = song.beatsPerBar();
+        const int first = (int) std::floor (range.start / bar + 1.0e-6) + 1;
+        const int last = juce::jmax (first, (int) std::ceil (range.end / bar - 1.0e-6));
+        return first == last ? "bar " + juce::String (first) : "bars " + juce::String (first) + " to " + juce::String (last);
+    }
+}
+
+// --- TakeLanes ------------------------------------------------------------------------
+
+namespace
+{
+    constexpr int lanesHeader = 30, laneNumberWidth = 30;
+}
+
+TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse)
+{
+    closeButton.getProperties().set (buttonStyle::quiet, true);
+    closeButton.onClick = [this] { if (onClose) onClose(); };
+    addAndMakeVisible (closeButton);
+}
+
+int TakeLanes::heightFor (int takes, int available)
+{
+    const int lane = juce::jlimit (16, 30, (available - lanesHeader - 6) / juce::jmax (1, takes));
+    return lanesHeader + takes * lane + 6;
+}
+
+void TakeLanes::show (int groupIndex, guitarrero::BeatRange shownStretch)
+{
+    shownGroup = groupIndex;
+    stretch = shownStretch;
+    repaint();
+}
+
+void TakeLanes::resized()
+{
+    closeButton.setBounds (getLocalBounds().removeFromTop (lanesHeader).removeFromRight (lanesHeader).reduced (3));
+}
+
+juce::Rectangle<int> TakeLanes::laneArea (int take) const
+{
+    const auto& groups = controller.takes().groups;
+    if (shownGroup < 0 || shownGroup >= (int) groups.size())
+        return {};
+    const int count = (int) groups[(size_t) shownGroup].takes.size();
+    auto area = getLocalBounds().reduced (3).withTrimmedTop (lanesHeader - 3);
+    const int lane = area.getHeight() / juce::jmax (1, count);
+    return area.withHeight (lane).withY (area.getY() + take * lane).reduced (0, 1);
+}
+
+void TakeLanes::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour (theme::surface.withAlpha (0.97f));
+    g.fillRoundedRectangle (bounds, theme::corner);
+    g.setColour (theme::line);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), theme::corner, 1.0f);
+
+    const auto& groups = controller.takes().groups;
+    if (shownGroup < 0 || shownGroup >= (int) groups.size())
+        return;
+    const auto& group = groups[(size_t) shownGroup];
+    const auto& song = controller.song();
+
+    auto header = getLocalBounds().removeFromTop (lanesHeader).reduced (10, 0).withTrimmedRight (lanesHeader);
+    g.setColour (theme::text);
+    g.setFont (theme::font (12.5f, true));
+    g.drawFittedText ("Takes for " + barsOf (song, stretch) + "   number: the whole loop", header,
+                      juce::Justification::centredLeft, 1, 0.75f);
+
+    const auto heard = group.takesIn (stretch);
+    const int playing = heard.size() == 1 ? heard.front() : -1;
+    const bool wholeLoop = group.takesIn (group.range).size() == 1;
+
+    for (int i = 0; i < (int) group.takes.size(); ++i)
+    {
+        const auto lane = laneArea (i);
+        const bool chosen = i == playing;
+        auto number = lane.withWidth (laneNumberWidth);
+        const auto wave = lane.withTrimmedLeft (laneNumberWidth + 4);
+
+        // The number is lit when its take plays the whole loop; the lane when it plays this stretch.
+        g.setColour (chosen && wholeLoop ? theme::active : theme::raised);
+        g.fillRoundedRectangle (number.toFloat(), 5.0f);
+        g.setColour (chosen && wholeLoop ? theme::textOn (theme::active) : theme::text);
+        g.setFont (theme::font (12.0f, true));
+        g.drawText (juce::String (i + 1), number, juce::Justification::centred, false);
+
+        g.setColour (chosen ? theme::active.withAlpha (0.22f) : theme::raised);
+        g.fillRoundedRectangle (wave.toFloat(), 5.0f);
+        if (chosen)
+        {
+            g.setColour (theme::active);
+            g.drawRoundedRectangle (wave.toFloat().reduced (0.5f), 5.0f, 1.5f);
+        }
+        if (const auto peaks = controller.peaksOfTake (group.takes[(size_t) i]))
+            drawWave (g, *peaks, group.range.start, song.bpm, wave.toFloat().reduced (4.0f, 2.0f), stretch.start, stretch.end,
+                      (chosen ? theme::text : theme::dim).withAlpha (0.85f));
+    }
+}
+
+void TakeLanes::mouseUp (const juce::MouseEvent& e)
+{
+    const auto& groups = controller.takes().groups;
+    if (shownGroup < 0 || shownGroup >= (int) groups.size() || e.mouseWasDraggedSinceMouseDown())
+        return;
+
+    for (int i = 0; i < (int) groups[(size_t) shownGroup].takes.size(); ++i)
+    {
+        const auto lane = laneArea (i);
+        if (! lane.contains (e.getPosition()))
+            continue;
+        const bool whole = e.getPosition().x < lane.getX() + laneNumberWidth;
+        const auto range = whole ? groups[(size_t) shownGroup].range : stretch;
+        if (! controller.chooseTake (shownGroup, range, i))
+        {
+            if (onHint)
+                onHint ("Stop recording to choose between takes");
+            return;
+        }
+        if (onHint)
+            onHint ("Take " + juce::String (i + 1) + " now plays " + barsOf (controller.song(), range));
+        repaint();
+        return;
+    }
 }
 
 // --- PadGrid ------------------------------------------------------------------------
 
-PadGrid::PadGrid (Controller& controllerToUse) : controller (controllerToUse)
+PadGrid::PadGrid (Controller& controllerToUse) : controller (controllerToUse), lanes (controllerToUse)
 {
+    addChildComponent (lanes);
+    lanes.onClose = [this] { closeLanes(); };
+    lanes.onHint = [this] (const juce::String& line) { if (onHint) onHint (line); };
     rebuild();
+}
+
+void PadGrid::openLanes (int padIndex)
+{
+    if (padIndex < 0 || padIndex >= (int) pads.size())
+        return;
+    const auto& pad = pads[(size_t) padIndex];
+    const int group = controller.takes().groupAt (pad.startBeat);
+    if (group < 0)
+    {
+        if (onHint)
+            onHint ("Takes are recorded round a loop: pick a range, turn on Loop and press Rec in Playback");
+        return;
+    }
+
+    lanesPad = padIndex;
+    lanes.show (group, { pad.startBeat, pad.endBeat });
+    lanes.setVisible (true);
+    lanes.toFront (false);
+    resized();
+}
+
+void PadGrid::closeLanes()
+{
+    lanesPad = -1;
+    lanes.setVisible (false);
 }
 
 void PadGrid::rebuild()
@@ -81,6 +266,16 @@ void PadGrid::rebuild()
                 volumeShapes[i] = std::move (shape);
         }
 
+    // Takes still showing for a pad whose loop is gone (committed, or another song) are put away.
+    if (lanes.isVisible())
+    {
+        const int group = lanesPad >= 0 && lanesPad < (int) pads.size() ? controller.takes().groupAt (pads[(size_t) lanesPad].startBeat) : -1;
+        if (group < 0)
+            closeLanes();
+        else
+            lanes.show (group, { pads[(size_t) lanesPad].startBeat, pads[(size_t) lanesPad].endBeat });
+    }
+
     shownPlayingPad = -2;
     resized();
     repaint();
@@ -134,6 +329,20 @@ void PadGrid::resized()
     places = guitarrero::placePads (pads, barsEach, controller.song().beatsPerBar(), columns, 18.0 / padWidth);
     rows = places.empty() ? 1 : places.back().row + 1;
     padHeight = juce::jmin ((float) getHeight() / (float) rows, padWidth * 1.15f, 72.0f);
+
+    // The takes drop down from their pad, wide enough to read, and up from it when there is no room below.
+    if (lanes.isVisible() && lanesPad >= 0 && lanesPad < count)
+    {
+        const auto pad = padBounds (lanesPad).toNearestInt();
+        const auto& groups = controller.takes().groups;
+        const int takes = lanes.group() >= 0 && lanes.group() < (int) groups.size() ? (int) groups[(size_t) lanes.group()].takes.size() : 1;
+        const int width = juce::jmin (getWidth(), juce::jmax (pad.getWidth(), 300));
+        const int below = getHeight() - pad.getBottom() - 4, above = pad.getY() - 4;
+        const int height = TakeLanes::heightFor (takes, juce::jmax (below, above));
+        auto area = juce::Rectangle<int> (width, height).withCentre (pad.getCentre());
+        area.setY (height <= below || below >= above ? pad.getBottom() + 4 : pad.getY() - 4 - height);
+        lanes.setBounds (area.constrainedWithin (getLocalBounds()));
+    }
 }
 
 juce::Rectangle<float> PadGrid::padBounds (int index) const
@@ -157,6 +366,15 @@ int PadGrid::padAtPoint (juce::Point<int> point) const
 void PadGrid::tick()
 {
     ++blink;
+
+    // A pad held still for a moment drops its takes down.
+    if (pressedPad >= 0 && ! pressMoved && ! pressHeld && ! settingLevel && ! wheeling
+        && juce::Time::getMillisecondCounter() - pressedAt >= holdMilliseconds)
+    {
+        pressHeld = true;
+        openLanes (pressedPad);
+    }
+
     if (wheeling && juce::Time::getMillisecondCounter() - lastWheelAt > 400)
     {
         commitLevel();
@@ -384,40 +602,30 @@ void PadGrid::paint (juce::Graphics& g)
 void PadGrid::drawWaveform (juce::Graphics& g, const guitarrero::TakePeaks& wave, double originBeat,
                             juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour) const
 {
-    const double bpm = controller.song().bpm;
-    if (bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
-        return;
-
-    // One column per pixel, as tall as the loudest sample in it, on a dB scale: a dry
-    // guitar is quiet, and its dynamics read better that way than in plain amplitude.
-    const double framesPerBeat = wave.sampleRate() * 60.0 / bpm;
-    const int columns = (int) area.getWidth();
-    const double beatsPerColumn = (endBeat - startBeat) / columns;
-    const float middle = area.getCentreY(), half = area.getHeight() * 0.5f;
-    g.setColour (colour);
-    for (int x = 0; x < columns; ++x)
-    {
-        const double from = startBeat + x * beatsPerColumn - originBeat;
-        const float peak = wave.peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
-        if (peak <= 1.0e-4f)
-            continue;
-        const float height = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak) + 54.0f) / 54.0f) * half;
-        if (height >= 0.5f)
-            g.fillRect (area.getX() + (float) x, middle - height, 1.0f, height * 2.0f);
-    }
+    drawWave (g, wave, originBeat, controller.song().bpm, area, startBeat, endBeat, colour);
 }
 
 void PadGrid::mouseDown (const juce::MouseEvent& e)
 {
     pressedPad = -1;
     settingLevel = false;
+    pressMoved = pressHeld = false;
+
+    // With takes showing, a press anywhere else only puts them away.
+    if (lanes.isVisible())
+    {
+        closeLanes();
+        return;
+    }
+
     const int index = padAtPoint (e.getPosition());
     if (index < 0)
         return;
 
     if (! selectingRange)
     {
-        pressedPad = index;     // played when let go, unless it turns into a drag
+        pressedPad = index;     // played when let go, unless it turns into a drag or is held
+        pressedAt = juce::Time::getMillisecondCounter();
         return;
     }
 
@@ -442,6 +650,10 @@ void PadGrid::mouseDrag (const juce::MouseEvent& e)
         return;
 
     const auto offset = e.getOffsetFromDragStart();
+    if (std::abs (offset.x) > 8 || std::abs (offset.y) > 8)
+        pressMoved = true;
+    if (pressHeld)
+        return;
     if (! settingLevel)
     {
         // Up or down a little more than a finger wobbles, and more up than across.
@@ -493,6 +705,11 @@ void PadGrid::mouseUp (const juce::MouseEvent&)
 {
     const int index = pressedPad;
     pressedPad = -1;
+    if (pressHeld)
+    {
+        pressHeld = false;      // the hold showed the takes; letting go plays nothing
+        return;
+    }
     if (settingLevel)
     {
         commitLevel();
@@ -627,6 +844,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         controller.setLoopEnabled (! controller.isLoopEnabled());
         refresh();
     };
+    grid.onHint = [this] (const juce::String& line) { notify (line); };
     grid.onRangeChosen = [this]
     {
         refresh();

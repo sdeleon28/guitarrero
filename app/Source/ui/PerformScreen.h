@@ -6,11 +6,43 @@
 #include "Widgets.h"
 #include "guitarrero/SongGrid.h"
 
+/// The takes of a loop, dropped down from a pad of it as lanes, one per take,
+/// each showing its playing across the pad. Tapping a lane plays that take
+/// across the pad; tapping its number plays it across the whole loop.
+class TakeLanes final : public juce::Component
+{
+public:
+    explicit TakeLanes (Controller& controllerToUse);
+
+    /// Shows the takes of a group across a stretch of it.
+    void show (int group, guitarrero::BeatRange stretch);
+    int group() const noexcept { return shownGroup; }
+
+    /// How tall the lanes want to be for a number of takes, within a height.
+    static int heightFor (int takes, int available);
+
+    std::function<void()> onClose;
+    std::function<void (const juce::String&)> onHint;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<int> laneArea (int take) const;
+
+    Controller& controller;
+    int shownGroup = -1;
+    guitarrero::BeatRange stretch;
+    juce::TextButton closeButton { "x" };
+};
+
 /// The song laid out as pads, one per bar or group of bars, coloured by
 /// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it;
 /// dragging one up or down turns the guitar up or down across it, or across the
 /// whole range when the pad lies in it. The reference take's waveform is drawn
-/// across the pads, and grows on them as it is recorded.
+/// across the pads, and grows on them as it is recorded. Holding a pad of a loop
+/// that has takes drops them down from it, to choose between.
 class PadGrid final : public juce::Component
 {
 public:
@@ -29,6 +61,13 @@ public:
 
     /// Lights up a stretch for a moment, to show something just happened to it.
     void flash (guitarrero::BeatRange range);
+
+    /// A line to show the player, about what a gesture did or could do.
+    std::function<void (const juce::String&)> onHint;
+
+    /// Drops a pad's takes down from it, or puts them away.
+    void openLanes (int pad);
+    void closeLanes();
 
     void zoom (int direction);
     int barsPerPad() const noexcept { return barsEach; }
@@ -71,8 +110,13 @@ private:
     bool selectingRange = false;
     int rangeAnchor = -1;
 
-    // A press on a pad: a tap when let go where it went down, a level when dragged up or down.
+    // A press on a pad: a tap when let go where it went down, a level when dragged up or
+    // down, the pad's takes when held still.
     int pressedPad = -1;
+    juce::uint32 pressedAt = 0;
+    bool pressMoved = false, pressHeld = false;
+    TakeLanes lanes;
+    int lanesPad = -1;
     bool settingLevel = false;
     guitarrero::BeatRange levelRange;
     float levelFrom = 1.0f, levelNow = 1.0f;   // pedal positions

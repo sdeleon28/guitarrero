@@ -112,7 +112,11 @@ library of songs, setlists and tones in sync.
   into a take per pass, drawn on the loop's pads as it comes. The passes
   that went all the way round are kept, the newest playing; recording round
   the same loop again adds to them. Each pad of the loop shows the take it
-  plays (T3, or T1+3 where it changes partway).
+  plays (T3, or T1+3 where it changes partway). Hold a pad of the loop and
+  its takes drop down from it as lanes, each with its playing across the
+  pad: tap a lane to play that take across the pad, or its number to play
+  it across the whole loop. It is heard at once, even while the song plays,
+  crossfaded where one take gives way to the next.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the
