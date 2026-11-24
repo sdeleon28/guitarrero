@@ -679,8 +679,24 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
     if (index < 0)
         return;
 
-    // Placing a copy of the range: after Copy, wherever the finger goes down; with Cmd, by a pad of the range.
+    // Shift-click picks the range from the last pad tapped (or the range's start) to this one, as in a DAW.
     const auto range = controller.range();
+    if (e.mods.isShiftDown() && ! pickingCopy)
+    {
+        const double from = shiftAnchor >= 0.0 ? shiftAnchor : ! range.isEmpty() ? range.start : pads[(size_t) index].startBeat;
+        const int found = guitarrero::padAt (pads, from);
+        const int anchor = found >= 0 ? found : index;
+        shiftAnchor = pads[(size_t) anchor].startBeat;
+        controller.setRange (guitarrero::rangeOfPads (pads, anchor, index));
+        selectingRange = false;
+        rangeAnchor = -1;
+        repaint();
+        if (onRangeChosen)
+            onRangeChosen();
+        return;
+    }
+
+    // Placing a copy of the range: after Copy, wherever the finger goes down; with Cmd, by a pad of the range.
     const auto& pressed = pads[(size_t) index];
     const bool grabbed = e.mods.isCommandDown() && ! range.isEmpty() && ! selectingRange
                          && pressed.startBeat >= range.start - 1.0e-6 && pressed.endBeat <= range.end + 1.0e-6;
@@ -708,6 +724,7 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
     }
 
     controller.setRange (guitarrero::rangeOfPads (pads, rangeAnchor, index));
+    shiftAnchor = pads[(size_t) rangeAnchor].startBeat;
     selectingRange = false;
     rangeAnchor = -1;
     repaint();
@@ -812,7 +829,10 @@ void PadGrid::mouseUp (const juce::MouseEvent&)
         return;
     }
     if (index >= 0 && index < (int) pads.size())
+    {
+        shiftAnchor = pads[(size_t) index].startBeat;
         controller.padTapped (pads[(size_t) index].startBeat);
+    }
 }
 
 // --- ModStrip -----------------------------------------------------------------------------

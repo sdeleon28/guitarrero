@@ -117,6 +117,7 @@ private:
 
     bool selectingRange = false;
     int rangeAnchor = -1;
+    double shiftAnchor = -1.0;      // the beat a Shift-click picks the range from: the last pad tapped
 
     // A copy of the range being placed: over which pad, and how far into the range it was grabbed.
     bool pickingCopy = false, copying = false;
