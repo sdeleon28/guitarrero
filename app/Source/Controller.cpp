@@ -5,7 +5,9 @@ using guitarrero::ToneRack;
 namespace
 {
     constexpr int ticksPerSecond = 30;
-    constexpr int saveDelayTicks = ticksPerSecond;     // edits are written a second after the last one
+    constexpr size_t maxUndoSteps = 200;
+    constexpr size_t maxTakesInHistory = 8;            // reference takes the steps hold, each a whole song of audio
+    constexpr juce::uint32 stepMergeMs = 1500;         // a fader moved again within this is still the same step
     constexpr int maxLoopTakes = 16;                   // takes kept from one recording round a loop
     constexpr double loopTakeSeconds = 6.0 * 60.0;     // and at most this much audio among them
 
@@ -57,10 +59,8 @@ Controller::~Controller()
     host.onProgramChange = nullptr;
     host.onController = nullptr;
     finishTake();
-    flushTakes();
-    flushSongData();
 
-    // Takes still waiting to be written are written: they cannot be recorded again.
+    // What was not saved is left unsaved: the app asks before quitting. Takes still waiting to be written are written: they cannot be recorded again.
     for (int waited = 0; background.getNumJobs() > 0 && waited < 20000; waited += 10)
         juce::Thread::sleep (10);
     background.removeAllJobs (true, 5000);
@@ -98,10 +98,19 @@ void Controller::libraryEdited()
 
 void Controller::reloadLibrary()
 {
-    flushSongData();
     const std::string songId = currentSong.id;
+
+    // Tones edited here and not saved yet stay as they were edited.
+    std::vector<guitarrero::Tone> edited;
+    for (const auto& id : editedTones)
+        if (const auto* tone = lib.findTone (id))
+            edited.push_back (*tone);
     lib.scan();
     lib.installPresets();
+    editedTones.clear();
+    for (const auto& tone : edited)
+        if (lib.findTone (tone.id) != nullptr && lib.saveTone (tone, false))
+            editedTones.insert (tone.id);
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
     loadLevels();
@@ -119,7 +128,8 @@ void Controller::reloadLibrary()
     {
         // Keep playing: take up whatever changed without restarting the song.
         currentSong = *songs[(size_t) currentIndex];
-        currentData = lib.loadUserData (currentSong.id);
+        if (! dataDirty)
+            currentData = lib.loadUserData (currentSong.id);
         pushSongToSession (false);
         applyStemMix();
         sendChangeMessage();
@@ -141,7 +151,7 @@ juce::String Controller::currentSetlistName() const
 
 void Controller::selectSetlist (const std::string& id)
 {
-    flushSongData();
+    saveLevels();       // they belong to the setlist being left
     setlistId = lib.findSetlist (id) != nullptr ? id : std::string();
     if (props != nullptr)
         props->setValue ("setlist", juce::String (setlistId));
@@ -211,27 +221,39 @@ guitarrero::SongUserData Controller::loadJamData() const
 void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession)
 {
     finishTake();
-    flushTakes();
-    flushSongData();
-    songTakes = {};
-    takeClips.clear();
-    takeClipPeaks.clear();
+    parkCurrentSong();
     auditionId.clear();
 
     if (songToLoad != nullptr)
-    {
         currentSong = *songToLoad;
+    else
+    {
+        currentSong = guitarrero::Song();
+        currentSong.title = "Free play";
+    }
+
+    // A song left with edits not saved comes back as it was left.
+    std::shared_ptr<guitarrero::AudioClip> keptTake;
+    if (unparkSong (currentSong.id))
+    {
+        keptTake = host.session().take();
+    }
+    else if (songToLoad != nullptr)
+    {
         currentData = lib.loadUserData (currentSong.id);
 
         // A song that has never been set up starts with the player's usual tones.
         if (currentData.slots.empty())
             currentData.slots = loadJamData().slots;
+        songTakes = lib.loadTakeGroups (currentSong.id);
+        for (const auto& file : lib.takeClipFiles (currentSong.id))
+            knownClips.insert (file);       // takes a save could not delete then go with the next one
+        takeAvailable = lib.hasTake (currentSong.id);
     }
     else
     {
-        currentSong = guitarrero::Song();
-        currentSong.title = "Free play";
         currentData = loadJamData();
+        takeAvailable = false;
     }
 
     if (props != nullptr)
@@ -239,12 +261,13 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
 
     if (! alreadyInSession)
         host.session().loadSong (prepare (currentSong, currentData));
+    if (keptTake != nullptr)
+        host.session().setTake (keptTake);     // loading the song took it out
     currentRange = {};      // loading a song into the session clears the transport's loop
     loopOn = false;
 
     applyGuitarSource();
     refreshModTargets();
-    songTakes = lib.loadTakeGroups (currentSong.id);
     loadBackingAndTake();
     sendChangeMessage();
 }
@@ -317,17 +340,12 @@ void Controller::pushSongToSession (bool reload)
 
 void Controller::editSongData (const std::function<void (guitarrero::SongUserData&)>& edit)
 {
+    checkpoint();
     edit (currentData);
     dataDirty = true;
-    saveSongDataSoon();
     pushSongToSession (false);
     applyStemMix();
     sendChangeMessage();
-}
-
-void Controller::saveSongDataSoon()
-{
-    saveCountdown = saveDelayTicks;
 }
 
 void Controller::loadLevels()
@@ -369,31 +387,6 @@ void Controller::saveLevels()
     }
 }
 
-void Controller::flushSongData()
-{
-    saveCountdown = 0;
-    saveLevels();
-    if (! dataDirty)
-        return;
-    dataDirty = false;
-
-    if (hasSong())
-        lib.saveUserData (currentSong.id, currentData);
-    else if (props != nullptr)
-        props->setValue ("freePlay", juce::String (guitarrero::toJson (currentData)));
-
-    // Tones edited by hand were only changed in memory; write them out now, and
-    // let the song's automation and the program change list take up their new values.
-    for (const auto& tone : lib.tones())
-        lib.saveTone (tone);
-
-    if (auditionId.empty())
-        pushSongToSession (false);
-    rebuildLaunchList();
-    if (onSaved)
-        onSaved();
-}
-
 int Controller::programFor (int indexInList) const
 {
     const juce::ScopedLock sl (launchLock);
@@ -413,7 +406,10 @@ void Controller::rebuildLaunchList()
 
     for (const auto* song : songList())
     {
-        guitarrero::SongUserData data = song->id == currentSong.id ? currentData : lib.loadUserData (song->id);
+        const auto kept = parked.find (song->id);
+        guitarrero::SongUserData data = song->id == currentSong.id ? currentData
+                                      : kept != parked.end() ? kept->second.state.data
+                                                             : lib.loadUserData (song->id);
         if (data.slots.empty())
             data.slots = jamSlots;
         list->songs.push_back (prepare (*song, data));
@@ -602,6 +598,7 @@ guitarrero::BeatRange Controller::copyRangeTo (double beat)
     if (target.isEmpty())
         return {};
     const guitarrero::BeatRange from { range.start, range.start + (target.end - target.start) };
+    const UndoStep step (*this);
 
     // Loop takes where the copy lands are settled as they sound, as recording over them would be.
     commitTakes (target);
@@ -623,9 +620,7 @@ guitarrero::BeatRange Controller::copyRangeTo (double beat)
         if (guitarrero::copyTakeStretch (*next, from, target.start, next->sampleRate * 60.0 / currentSong.bpm))
         {
             host.session().setTake (next);
-            saveReferenceTake();
-            if (onSaved)
-                onSaved();
+            takeDirty = true;
         }
     }
 
@@ -725,11 +720,11 @@ void Controller::setSlotFader (int slot, float gain)
 {
     if (slot < 0 || slot >= (int) currentData.slots.size())
         return;
-    // Straight to the rack for a smooth move; the song is saved shortly after.
+    // Straight to the rack for a smooth move; one move of the fader is one step to undo.
+    checkpoint ("fader " + std::to_string (slot));
     currentData.slots[(size_t) slot].fader = gain;
     host.session().rack().setFader (slot, gain);
     dataDirty = true;
-    saveSongDataSoon();
 }
 
 void Controller::setGuitarFader (float gain)
@@ -737,7 +732,6 @@ void Controller::setGuitarFader (float gain)
     guitarLevel = juce::jlimit (0.0f, 4.0f, gain);
     host.session().rack().setLevel (guitarLevel);
     levelsDirty = true;
-    saveSongDataSoon();
 }
 
 std::shared_ptr<guitarrero::Chain> Controller::slotChain (int slot) const
@@ -802,9 +796,8 @@ void Controller::editTone (const std::string& toneId, const std::function<void (
 
     refreshModTargets();
 
-    // Written to disk a moment later.
-    dataDirty = true;
-    saveSongDataSoon();
+    // Written to disk with the next save.
+    editedTones.insert (toneId);
     if (reshaped || before.name != after.name || before.mod.control != after.mod.control)
         sendChangeMessage();
 }
@@ -814,6 +807,7 @@ void Controller::deleteTone (const std::string& toneId)
     if (auditionId == toneId)
         endAudition();
     lib.deleteTone (toneId);
+    editedTones.erase (toneId);
     for (auto it = chains.begin(); it != chains.end();)
         it = it->first.rfind (toneId + "#", 0) == 0 ? chains.erase (it) : std::next (it);
     pushSongToSession (false);
@@ -1057,7 +1051,9 @@ void Controller::setTakeRecording (bool shouldRecord)
     const double rate = host.getSampleRate();
     const auto needed = (size_t) ((currentSong.secondsAt (currentSong.lengthBeats) + 2.0) * rate);
 
-    // Record over the existing take where it can be reused, so a section can be redone.
+    // Record over a copy of the existing take where it can be reused, so a section can be
+    // redone, and the take as it was is still there to undo to.
+    stateBeforeTake = currentState();
     auto take = session.take();
     if (take == nullptr || ! take->isFloat() || take->channels != 1 || std::abs (take->sampleRate - rate) > 0.5)
     {
@@ -1065,11 +1061,11 @@ void Controller::setTakeRecording (bool shouldRecord)
         take->sampleRate = rate;
         take->pcmFloat.assign (needed, 0.0f);
     }
-    else if (take->pcmFloat.size() < needed)
+    else
     {
-        auto longer = std::make_shared<guitarrero::AudioClip> (*take);
-        longer->pcmFloat.resize (needed, 0.0f);
-        take = longer;
+        take = std::make_shared<guitarrero::AudioClip> (*take);
+        if (take->pcmFloat.size() < needed)
+            take->pcmFloat.resize (needed, 0.0f);
     }
 
     // With the loop on, the passes go into takes of their own, as many as there is room for.
@@ -1129,20 +1125,24 @@ void Controller::finishTake()
     }
 
     if (! written)
+    {
+        host.session().setTake (stateBeforeTake.take);      // nothing was recorded into the copy
+        stateBeforeTake = {};
         return;
+    }
 
     // Groups the recording went over are settled as they sound now, the new playing in them.
+    pushUndo (std::move (stateBeforeTake));
+    stateBeforeTake = {};
     commitGroupsOverlapping ({ recordWindow.start, juce::jmin (recordWindow.end, recordReach) });
     takeAvailable = true;
-    saveReferenceTake();
+    takeDirty = true;
 }
 
-void Controller::saveReferenceTake()
+void Controller::saveTakeOf (const std::string& songId, std::shared_ptr<guitarrero::AudioClip> take)
 {
-    const auto take = host.session().take();
-    if (take == nullptr || ! hasSong())
+    if (take == nullptr || songId.empty())
         return;
-    const std::string songId = currentSong.id;
     Library* library = &lib;
 
     background.addJob ([take, songId, library]
@@ -1158,7 +1158,13 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
 {
     const auto passes = loop.completePasses();
     if (passes.empty())
+    {
+        host.session().setTake (stateBeforeTake.take);
+        stateBeforeTake = {};
         return;
+    }
+    pushUndo (std::move (stateBeforeTake));
+    stateBeforeTake = {};
 
     // A group over another stretch that this loop overlaps is settled first.
     const auto range = loop.loop();
@@ -1175,12 +1181,16 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
         const std::shared_ptr<const guitarrero::AudioClip> clip = loop.takeOf (passes[i]);
         takeClips[file] = clip;
         takeClipPeaks[file] = guitarrero::TakePeaks::of (*clip);
+        knownClips.insert (file);
         fresh.emplace_back (file, clip);
     }
 
     renderGroup (index);
     takeAvailable = true;
-    lib.saveTakeGroups (currentSong.id, songTakes);
+    takeDirty = takesDirty = true;
+
+    // The takes' own files are written now, under names of their own; the groups that
+    // point at them and the reference take wait for the save.
 
     const std::string songId = currentSong.id;
     Library* library = &lib;
@@ -1189,9 +1199,6 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
         for (const auto& [file, clip] : fresh)
             library->saveTakeClip (songId, file, *clip);
     });
-    saveReferenceTake();
-    if (onSaved)
-        onSaved();
 }
 
 bool Controller::renderGroup (int index)
@@ -1238,9 +1245,10 @@ bool Controller::chooseTake (int group, guitarrero::BeatRange stretch, int take)
     auto& chosen = songTakes.groups[(size_t) group];
     if (take < 0 || take >= (int) chosen.takes.size())
         return false;
+    checkpoint();
     chosen.choose (stretch, take);
     renderGroup (group);
-    saveTakesSoon();
+    takeDirty = takesDirty = true;
     sendChangeMessage();
     return true;
 }
@@ -1258,8 +1266,8 @@ int Controller::commitTakes (guitarrero::BeatRange stretch)
     if (groups.empty())
         return 0;
 
-    // The reference take is written first, with every choice in it, then the takes can go.
-    flushTakes();
+    // The reference take has every choice in it already; the takes go when it is saved.
+    const UndoStep step (*this);
     for (const int index : groups)
         commitGroup (index);
     sendChangeMessage();
@@ -1271,25 +1279,10 @@ void Controller::commitGroup (int index)
     if (index < 0 || index >= (int) songTakes.groups.size())
         return;
 
-    // The reference take already has the chosen takes in it; the rest go. Their files go
-    // in turn with the other file work, after any save of them still waiting.
-    const auto files = songTakes.groups[(size_t) index].takes;
-    for (const auto& file : files)
-    {
-        takeClips.erase (file);
-        takeClipPeaks.erase (file);
-    }
-    const std::string songId = currentSong.id;
-    Library* library = &lib;
-    background.addJob ([files, songId, library]
-    {
-        for (const auto& file : files)
-            library->deleteTakeClip (songId, file);
-    });
+    // The reference take already has the chosen takes in it; the rest go when the song is
+    // saved, unless the commit is undone first.
     songTakes.groups.erase (songTakes.groups.begin() + index);
-    lib.saveTakeGroups (currentSong.id, songTakes);
-    if (onSaved)
-        onSaved();
+    takesDirty = true;
 }
 
 void Controller::commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarrero::BeatRange keepingRange)
@@ -1302,24 +1295,6 @@ void Controller::commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarr
         if (! same)
             commitGroup (index);
     }
-}
-
-void Controller::saveTakesSoon()
-{
-    takesDirty = true;
-    takesSaveCountdown = saveDelayTicks;
-}
-
-void Controller::flushTakes()
-{
-    takesSaveCountdown = 0;
-    if (! takesDirty)
-        return;
-    takesDirty = false;
-    lib.saveTakeGroups (currentSong.id, songTakes);
-    saveReferenceTake();
-    if (onSaved)
-        onSaved();
 }
 
 void Controller::applyGuitarSource()
@@ -1361,10 +1336,10 @@ void Controller::setStemMix (int stemIndex, guitarrero::StemMix mix)
 {
     if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
         return;
+    checkpoint ("stem " + std::to_string (stemIndex));
     currentData.stems[currentSong.stems[(size_t) stemIndex].file] = mix;
     host.session().stems().setStemGain (stemIndex, mix.mute ? 0.0f : mix.gain);
     dataDirty = true;
-    saveSongDataSoon();
 }
 
 std::uint32_t Controller::stemColour (int stemIndex) const
@@ -1380,7 +1355,6 @@ void Controller::setBackingFader (float gain)
     backingLevel = juce::jlimit (0.0f, 4.0f, gain);
     applyBackingLevel();
     levelsDirty = true;
-    saveSongDataSoon();
 }
 
 void Controller::applyBackingLevel()
@@ -1402,7 +1376,6 @@ void Controller::applyStemMix()
 void Controller::loadBackingAndTake()
 {
     const int generation = ++loadGeneration;
-    takeAvailable = lib.hasTake (currentSong.id);
     applyStemMix();
 
     // What is already in memory is newer than what is on disk, which may still be being written.
@@ -1599,6 +1572,256 @@ void Controller::audioStarted()
     sendChangeMessage();
 }
 
+// --- undo and save -------------------------------------------------------------------------------------
+
+Controller::SongState Controller::currentState() const
+{
+    return { currentData, host.session().take(), takeAvailable, songTakes };
+}
+
+void Controller::checkpoint (const std::string& key)
+{
+    if (stepDepth > 0)
+        return;     // inside a step that is already kept
+
+    // A fader moved again straight away goes on with the same step.
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool same = ! key.empty() && key == history.lastKey && now - history.lastAt < stepMergeMs && ! history.undo.empty();
+    history.lastAt = now;
+    if (same)
+        return;
+    pushUndo (currentState());
+    history.lastKey = key;
+}
+
+void Controller::pushUndo (SongState before)
+{
+    history.undo.push_back (std::move (before));
+    history.redo.clear();
+    history.lastKey.clear();
+
+    // The oldest steps go first, past so many or once they hold too many takes.
+    const auto takesHeld = [this]
+    {
+        std::set<const guitarrero::AudioClip*> takes;
+        for (const auto& state : history.undo)
+            if (state.take != nullptr)
+                takes.insert (state.take.get());
+        return takes.size();
+    };
+    while (history.undo.size() > maxUndoSteps || (history.undo.size() > 1 && takesHeld() > maxTakesInHistory))
+        history.undo.erase (history.undo.begin());
+}
+
+bool Controller::undo()
+{
+    if (! canUndo())
+        return false;
+    auto state = std::move (history.undo.back());
+    history.undo.pop_back();
+    history.redo.push_back (currentState());
+    history.lastKey.clear();
+    restoreState (std::move (state));
+    return true;
+}
+
+bool Controller::redo()
+{
+    if (! canRedo())
+        return false;
+    auto state = std::move (history.redo.back());
+    history.redo.pop_back();
+    history.undo.push_back (currentState());
+    history.lastKey.clear();
+    restoreState (std::move (state));
+    return true;
+}
+
+void Controller::restoreState (SongState state)
+{
+    currentData = std::move (state.data);
+    state.takes.nextGroup = juce::jmax (state.takes.nextGroup, songTakes.nextGroup);     // names are never given twice
+    songTakes = std::move (state.takes);
+    dataDirty = takesDirty = true;
+
+    // A step taken before the take had loaded from disk leaves it alone.
+    const bool notLoadedYet = state.take == nullptr && state.takeAvailable;
+    if (! notLoadedYet && (state.take != host.session().take() || state.takeAvailable != takeAvailable))
+    {
+        host.session().setTake (state.take);
+        takeAvailable = state.takeAvailable;
+        takeDirty = true;
+    }
+
+    pushSongToSession (false);
+    applyStemMix();
+    if (! currentData.switches.empty())
+        host.session().selectSlot (guitarrero::slotAt (currentData.switches, juce::jmax (0.0, position())));
+    rebuildLaunchList();
+    sendChangeMessage();
+}
+
+Controller::SongEdits Controller::takeCurrentEdits()
+{
+    SongEdits edits;
+    edits.state = currentState();
+    edits.history = std::move (history);
+    edits.dataDirty = dataDirty;
+    edits.takeDirty = takeDirty;
+    edits.takesDirty = takesDirty;
+    edits.clips = std::move (takeClips);
+    edits.peaks = std::move (takeClipPeaks);
+    edits.knownClips = std::move (knownClips);
+    history = {};
+    dataDirty = takeDirty = takesDirty = false;
+    takeClips.clear();
+    takeClipPeaks.clear();
+    knownClips.clear();
+    songTakes = {};
+    return edits;
+}
+
+void Controller::putCurrentEdits (SongEdits edits)
+{
+    currentData = std::move (edits.state.data);
+    songTakes = std::move (edits.state.takes);
+    takeAvailable = edits.state.takeAvailable;
+    if (edits.state.take != host.session().take())
+        host.session().setTake (edits.state.take);
+    history = std::move (edits.history);
+    dataDirty = edits.dataDirty;
+    takeDirty = edits.takeDirty;
+    takesDirty = edits.takesDirty;
+    takeClips = std::move (edits.clips);
+    takeClipPeaks = std::move (edits.peaks);
+    knownClips = std::move (edits.knownClips);
+}
+
+void Controller::parkCurrentSong()
+{
+    auto edits = takeCurrentEdits();
+    if (edits.dirty() || ! edits.history.undo.empty() || ! edits.history.redo.empty())
+        parked[currentSong.id] = std::move (edits);
+}
+
+bool Controller::unparkSong (const std::string& songId)
+{
+    const auto found = parked.find (songId);
+    if (found == parked.end())
+        return false;
+    auto edits = std::move (found->second);
+    parked.erase (found);
+
+    // What was saved may have been changed by a sync since.
+    if (! edits.dataDirty && ! songId.empty())
+        edits.state.data = lib.loadUserData (songId);
+    putCurrentEdits (std::move (edits));
+    return true;
+}
+
+bool Controller::hasUnsavedChanges() const
+{
+    if (dataDirty || takeDirty || takesDirty || levelsDirty || ! editedTones.empty())
+        return true;
+    for (const auto& [id, edits] : parked)
+        if (edits.dirty())
+            return true;
+    return false;
+}
+
+void Controller::writeSong (const std::string& songId, SongEdits& edits)
+{
+    if (edits.dataDirty)
+    {
+        if (! songId.empty())
+            lib.saveUserData (songId, edits.state.data);
+        else if (props != nullptr)
+            props->setValue ("freePlay", juce::String (guitarrero::toJson (edits.state.data)));
+    }
+    edits.dataDirty = false;
+    if (songId.empty())
+        return;
+
+    if (edits.takeDirty)
+    {
+        if (edits.state.take != nullptr)
+            saveTakeOf (songId, edits.state.take);
+        else if (! edits.state.takeAvailable)
+        {
+            Library* library = &lib;
+            background.addJob ([songId, library] { library->deleteTake (songId); });
+        }
+        edits.takeDirty = false;
+    }
+
+    if (edits.takesDirty)
+    {
+        lib.saveTakeGroups (songId, edits.state.takes);
+        edits.takesDirty = false;
+    }
+
+    // The takes no group has any more, and no step can bring back, go: after the files
+    // waiting to be written, as the file work is done in turn.
+    std::set<std::string> wanted;
+    const auto want = [&wanted] (const guitarrero::SongTakes& takes)
+    {
+        for (const auto& group : takes.groups)
+            wanted.insert (group.takes.begin(), group.takes.end());
+    };
+    want (edits.state.takes);
+    for (const auto& state : edits.history.undo)
+        want (state.takes);
+    for (const auto& state : edits.history.redo)
+        want (state.takes);
+
+    std::vector<std::string> gone;
+    for (const auto& file : edits.knownClips)
+        if (wanted.count (file) == 0)
+            gone.push_back (file);
+    if (gone.empty())
+        return;
+    for (const auto& file : gone)
+    {
+        edits.knownClips.erase (file);
+        edits.clips.erase (file);
+        edits.peaks.erase (file);
+    }
+    Library* library = &lib;
+    background.addJob ([gone, songId, library]
+    {
+        for (const auto& file : gone)
+            library->deleteTakeClip (songId, file);
+    });
+}
+
+void Controller::save()
+{
+    saveLevels();
+
+    for (const auto& id : editedTones)
+        if (const auto* tone = lib.findTone (id))
+            lib.saveTone (*tone);
+    editedTones.clear();
+
+    // A take being recorded is left out until it is finished.
+    auto edits = takeCurrentEdits();
+    const bool takeWaits = takeArmed && edits.takeDirty;
+    edits.takeDirty = edits.takeDirty && ! takeWaits;
+    writeSong (currentSong.id, edits);
+    edits.takeDirty = edits.takeDirty || takeWaits;
+    putCurrentEdits (std::move (edits));
+
+    for (auto& [id, edits] : parked)
+        writeSong (id, edits);
+
+    if (auditionId.empty())
+        pushSongToSession (false);
+    rebuildLaunchList();
+    if (onSaved)
+        onSaved();
+    sendChangeMessage();
+}
+
 // --- housekeeping ----------------------------------------------------------------------------------------
 
 void Controller::timerCallback()
@@ -1608,8 +1831,6 @@ void Controller::timerCallback()
 
     if (takeArmed && playing)
         recordReach = juce::jmax (recordReach, beat);
-    if (takesSaveCountdown > 0 && --takesSaveCountdown == 0)
-        flushTakes();
 
     // A take is finished and saved when the song stops.
     if (takeArmed && wasPlaying && ! playing)
@@ -1624,16 +1845,13 @@ void Controller::timerCallback()
         sendChangeMessage();
     }
 
-    if (saveCountdown > 0 && --saveCountdown == 0)
-        flushSongData();
-
     // Something else may have changed the library folder: the tone server taking
     // in another device's edits, the plugin, the prep tool. Not while there are
     // unsaved edits here, and not in the middle of a pass.
     if (++ticksUntilFolderCheck >= 2 * ticksPerSecond)
     {
         ticksUntilFolderCheck = 0;
-        if (! dataDirty && ! levelsDirty && ! takeArmed && ! takesDirty && lib.changedOutside())
+        if (! hasUnsavedChanges() && ! takeArmed && lib.changedOutside())
             reloadLibrary();
     }
 }

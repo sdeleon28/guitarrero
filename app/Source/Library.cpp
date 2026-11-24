@@ -542,6 +542,17 @@ bool Library::deleteTakeClip (const std::string& songId, const std::string& file
     return ! songId.empty() && isTakeName (file) && target.existsAsFile() && target.deleteFile();
 }
 
+std::vector<std::string> Library::takeClipFiles (const std::string& songId) const
+{
+    std::vector<std::string> files;
+    if (songId.empty())
+        return files;
+    for (const auto& file : takesFolder (songId).findChildFiles (juce::File::findFiles, false, "*.flac"))
+        if (file != takeFile (songId) && isTakeName (file.getFileName().toStdString()))
+            files.push_back (file.getFileName().toStdString());
+    return files;
+}
+
 // --- sync storage ----------------------------------------------------------------------
 
 DiskSyncStorage::DiskSyncStorage (const juce::File& libraryRoot, const juce::String& deviceName)

@@ -1183,6 +1183,8 @@ TEST_CASE ("Controller: the reference take is recorded in playback, saved, and p
     CHECK (controller.hasTake());
     CHECK (controller.session().getGuitarSource() == Source::take);
     const auto file = rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac");
+    CHECK (! file.existsAsFile());                      // until it is saved
+    controller.save();
     CHECK (pumpUntil ([&] { return file.existsAsFile(); }, 5000));
 
     // Leaving playback hands the tones back to the guitar, and ends a recording that was armed.
@@ -1303,6 +1305,7 @@ TEST_CASE ("Controller: with a range and the loop off, a recording punches in an
     take = controller.session().take();
     CHECK (takeLevel (*take, 16.1, 19.9) < 0.01);
     CHECK (takeLevel (*take, 20.1, 23.9) > 0.1);
+    controller.save();
     CHECK (pumpUntil ([&] { return rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac").existsAsFile(); }, 5000));
 }
 
@@ -1403,6 +1406,8 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     CHECK (takeLevel (*take, 8.1, 15.9) < 0.08);
     CHECK (takeLevel (*take, 0.0, 7.9) == 0.0);
     CHECK (controller.peaksOfTake (group.takes[0]) != nullptr);
+    CHECK (! folder.getChildFile ("takes.json").existsAsFile());     // the takes are written, the group waits for the save
+    controller.save();
     CHECK (pumpUntil ([&] { return folder.getChildFile ("loop-1-3.flac").existsAsFile(); }, 5000));
     CHECK (folder.getChildFile ("takes.json").existsAsFile());
     CHECK (folder.getChildFile ("loop-1-1.flac").existsAsFile());
@@ -1417,7 +1422,8 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     CHECK (! controller.chooseTake (0, { 8.0, 12.0 }, 7));
     CHECK (! controller.chooseTake (3, { 8.0, 12.0 }, 0));
 
-    // Saved a moment later, and found again when the song comes back.
+    // Saved, and found again when the song comes back.
+    controller.save();
     CHECK (pumpUntil ([&] { return rig.library->loadTakeGroups ("song-1").groups[0].takesIn ({ 8.0, 16.0 }) == std::vector<int> { 0, 2 }; }, 5000));
     controller.selectSong (1);
     CHECK (controller.takes().groups.empty());
@@ -1449,12 +1455,28 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     controller.stop();
     runAudio (*rig.host, 0.2);
     CHECK (controller.takes().groups.empty());
-    CHECK (! folder.getChildFile ("loop-1-1.flac").existsAsFile());
-    CHECK (! folder.getChildFile ("loop-1-4.flac").existsAsFile());
-    CHECK (! folder.getChildFile ("takes.json").existsAsFile());
+    controller.save();
+    CHECK (pumpUntil ([&] { return ! folder.getChildFile ("takes.json").existsAsFile(); }, 5000));
     take = controller.session().take();
     CHECK (takeLevel (*take, 8.1, 11.9) > 0.09);        // the last loop take, kept
     CHECK (takeLevel (*take, 12.1, 15.9) > 0.2);        // the punch
+
+    // The punch can still be undone, so its takes are kept until nothing can bring them back.
+    CHECK (folder.getChildFile ("loop-1-1.flac").existsAsFile());
+    REQUIRE (controller.undo());
+    CHECK (controller.takes().groups.size() == 1);
+    CHECK (takeLevel (*controller.session().take(), 12.1, 15.9) < 0.2);
+    REQUIRE (controller.redo());
+    CHECK (controller.takes().groups.empty());
+
+    // Once the song is opened again they are found with no group, and go with its next save.
+    controller.save();
+    rig.stop();
+    rig.start();
+    rig.controller->editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 9; });
+    rig.controller->save();
+    CHECK (pumpUntil ([&] { return ! folder.getChildFile ("loop-1-1.flac").existsAsFile()
+                                   && ! folder.getChildFile ("loop-1-4.flac").existsAsFile(); }, 5000));
 }
 
 TEST_CASE ("Controller: committing a range settles its loops as they sound and deletes their other takes")
@@ -1487,9 +1509,8 @@ TEST_CASE ("Controller: committing a range settles its loops as they sound and d
     // Any stretch that reaches into the loop commits all of it.
     CHECK (controller.commitTakes ({ 10.0, 11.0 }) == 1);
     CHECK (controller.takes().groups.empty());
-    CHECK (pumpUntil ([&] { return ! folder.getChildFile ("loop-1-1.flac").existsAsFile()
-                                   && ! folder.getChildFile ("loop-1-2.flac").existsAsFile(); }, 5000));
-    CHECK (! folder.getChildFile ("takes.json").existsAsFile());
+    controller.save();
+    CHECK (pumpUntil ([&] { return ! folder.getChildFile ("takes.json").existsAsFile(); }, 5000));
 
     // The reference take keeps what was chosen, in memory and, once saved, on disk.
     const auto take = controller.session().take();
@@ -1773,9 +1794,12 @@ TEST_CASE ("Controller: a tone that appears in the library folder turns up by it
     CHECK (pumpUntil ([&] { return rig.library->findTone ("rehearsal-lead") != nullptr; }, 6000));
     CHECK (controller.song().id == "song-1");       // and nothing else was disturbed
 
-    // Its own edits are announced so they can be synced, and do not make it reload itself.
+    // Its own edits, once saved, are announced so they can be synced, and do not make it reload itself.
     controller.assignTone (3, "rehearsal-lead");
-    CHECK (pumpUntil ([&] { return saves > 0; }, 4000));
+    pump (300);
+    CHECK (saves == 0);
+    controller.save();
+    CHECK (saves == 1);
     REQUIRE (controller.slotChain (3) != nullptr);
     const auto chain = controller.slotChain (3);
     pump (3000);
@@ -2151,4 +2175,129 @@ TEST_CASE ("Controller: a control given to an LFO in the tone builder moves at o
     int block = 0, param = 0;
     REQUIRE (controller.slotChain (0)->resolve ("delay.mix", block, param));
     CHECK (controller.slotChain (0)->offset (block, param) == 0.0f);
+}
+
+TEST_CASE ("Controller: fades, levels and faders are undone and redone, a fader's move as one step")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK (! controller.canUndo());
+    CHECK (! controller.undo());
+
+    controller.setRange ({ 8.0, 16.0 });
+    REQUIRE (controller.fadeRange (Controller::Fade::in));
+    REQUIRE (controller.setVolumeAcross ({ 0.0, 4.0 }, 0.3f));
+    CHECK (controller.rangeFades (Controller::Fade::in));
+    CHECK_NEAR (controller.volumeAt ({ 0.0, 4.0 }), 0.3, 1e-6);
+
+    REQUIRE (controller.undo());
+    CHECK_NEAR (controller.volumeAt ({ 0.0, 4.0 }), guitarrero::fullVolume, 1e-6);
+    CHECK (controller.rangeFades (Controller::Fade::in));
+    REQUIRE (controller.undo());
+    CHECK (! controller.rangeFades (Controller::Fade::in));
+    CHECK (controller.songData().volume.empty());
+    CHECK (! controller.canUndo());
+
+    REQUIRE (controller.redo());
+    CHECK (controller.rangeFades (Controller::Fade::in));
+    CHECK (controller.canRedo());
+
+    // A new edit leaves nothing to redo.
+    REQUIRE (controller.giveRangeTo (1));
+    CHECK (! controller.canRedo());
+
+    // Moving a fader is one step, however many times it moved on the way.
+    const float before = controller.slotFader (0);
+    for (int i = 1; i <= 10; ++i)
+        controller.setSlotFader (0, 0.1f * (float) i);
+    REQUIRE (controller.undo());
+    CHECK_NEAR (controller.slotFader (0), before, 1e-6);
+    CHECK_NEAR (controller.session().rack().fader (0), before, 1e-6);
+    CHECK (guitarrero::slotAt (controller.songData().switches, 10.0) == 1);
+}
+
+TEST_CASE ("Controller: edits wait for a save, and are kept with their song until then")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const auto onDisk = [&rig] { Library reopened (rig.temp.folder); reopened.scan(); return reopened.loadUserData ("song-1"); };
+    CHECK (! controller.hasUnsavedChanges());
+
+    controller.setRange ({ 8.0, 16.0 });
+    REQUIRE (controller.fadeRange (Controller::Fade::out));
+    CHECK (controller.hasUnsavedChanges());
+    pump (1500);
+    CHECK (onDisk().volume.empty());
+
+    // Another song and back: the edit and the step to undo it are still there, and still not saved.
+    controller.selectSong (1);
+    CHECK (! controller.canUndo());
+    CHECK (controller.hasUnsavedChanges());
+    controller.selectSong (0);
+    controller.setRange ({ 8.0, 16.0 });
+    CHECK (controller.rangeFades (Controller::Fade::out));
+    CHECK (controller.canUndo());
+    CHECK (onDisk().volume.empty());
+
+    // An edit to a song left behind is saved with the rest.
+    controller.selectSong (1);
+    controller.editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 12; });
+    controller.selectSong (2);
+    controller.save();
+    CHECK (! controller.hasUnsavedChanges());
+    CHECK (! onDisk().volume.empty());
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    CHECK (reopened.loadUserData ("song-2").programChange == 12);
+
+    // Undone after the save, it is unsaved again.
+    controller.selectSong (0);
+    REQUIRE (controller.undo());
+    CHECK (controller.hasUnsavedChanges());
+
+    // Quitting without saving leaves the library as it was saved.
+    rig.controller.reset();
+    CHECK (! onDisk().volume.empty());
+}
+
+TEST_CASE ("Controller: a recording and a copy of the range are undone with the reference take")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setMode (Controller::Mode::playback);
+
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0 + 15.5, 0.2f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    REQUIRE (controller.hasTake());
+    const auto recorded = controller.session().take();
+    REQUIRE (recorded != nullptr);
+
+    // Copying bars 3-4 over bars 6-7, after a quiet punch into them.
+    controller.setRange ({ 20.0, 28.0 });
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0 + 8.5, 0.0f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    CHECK (takeLevel (*controller.session().take(), 20.1, 27.9) < 0.01);
+    controller.setRange ({ 8.0, 16.0 });
+    REQUIRE (! controller.copyRangeTo (20.0).isEmpty());
+    CHECK (takeLevel (*controller.session().take(), 20.1, 27.9) > 0.1);
+
+    // The copy goes in one step, the punch in another, the first recording in a third.
+    REQUIRE (controller.undo());
+    CHECK (takeLevel (*controller.session().take(), 20.1, 27.9) < 0.01);
+    REQUIRE (controller.undo());
+    CHECK (controller.session().take() == recorded);
+    CHECK (takeLevel (*recorded, 20.1, 27.9) > 0.1);       // the punch went into a copy of it
+    REQUIRE (controller.undo());
+    CHECK (controller.session().take() == nullptr);
+    CHECK (! controller.hasTake());
+
+    REQUIRE (controller.redo());
+    CHECK (controller.session().take() == recorded);
+    CHECK (controller.hasTake());
 }

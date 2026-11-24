@@ -3,6 +3,8 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
 
+#include <set>
+
 #include "AudioHost.h"
 #include "Library.h"
 
@@ -60,7 +62,7 @@ public:
     const guitarrero::Song& song() const noexcept { return currentSong; }
     const guitarrero::SongUserData& songData() const noexcept { return currentData; }
 
-    /// Changes the current song's data, saves it and updates what is playing.
+    /// Changes the current song's data, as a step that can be undone, and updates what is playing.
     void editSongData (const std::function<void (guitarrero::SongUserData&)>& edit);
 
     /// The program change that launches a song of the current list: its own
@@ -334,6 +336,25 @@ public:
 
     juce::PropertiesFile* settings() noexcept { return props; }
 
+    // --- undo and save -------------------------------------------------------------------
+
+    /// Edits to a song (its tones, faders, fades, levels, automation, the reference take
+    /// and the takes round a loop) are steps that can be undone and redone, song by song.
+    /// Not while a take records.
+    bool canUndo() const noexcept { return ! takeArmed && ! history.undo.empty(); }
+    bool canRedo() const noexcept { return ! takeArmed && ! history.redo.empty(); }
+    bool undo();
+    bool redo();
+
+    /// Edits stay in memory until saved, song by song: another song can be chosen and
+    /// the edits (and the steps to undo them) are there again on coming back.
+    bool hasUnsavedChanges() const;
+
+    /// Writes every edit not saved yet: every song's data and takes, the tones edited
+    /// and the groups' levels. A take being recorded is saved once it is finished and
+    /// saved again.
+    void save();
+
     /// Called after edits were written to disk, so they can be synced.
     std::function<void()> onSaved;
 
@@ -361,8 +382,6 @@ private:
     void refreshModTargets();
     void pushSongToSession (bool reload);
     void rebuildLaunchList();
-    void saveSongDataSoon();
-    void flushSongData();
     void loadBackingAndTake();
     void applyStemMix();
     void applyBackingLevel();
@@ -375,9 +394,7 @@ private:
     void commitGroup (int index);
     void commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarrero::BeatRange keepingRange = {});
     bool renderGroup (int index);
-    void saveReferenceTake();
-    void saveTakesSoon();
-    void flushTakes();
+    void saveTakeOf (const std::string& songId, std::shared_ptr<guitarrero::AudioClip> take);
     guitarrero::SongUserData loadJamData() const;
     int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
 
@@ -391,12 +408,66 @@ private:
     guitarrero::SongUserData currentData;
     bool dataDirty = false;
 
+    /// A song's state as an undo step keeps it. The reference take is never written in
+    /// place once set (edits and recordings go into a copy), so steps share it.
+    struct SongState
+    {
+        guitarrero::SongUserData data;
+        std::shared_ptr<guitarrero::AudioClip> take;
+        bool takeAvailable = false;     // with no take in memory: whether one is still to load
+        guitarrero::SongTakes takes;
+    };
+
+    struct History
+    {
+        std::vector<SongState> undo, redo;
+        std::string lastKey;            // what the last step was, to make one step of a fader's move
+        juce::uint32 lastAt = 0;
+    };
+
+    /// What a song switched away from keeps until saved: its edits and their history.
+    struct SongEdits
+    {
+        SongState state;
+        History history;
+        bool dataDirty = false, takeDirty = false, takesDirty = false;
+        std::map<std::string, std::shared_ptr<const guitarrero::AudioClip>> clips;
+        std::map<std::string, std::shared_ptr<const guitarrero::TakePeaks>> peaks;
+        std::set<std::string> knownClips;
+
+        bool dirty() const noexcept { return dataDirty || takeDirty || takesDirty; }
+    };
+
+    /// Every edit made within it is one step to undo.
+    struct UndoStep
+    {
+        explicit UndoStep (Controller& c) : controller (c) { controller.checkpoint(); ++controller.stepDepth; }
+        ~UndoStep() { --controller.stepDepth; }
+        Controller& controller;
+    };
+
+    SongState currentState() const;
+    void checkpoint (const std::string& key = {});
+    void pushUndo (SongState before);
+    void restoreState (SongState state);
+    SongEdits takeCurrentEdits();
+    void putCurrentEdits (SongEdits edits);
+    void parkCurrentSong();
+    bool unparkSong (const std::string& songId);
+    void writeSong (const std::string& songId, SongEdits& edits);
+
+    History history;
+    int stepDepth = 0;
+    SongState stateBeforeTake;
+    std::map<std::string, SongEdits> parked;
+    std::set<std::string> knownClips;   // the loop takes' files this song has on disk
+    std::set<std::string> editedTones;
+
     // The groups' levels, as the current setlist keeps them; saved along with the song's data.
     float guitarLevel = 1.0f, backingLevel = 1.0f;
     bool levelsDirty = false;
     void loadLevels();
     void saveLevels();
-    int saveCountdown = 0;
 
     Mode currentMode = Mode::practice;
     float trim = 0.5f;
@@ -416,7 +487,6 @@ private:
     std::map<std::string, std::shared_ptr<const guitarrero::TakePeaks>> takeClipPeaks;
     std::shared_ptr<guitarrero::LoopRecording> loopTakes;
     bool takesDirty = false;
-    int takesSaveCountdown = 0;
     bool loopOn = false;
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;

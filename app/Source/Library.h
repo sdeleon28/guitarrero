@@ -100,6 +100,9 @@ public:
     bool saveTakeClip (const std::string& songId, const std::string& file, const guitarrero::AudioClip& clip) const;
     bool deleteTakeClip (const std::string& songId, const std::string& file) const;
 
+    /// The files of loop takes a song has on disk, in a group or not.
+    std::vector<std::string> takeClipFiles (const std::string& songId) const;
+
 private:
     juce::File takeFile (const std::string& songId) const;
     juce::File takesFolder (const std::string& songId) const;

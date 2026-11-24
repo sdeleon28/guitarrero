@@ -121,9 +121,11 @@ struct Rig
         controller = std::make_unique<Controller> (*host, *library, nullptr);
     }
 
-    /// Closes everything down as quitting the app would, flushing pending saves.
+    /// Saves and closes everything down, as quitting the app and choosing Save would.
     void stop()
     {
+        if (controller != nullptr)
+            controller->save();
         controller.reset();
         library.reset();
         host.reset();
