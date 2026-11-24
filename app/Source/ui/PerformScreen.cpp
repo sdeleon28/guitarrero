@@ -741,6 +741,20 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    // Option-click picks the whole section the pad belongs to.
+    if (e.mods.isAltDown() && ! pickingCopy)
+    {
+        const auto section = guitarrero::rangeOfSection (pads, index);
+        shiftAnchor = section.start;
+        controller.setRange (section);
+        selectingRange = false;
+        rangeAnchor = -1;
+        repaint();
+        if (onRangeChosen)
+            onRangeChosen();
+        return;
+    }
+
     // Placing a copy of the range: after Copy, wherever the finger goes down; with Cmd, by a pad of the range.
     const auto& pressed = pads[(size_t) index];
     const bool grabbed = e.mods.isCommandDown() && ! range.isEmpty() && ! selectingRange

@@ -111,4 +111,19 @@ BeatRange rangeOfPads (const std::vector<Pad>& pads, int first, int second) noex
     return { a.startBeat, b.endBeat };
 }
 
+BeatRange rangeOfSection (const std::vector<Pad>& pads, int index) noexcept
+{
+    const int count = (int) pads.size();
+    if (index < 0 || index >= count)
+        return {};
+
+    const int section = pads[(size_t) index].section;
+    int first = index, last = index;
+    while (first > 0 && pads[(size_t) first - 1].section == section)
+        --first;
+    while (last + 1 < count && pads[(size_t) last + 1].section == section)
+        ++last;
+    return rangeOfPads (pads, first, last);
+}
+
 } // namespace guitarrero

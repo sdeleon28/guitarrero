@@ -65,4 +65,7 @@ std::vector<PadPlace> placePads (const std::vector<Pad>& pads, double barsPerPad
 /// The stretch covered by two pads and everything between them, in either order.
 BeatRange rangeOfPads (const std::vector<Pad>& pads, int first, int second) noexcept;
 
+/// The stretch of the whole section a pad belongs to, from its first pad to its last.
+BeatRange rangeOfSection (const std::vector<Pad>& pads, int index) noexcept;
+
 } // namespace guitarrero

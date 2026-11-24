@@ -245,6 +245,27 @@ TEST_CASE ("SongGrid: two pads make a loop range in either order")
     CHECK (rangeOfPads (pads, 0, 99).isEmpty());
 }
 
+TEST_CASE ("SongGrid: a pad picks the whole of its section")
+{
+    const Song song = makeSong ({ 0, 4, 6 }, 8);
+    const auto pads = buildPads (song, 1);
+
+    const auto first = rangeOfSection (pads, 2);
+    CHECK_NEAR (first.start, 0.0, 1e-9);
+    CHECK_NEAR (first.end, 16.0, 1e-9);
+
+    const auto middle = rangeOfSection (pads, 4);
+    CHECK_NEAR (middle.start, 16.0, 1e-9);
+    CHECK_NEAR (middle.end, 24.0, 1e-9);
+
+    const auto last = rangeOfSection (pads, 7);
+    CHECK_NEAR (last.start, 24.0, 1e-9);
+    CHECK_NEAR (last.end, 32.0, 1e-9);
+
+    CHECK (rangeOfSection (pads, -1).isEmpty());
+    CHECK (rangeOfSection (pads, 99).isEmpty());
+}
+
 TEST_CASE ("SongGrid: pads are as wide as they are long, and wrap into rows")
 {
     // Sections at bars 0, 6 and 8 at four bars a pad: 4, 2, 2, 4 and 4 bars.
