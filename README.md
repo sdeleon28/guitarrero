@@ -33,6 +33,13 @@ library of songs, setlists and tones in sync.
   the bars had; loops with takes there are committed first. On a phone the
   zoom buttons step aside while a range is picked. The space bar plays
   and stops.
+- **Undo and save.** Edits to a song (tones given to bars, fades, levels,
+  faders, automation, recordings, copies, takes chosen or committed) are kept
+  in memory, song by song, until saved with Save, beside the kill switch on
+  every screen, or Cmd-S; another song can be opened meanwhile and the edits
+  are there on coming back. U or Cmd-Z undoes, Ctrl-R or Cmd-Shift-Z redoes,
+  each song with its own steps. Quitting with edits not saved asks first.
+  Alt-Enter (or Ctrl-Cmd-F) toggles full screen.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Drag a tone onto another letter to move it there (the
   two swap if both are taken), or Cmd-drag to put a copy of it there, a tone

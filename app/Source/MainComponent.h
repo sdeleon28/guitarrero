@@ -26,6 +26,7 @@ public:
 private:
     void timerCallback() override;
     void showMuteState();
+    void showSaveState();
 
     Controller& controller;
     SyncService& sync;
@@ -37,6 +38,7 @@ private:
     Screen current = play;
 
     juce::TextButton muteButton;    // the kill switch, in the top right corner of every screen
+    juce::TextButton saveButton;    // beside it, lit while there are edits not saved
     juce::String notice;            // a startup problem shown along the top
     juce::Rectangle<int> noticeArea;
 };

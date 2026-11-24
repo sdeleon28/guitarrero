@@ -52,6 +52,15 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
     addAndMakeVisible (muteButton);
     showMuteState();
 
+    // Edits are kept until saved, here or with Cmd-S.
+    saveButton.onClick = [this]
+    {
+        controller.save();
+        showSaveState();
+    };
+    addAndMakeVisible (saveButton);
+    showSaveState();
+
     setSize (980, 452);
     showScreen (play);
     startTimerHz (30);
@@ -98,6 +107,18 @@ void MainComponent::timerCallback()
     // The app mutes itself when the input changes.
     if (muteButton.getToggleState() != controller.audio().isMuted())
         showMuteState();
+    if (saveButton.getToggleState() != controller.hasUnsavedChanges())
+        showSaveState();
+}
+
+void MainComponent::showSaveState()
+{
+    const bool unsaved = controller.hasUnsavedChanges();
+    saveButton.setToggleState (unsaved, juce::dontSendNotification);
+    saveButton.setButtonText (unsaved ? "Save" : "Saved");
+    saveButton.getProperties().set (buttonStyle::quiet, ! unsaved);
+    saveButton.getProperties().set (buttonStyle::dimmed, ! unsaved);
+    saveButton.repaint();
 }
 
 void MainComponent::showMuteState()
@@ -142,6 +163,8 @@ void MainComponent::resized()
 
     muteButton.setBounds (area.getRight() - ui::muteWidth, area.getY(), ui::muteWidth, ui::muteHeight);
     muteButton.toFront (false);
+    saveButton.setBounds (muteButton.getX() - 6 - ui::saveWidth, area.getY(), ui::saveWidth, ui::muteHeight);
+    saveButton.toFront (false);
 
     for (auto& screen : screens)
         if (screen != nullptr)

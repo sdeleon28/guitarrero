@@ -166,7 +166,34 @@ public:
         properties.closeFiles();
     }
 
-    void systemRequestedQuit() override { quit(); }
+    // Edits not saved are asked about before they are lost.
+    void systemRequestedQuit() override
+    {
+        if (controller == nullptr || ! controller->hasUnsavedChanges())
+        {
+            quit();
+            return;
+        }
+        if (asking)
+            return;
+        asking = true;
+        const auto options = juce::MessageBoxOptions()
+                                 .withIconType (juce::MessageBoxIconType::NoIcon)
+                                 .withTitle ("Save your edits before quitting?")
+                                 .withMessage ("Edits that are not saved are lost.")
+                                 .withButton ("Save", 1)
+                                 .withButton ("Don't Save", 2)
+                                 .withButton ("Cancel", 0);
+        juce::AlertWindow::showAsync (options, [this] (int result)
+        {
+            asking = false;
+            if (result == 0)
+                return;
+            if (result == 1 && controller != nullptr)
+                controller->save();
+            quit();
+        });
+    }
 
     void suspended() override { properties.saveIfNeeded(); }
 
@@ -201,8 +228,27 @@ private:
                 controller.togglePlay();
                 return true;
             }
+            using Mods = juce::ModifierKeys;
+            const auto pressed = [&key] (int code, int mods) { return key == juce::KeyPress (code, mods, 0); };
+
+            if (pressed ('s', Mods::commandModifier))
+            {
+                controller.save();
+                return true;
+            }
+            if (pressed ('u', 0) || pressed ('z', Mods::commandModifier))
+            {
+                controller.undo();
+                return true;
+            }
+            if (pressed ('r', Mods::ctrlModifier) || pressed ('z', Mods::commandModifier | Mods::shiftModifier))
+            {
+                controller.redo();
+                return true;
+            }
            #if JUCE_MAC
-            if (key == juce::KeyPress ('f', juce::ModifierKeys::commandModifier | juce::ModifierKeys::ctrlModifier, 0))
+            if (pressed ('f', Mods::commandModifier | Mods::ctrlModifier)
+                || pressed (juce::KeyPress::returnKey, Mods::altModifier))
             {
                 if (auto* peer = getPeer())
                     peer->setFullScreen (! peer->isFullScreen());
@@ -219,6 +265,7 @@ private:
     };
 
     juce::ApplicationProperties properties;
+    bool asking = false;
     std::unique_ptr<AudioHost> host;
     std::unique_ptr<Library> library;
     std::unique_ptr<Controller> controller;
