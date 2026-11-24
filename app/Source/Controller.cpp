@@ -244,7 +244,6 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
 
     applyGuitarSource();
     refreshModTargets();
-    lastFinishedCount = host.session().transport().finishedCount();
     songTakes = lib.loadTakeGroups (currentSong.id);
     loadBackingAndTake();
     sendChangeMessage();
@@ -1617,15 +1616,6 @@ void Controller::timerCallback()
     {
         finishTake();
         sendChangeMessage();
-    }
-
-    // When a song plays through to its end, line up the next one.
-    const int finished = host.session().transport().finishedCount();
-    if (finished != lastFinishedCount)
-    {
-        lastFinishedCount = finished;
-        if (currentIndex >= 0 && currentIndex + 1 < (int) songList().size())
-            selectSong (currentIndex + 1);
     }
 
     if (playing != wasPlaying)

@@ -793,16 +793,15 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
     CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);
 }
 
-TEST_CASE ("Controller: when a song plays through, the next one is lined up")
+TEST_CASE ("Controller: when a song plays through, it stops and stays on it")
 {
     Rig rig;
     auto& controller = *rig.controller;
     controller.play (31.0);                          // the song is 32 beats long
     runAudio (*rig.host, 0.8);
     CHECK (! controller.isPlaying());
-    CHECK (controller.songIndex() == 1);
-    CHECK (controller.song().id == "song-2");
-    CHECK_NEAR (controller.position(), 0.0, 1e-9);
+    CHECK (controller.songIndex() == 0);
+    CHECK (controller.song().id == "song-1");
 }
 
 TEST_CASE ("Controller: a setlist sets the order and can be edited while it is current")

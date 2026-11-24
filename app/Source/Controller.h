@@ -418,7 +418,6 @@ private:
     bool takesDirty = false;
     int takesSaveCountdown = 0;
     bool loopOn = false;
-    int lastFinishedCount = 0;
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;
 
