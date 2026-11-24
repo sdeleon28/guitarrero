@@ -304,8 +304,43 @@ void PadGrid::rebuild()
     }
 
     shownPlayingPad = -2;
+    fitToView();
     resized();
     repaint();
+}
+
+namespace
+{
+    constexpr int smallestRow = 40;     // zoomed in, rows never get shorter than this: the grid scrolls instead
+}
+
+void PadGrid::fitToView()
+{
+    auto* view = findParentComponentOfClass<juce::Viewport>();
+    if (view == nullptr || view->getWidth() <= 0)
+        return;
+
+    const auto heightAt = [this, view] (int width)
+    {
+        int cols = 16;
+        while (cols > 4 && (float) width / (float) cols < 34.0f)
+            cols /= 2;
+        const float columnWidth = (float) width / (float) cols;
+        const auto laid = guitarrero::placePads (pads, barsEach, controller.song().beatsPerBar(), cols, 18.0 / columnWidth);
+        const int rowCount = laid.empty() ? 1 : laid.back().row + 1;
+        const int row = juce::jmin (smallestRow, (int) (columnWidth * 1.15f));
+        return juce::jmax (view->getHeight(), rowCount * row);
+    };
+
+    // With rows that do not fit, the scroll bar takes its width from the pads.
+    int width = view->getWidth(), height = heightAt (width);
+    if (height > view->getHeight())
+    {
+        width -= view->getScrollBarThickness();
+        height = heightAt (width);
+    }
+    if (getWidth() != width || getHeight() != height)
+        setSize (width, height);
 }
 
 bool PadGrid::canZoom (int direction) const noexcept
@@ -315,7 +350,7 @@ bool PadGrid::canZoom (int direction) const noexcept
 
 void PadGrid::zoom (int direction)
 {
-    const int wanted = direction > 0 ? guitarrero::finerBarsPerPad (barsEach) : guitarrero::coarserBarsPerPad (barsEach);
+    const double wanted = direction > 0 ? guitarrero::finerBarsPerPad (barsEach) : guitarrero::coarserBarsPerPad (barsEach);
     if (wanted == barsEach)
         return;
     barsEach = wanted;
@@ -457,6 +492,16 @@ void PadGrid::tick()
         shownPassVersion = nowPass != nullptr ? nowPass->version() : 0;
         waveChanged = true;
     }
+
+    // Zoomed in, the grid scrolls to keep the pad playing in view.
+    if (playing != shownPlayingPad && playing >= 0)
+        if (auto* view = findParentComponentOfClass<juce::Viewport>())
+        {
+            const auto pad = padBounds (playing).toNearestInt();
+            const auto seen = view->getViewArea();
+            if (pad.getY() < seen.getY() || pad.getBottom() > seen.getBottom())
+                view->setViewPosition (0, juce::jmax (0, pad.getY() - pad.getHeight() / 2));
+        }
 
     const bool animating = pending >= 0 || (selectingRange && rangeAnchor >= 0);
     if (waveChanged || playing != shownPlayingPad || pending != shownPendingPad || loopOn != shownLoopEnabled
@@ -901,7 +946,11 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse),
       editedSlot (controllerToUse), editor (editedSlot)
 {
-    addAndMakeVisible (grid);
+    // Two-finger pans over the pads set levels, so the grid scrolls by its bar and follows the playhead.
+    gridView.setViewedComponent (&grid, false);
+    gridView.setScrollBarsShown (true, false);
+    gridView.setScrollBarThickness (12);
+    addAndMakeVisible (gridView);
     addAndMakeVisible (modStrip);
     addChildComponent (editor);
     addAndMakeVisible (modeSwitch);
@@ -1055,7 +1104,7 @@ void PerformScreen::setEditing (bool shouldEdit)
         editor.refresh();
     }
     editor.setVisible (editing);
-    grid.setVisible (! editing);
+    gridView.setVisible (! editing);
     refresh();
     resized();
 }
@@ -1509,6 +1558,7 @@ void PerformScreen::resized()
 
     modStrip.setBounds (area.removeFromRight (44));
     area.removeFromRight (theme::gap + 2);
-    grid.setBounds (area);
+    gridView.setBounds (area);
+    grid.fitToView();
     editor.setBounds (area);
 }

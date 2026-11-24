@@ -6,7 +6,7 @@
 namespace guitarrero
 {
 
-std::vector<Pad> buildPads (const Song& song, int barsPerPad)
+std::vector<Pad> buildPads (const Song& song, double barsPerPad)
 {
     std::vector<Pad> pads;
     const double bar = song.beatsPerBar();
@@ -27,10 +27,20 @@ std::vector<Pad> buildPads (const Song& song, int barsPerPad)
         {
             // Pads end on bar lines of the song, so a section that starts
             // mid-bar opens with a short pad and the rest stay aligned.
-            const double barIndex = std::floor (beat / bar + epsilon);
-            double end = (barIndex + barsPerPad) * bar;
-            if (beat > barIndex * bar + epsilon)
-                end = (barIndex + 1.0) * bar;
+            double end = 0.0;
+            if (barsPerPad < 1.0)
+            {
+                // Inside the bar: on the song's grid of pads that long.
+                const double unit = barsPerPad * bar;
+                end = (std::floor (beat / unit + epsilon) + 1.0) * unit;
+            }
+            else
+            {
+                const double barIndex = std::floor (beat / bar + epsilon);
+                end = (barIndex + barsPerPad) * bar;
+                if (beat > barIndex * bar + epsilon)
+                    end = (barIndex + 1.0) * bar;
+            }
             end = std::min (end, sectionEnd);
             pads.push_back ({ beat, end, s, colour });
             beat = end;
@@ -39,22 +49,22 @@ std::vector<Pad> buildPads (const Song& song, int barsPerPad)
     return pads;
 }
 
-int fitBarsPerPad (const Song& song, int maxPads)
+double fitBarsPerPad (const Song& song, int maxPads)
 {
-    for (int bars = minBarsPerPad; bars < maxBarsPerPad; bars *= 2)
+    for (double bars = 1.0; bars < maxBarsPerPad; bars *= 2.0)
         if ((int) buildPads (song, bars).size() <= maxPads)
             return bars;
     return maxBarsPerPad;
 }
 
-int coarserBarsPerPad (int barsPerPad) noexcept
+double coarserBarsPerPad (double barsPerPad) noexcept
 {
-    return std::clamp (barsPerPad * 2, minBarsPerPad, maxBarsPerPad);
+    return std::clamp (barsPerPad * 2.0, minBarsPerPad, maxBarsPerPad);
 }
 
-int finerBarsPerPad (int barsPerPad) noexcept
+double finerBarsPerPad (double barsPerPad) noexcept
 {
-    return std::clamp (barsPerPad / 2, minBarsPerPad, maxBarsPerPad);
+    return std::clamp (barsPerPad / 2.0, minBarsPerPad, maxBarsPerPad);
 }
 
 int padAt (const std::vector<Pad>& pads, double beat) noexcept
@@ -65,7 +75,7 @@ int padAt (const std::vector<Pad>& pads, double beat) noexcept
     return -1;
 }
 
-std::vector<PadPlace> placePads (const std::vector<Pad>& pads, int barsPerPad, double beatsPerBar,
+std::vector<PadPlace> placePads (const std::vector<Pad>& pads, double barsPerPad, double beatsPerBar,
                                  int columns, double minWidth)
 {
     std::vector<PadPlace> places;

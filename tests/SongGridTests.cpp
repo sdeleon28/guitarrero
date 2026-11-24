@@ -145,8 +145,8 @@ TEST_CASE ("SongGrid: an empty or broken song has no pads")
 TEST_CASE ("SongGrid: out of range resolutions are clamped")
 {
     const Song song = makeSong ({ 0 }, 64);
-    CHECK (buildPads (song, 0).size() == 64);
-    CHECK (buildPads (song, -5).size() == 64);
+    CHECK (buildPads (song, 0).size() == 64 * 16);
+    CHECK (buildPads (song, -5).size() == 64 * 16);
     CHECK (buildPads (song, 1000).size() == 2);
 }
 
@@ -173,7 +173,39 @@ TEST_CASE ("SongGrid: zooming steps through powers of two and stops at the ends"
     CHECK (coarserBarsPerPad (32) == 32);
     CHECK (finerBarsPerPad (32) == 16);
     CHECK (finerBarsPerPad (2) == 1);
-    CHECK (finerBarsPerPad (1) == 1);
+    CHECK (finerBarsPerPad (1) == 0.5);
+    CHECK (finerBarsPerPad (0.125) == 0.0625);
+    CHECK (finerBarsPerPad (minBarsPerPad) == minBarsPerPad);
+    CHECK (coarserBarsPerPad (0.5) == 1);
+}
+
+TEST_CASE ("SongGrid: zoomed inside the bars, each bar is split evenly on the song's grid")
+{
+    // 4/4, a section starting on the third beat of bar 2.
+    Song song = makeSong ({ 0 }, 4);
+    song.sections.push_back ({ "late", 6.0, 0x00ff00 });
+
+    const auto halves = buildPads (song, 0.5);
+    REQUIRE (halves.size() == 8);
+    CHECK (halves[0].startBeat == 0.0);
+    CHECK (halves[0].endBeat == 2.0);
+    CHECK (halves[3].startBeat == 6.0);        // the section's first pad
+    CHECK (halves[3].section == 1);
+
+    const auto beats = buildPads (song, 0.25);
+    CHECK (beats.size() == 16);
+    CHECK (beats[5].startBeat == 5.0);
+    CHECK (beats[5].endBeat == 6.0);
+
+    const auto sixteenths = buildPads (song, minBarsPerPad);
+    CHECK (sixteenths.size() == 64);
+    CHECK (sixteenths[1].startBeat == 0.25);
+    CHECK (padAt (sixteenths, 6.3) == 25);
+
+    // Each takes a whole column, as wide as it is long at its zoom.
+    const auto places = placePads (beats, 0.25, 4.0, 16, 0.1);
+    CHECK (places[0].width == 1.0);
+    CHECK (places[15].row == 0);
 }
 
 TEST_CASE ("SongGrid: finding the pad under a beat")

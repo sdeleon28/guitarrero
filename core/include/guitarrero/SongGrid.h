@@ -24,23 +24,25 @@ struct BeatRange
     bool contains (double beat) const noexcept { return beat >= start && beat < end; }
 };
 
-constexpr int minBarsPerPad = 1;
-constexpr int maxBarsPerPad = 32;
+/// Pads go from a sixteenth of a bar to 32 bars, each step twice the last.
+constexpr double minBarsPerPad = 1.0 / 16.0;
+constexpr double maxBarsPerPad = 32.0;
 
 /// Lays a song out as pads, the way GroupCtl's setlist explorer does on the
 /// Launchpad: one pad per bar coloured by its section, with up to barsPerPad
 /// bars of the same section merged into one pad. A pad never crosses a section
 /// boundary, so tapping the first pad of a section always seeks to its start.
 /// A section that starts inside a bar gets a pad from that point, so pads can
-/// be shorter than a bar but never overlap.
-std::vector<Pad> buildPads (const Song& song, int barsPerPad);
+/// be shorter than a bar but never overlap. Pads shorter than a bar split each
+/// bar evenly, on the song's grid of that length.
+std::vector<Pad> buildPads (const Song& song, double barsPerPad);
 
-/// The finest resolution (1, 2, 4 ... 32 bars per pad) at which the song fits in maxPads.
-int fitBarsPerPad (const Song& song, int maxPads);
+/// The finest resolution of whole bars (1, 2, 4 ... 32 bars per pad) at which the song fits in maxPads.
+double fitBarsPerPad (const Song& song, int maxPads);
 
-/// One step coarser or finer, staying within 1..32.
-int coarserBarsPerPad (int barsPerPad) noexcept;
-int finerBarsPerPad (int barsPerPad) noexcept;
+/// One step coarser or finer, staying within minBarsPerPad..maxBarsPerPad.
+double coarserBarsPerPad (double barsPerPad) noexcept;
+double finerBarsPerPad (double barsPerPad) noexcept;
 
 /// Index of the pad containing a beat, or -1 when it is outside the song.
 int padAt (const std::vector<Pad>& pads, double beat) noexcept;
@@ -57,7 +59,7 @@ struct PadPlace
 /// one (the end of a section, or a section that starts inside a bar) takes less,
 /// though never less than minWidth columns. A pad that does not fit at the end
 /// of a row starts the next one.
-std::vector<PadPlace> placePads (const std::vector<Pad>& pads, int barsPerPad, double beatsPerBar,
+std::vector<PadPlace> placePads (const std::vector<Pad>& pads, double barsPerPad, double beatsPerBar,
                                  int columns, double minWidth);
 
 /// The stretch covered by two pads and everything between them, in either order.

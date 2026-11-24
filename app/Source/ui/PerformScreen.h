@@ -78,7 +78,11 @@ public:
     void closeLanes();
 
     void zoom (int direction);
-    int barsPerPad() const noexcept { return barsEach; }
+    double barsPerPad() const noexcept { return barsEach; }
+
+    /// Sizes the grid to the viewport it scrolls in: its width, and as tall as the rows
+    /// need to be tapped, which zoomed in may be taller than the viewport.
+    void fitToView();
     bool canZoom (int direction) const noexcept;
 
     void paint (juce::Graphics&) override;
@@ -107,7 +111,7 @@ private:
     /// Per pad: the guitar's volume across it, as (fraction of the pad, pedal position)
     /// corners of a line; empty where the guitar is at full throughout.
     std::vector<std::vector<juce::Point<float>>> volumeShapes;
-    int barsEach = 1;
+    double barsEach = 1.0;
     bool zoomedByHand = false;
     std::string laidOutSong;
 
@@ -223,6 +227,7 @@ private:
     std::function<void()> showMix;
 
     PadGrid grid;
+    juce::Viewport gridView;            // zoomed in, the pads scroll up and down
     ModStrip modStrip;
     SlotToneHost editedSlot;
     ToneBuilder editor;
