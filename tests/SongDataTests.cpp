@@ -592,6 +592,18 @@ TEST_CASE ("Volume: a fade drawn over a longer one cuts into it, and the rest of
     CHECK_NEAR (valueAt (lane, 40.0, fullVolume, false), 1.0, 1e-6);
 }
 
+TEST_CASE ("Volume: a level set on a pad before the first fade leaves the guitar at full up to that fade, with no glide into it")
+{
+    auto lane = fadeStretch ({}, { 64.0, 72.0 }, 0.0f, 1.0f);   // the lane starts on the jump down into the fade in
+    lane = fadeStretch (lane, { 0.0, 4.0 }, 0.5f, 0.5f);
+    std::printf ("    %s\n", describe (lane).c_str());
+
+    CHECK_NEAR (valueAt (lane, 2.0, fullVolume, false), 0.5, 1e-6);
+    for (double b : { 4.0, 16.0, 40.0, 63.99 })
+        CHECK_NEAR (valueAt (lane, b, fullVolume, false), 1.0, 1e-3);
+    CHECK (fadesAcross (lane, { 64.0, 72.0 }, 0.0f, 1.0f));
+}
+
 TEST_CASE ("Volume: a stretch put back to full takes its fade off, and the last fade gone leaves no lane")
 {
     auto lane = fadeStretch ({}, { 8.0, 16.0 }, 0.0f, 1.0f);
@@ -657,6 +669,18 @@ TEST_CASE ("Automation: the first pass on a control starts a lane and leaves the
     CHECK_NEAR (valueAt (result, 8.0, 0.33f, false), 0.33, 1e-6);
     CHECK_NEAR (valueAt (result, 18.0, 0.33f, false), 0.85, 1e-6);
     CHECK_NEAR (valueAt (result, 32.0, 0.33f, false), 0.5, 1e-6);   // back to the tone's value as it was when recorded
+}
+
+TEST_CASE ("Automation: a pass before a lane's first point leaves the tone's value up to it, with no glide into it")
+{
+    const std::vector<AutomationPoint> existing = { { 64.0, 0.9f } };
+    const auto result = commitLanePass (existing, { 16.0, 32.0 }, { { 16.0, 0.2f } }, 0.5f, false);
+    std::printf ("    %s\n", describe (result).c_str());
+
+    CHECK_NEAR (valueAt (result, 20.0, 0.5f, false), 0.2, 1e-6);
+    for (double b : { 32.0, 48.0, 63.99 })
+        CHECK_NEAR (valueAt (result, b, 0.5f, false), 0.5, 1e-3);
+    CHECK_NEAR (valueAt (result, 64.0, 0.5f, false), 0.9, 1e-6);
 }
 
 TEST_CASE ("Automation: a pass in which the control was not moved changes nothing")

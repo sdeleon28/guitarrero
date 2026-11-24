@@ -48,6 +48,16 @@ namespace
         return before.value + (float) t * (atOrAfter->value - before.value);
     }
 
+    /// Before its first point a lane holds base and jumps at the point. An edit that writes
+    /// points before it, ending at `end`, holds base up to it too, or the lane would glide
+    /// from the edit into it.
+    void holdBaseUpToFirstPoint (std::vector<AutomationPoint>& out, const std::vector<AutomationPoint>& existing,
+                                 double end, float base)
+    {
+        if (! existing.empty() && existing.front().beat > end)
+            out.push_back ({ existing.front().beat, base });
+    }
+
     /// Drops the points of a tidied, gliding lane that change nothing: one between two
     /// others of the same value, a first one at the base value that nothing glides
     /// away from, and a last one that only holds the value before it.
@@ -502,6 +512,8 @@ std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>&
     // the lane did there before.
     out.push_back ({ end, lastValue });
     out.push_back ({ end, valueAfterPass });
+    if (! isSwitch)
+        holdBaseUpToFirstPoint (out, existing, end, base);
 
     for (const auto& p : existing)
         if (p.beat > end)
@@ -530,6 +542,7 @@ std::vector<AutomationPoint> fadeStretch (const std::vector<AutomationPoint>& ex
     out.push_back ({ start, from });
     out.push_back ({ end, to });
     out.push_back ({ end, valueAt (existing, end, fullVolume, false) });
+    holdBaseUpToFirstPoint (out, existing, end, fullVolume);
     for (const auto& p : existing)
         if (p.beat > end)
             out.push_back (p);
