@@ -53,7 +53,8 @@ library of songs, setlists and tones in sync.
   of its own to change apart from the original. Drag it up off the letters
   to take it out of the song: the bars it played go silent, and the tone
   stays in the library. Switching is click free and the old tone's delay and
-  reverb ring out under the new one.
+  reverb ring out under the new one. The Tones screen lists the song's tones
+  first, A to D, and then the rest of the library.
 - **Tone builder.** A tone is a chain of blocks: gate, a transpose that
   moves the guitar by whole semitones, from an octave down to an octave up,
   chords included, a few milliseconds late (Mix below full brings the guitar

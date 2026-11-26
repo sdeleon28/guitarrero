@@ -30,4 +30,5 @@ private:
     ToneBuilder editor;
     juce::TextButton newButton { "New" }, copyButton { "Copy" }, renameButton { "Rename" }, deleteButton { "Delete" };
     std::string selected;
+    std::vector<int> order;     // the library's tones as listed: the current song's first
 };

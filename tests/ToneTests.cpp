@@ -332,3 +332,17 @@ TEST_CASE ("Tone: a converted tone sounds like a tone built the new way with the
     CHECK (rms (a) > 0.01);
     CHECK_NEAR (20.0 * std::log10 (rms (a)), 20.0 * std::log10 (rms (b)), 0.1);
 }
+
+TEST_CASE ("Tone: a song's tones are listed first, in the order of its slots, then the rest of the library")
+{
+    std::vector<Tone> library (5);
+    for (int i = 0; i < 5; ++i)
+        library[(size_t) i].id = "t" + std::to_string (i);
+
+    // A is t3, B is empty, C is t1, D is t3 again; a tone no longer in the library is passed over.
+    CHECK ((songTonesFirst (library, { "t3", "", "t1", "t3", "gone" }) == std::vector<int> { 3, 1, 0, 2, 4 }));
+
+    // No song: the library as it is.
+    CHECK ((songTonesFirst (library, {}) == std::vector<int> { 0, 1, 2, 3, 4 }));
+    CHECK (songTonesFirst ({}, { "t1" }).empty());
+}

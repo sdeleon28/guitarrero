@@ -20,8 +20,8 @@ TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerT
     rows.onSelect = [this] (int row)
     {
         const auto& tones = controller.library().tones();
-        if (row >= 0 && row < (int) tones.size())
-            select (tones[(size_t) row].id);
+        if (row >= 0 && row < (int) order.size() && order[(size_t) row] < (int) tones.size())
+            select (tones[(size_t) order[(size_t) row]].id);
     };
 
     newButton.onClick = [this] { newTone(); };
@@ -144,13 +144,19 @@ void TonesScreen::newTone()
 
 void TonesScreen::refresh()
 {
+    // The current song's tones head the list, A to D, so they are at hand to work on.
     const auto& tones = controller.library().tones();
+    std::vector<std::string> songTones;
+    for (const auto& slot : controller.songData().slots)
+        songTones.push_back (slot.tone);
+    order = guitarrero::songTonesFirst (tones, songTones);
+
     std::vector<RowList::Row> items;
     int index = -1;
 
-    for (int i = 0; i < (int) tones.size(); ++i)
+    for (int row = 0; row < (int) order.size(); ++row)
     {
-        const auto& tone = tones[(size_t) i];
+        const auto& tone = tones[(size_t) order[(size_t) row]];
         // What it is for and what it is made of.
         juce::String detail = text (tone.style);
         if (const auto* amp = tone.firstOfType ("amp"))
@@ -166,7 +172,7 @@ void TonesScreen::refresh()
 
         items.push_back ({ text (tone.name), detail, usedBy, {}, false });
         if (tone.id == selected)
-            index = i;
+            index = row;
     }
     rows.setRows (std::move (items));
     rows.setSelected (index);

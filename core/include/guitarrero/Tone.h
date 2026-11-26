@@ -127,6 +127,11 @@ void stopMoving (Tone& tone, std::string_view key);
 /// The factory sound of an amp: a short chain around it. An unknown amp gives the first amp's.
 Tone defaultTone (std::string_view ampId);
 
+/// The order to list a library's tones in, as indices into it: a song's tones first,
+/// in the order of its slots (A to D), each once, then the rest as the library has them.
+/// songTones holds the tone id of each slot, empty for an unused one.
+std::vector<int> songTonesFirst (const std::vector<Tone>& library, const std::vector<std::string>& songTones);
+
 /// Reads a tones/<id>.json. Tones saved before chains existed are converted:
 /// they become the chain the fixed signal path used to be, with the same block
 /// ids that legacyKey() maps old automation to.

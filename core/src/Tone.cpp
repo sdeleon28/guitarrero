@@ -540,4 +540,22 @@ std::string toJson (const Tone& tone)
     return jsonutil::write (doc);
 }
 
+std::vector<int> songTonesFirst (const std::vector<Tone>& library, const std::vector<std::string>& songTones)
+{
+    std::vector<int> order;
+    std::vector<bool> placed (library.size(), false);
+    for (const auto& id : songTones)
+        for (int i = 0; i < (int) library.size() && ! id.empty(); ++i)
+            if (library[(size_t) i].id == id && ! placed[(size_t) i])
+            {
+                placed[(size_t) i] = true;
+                order.push_back (i);
+                break;
+            }
+    for (int i = 0; i < (int) library.size(); ++i)
+        if (! placed[(size_t) i])
+            order.push_back (i);
+    return order;
+}
+
 } // namespace guitarrero
