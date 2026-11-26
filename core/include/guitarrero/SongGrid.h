@@ -32,9 +32,10 @@ constexpr double maxBarsPerPad = 32.0;
 /// Launchpad: one pad per bar coloured by its section, with up to barsPerPad
 /// bars of the same section merged into one pad. A pad never crosses a section
 /// boundary, so tapping the first pad of a section always seeks to its start.
-/// A section that starts inside a bar gets a pad from that point, so pads can
-/// be shorter than a bar but never overlap. Pads shorter than a bar split each
-/// bar evenly, on the song's grid of that length.
+/// Each section counts its pads from its own start, so a bar inserted or cut
+/// short in one section leaves a short pad at its end and the next section
+/// still opens with a whole one. Pads shorter than a bar split the section's
+/// bars evenly.
 std::vector<Pad> buildPads (const Song& song, double barsPerPad);
 
 /// The finest resolution of whole bars (1, 2, 4 ... 32 bars per pad) at which the song fits in maxPads.

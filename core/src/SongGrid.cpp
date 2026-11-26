@@ -22,26 +22,16 @@ std::vector<Pad> buildPads (const Song& song, double barsPerPad)
         const double sectionEnd = std::min (song.sectionEnd (s), song.lengthBeats);
         const std::uint32_t colour = song.sections[(size_t) s].colour;
 
+        // Pads are counted from the section's start, not the song's: a section
+        // with a bar too many or too few ends on a short pad, and the next one
+        // opens with a whole pad however far off the song's bar lines it starts.
+        const double unit = barsPerPad * bar;
         double beat = sectionStart;
-        while (beat < sectionEnd - epsilon)
+        for (int index = 1; beat < sectionEnd - epsilon; ++index)
         {
-            // Pads end on bar lines of the song, so a section that starts
-            // mid-bar opens with a short pad and the rest stay aligned.
-            double end = 0.0;
-            if (barsPerPad < 1.0)
-            {
-                // Inside the bar: on the song's grid of pads that long.
-                const double unit = barsPerPad * bar;
-                end = (std::floor (beat / unit + epsilon) + 1.0) * unit;
-            }
-            else
-            {
-                const double barIndex = std::floor (beat / bar + epsilon);
-                end = (barIndex + barsPerPad) * bar;
-                if (beat > barIndex * bar + epsilon)
-                    end = (barIndex + 1.0) * bar;
-            }
-            end = std::min (end, sectionEnd);
+            double end = sectionStart + index * unit;
+            if (end > sectionEnd - epsilon)
+                end = sectionEnd;
             pads.push_back ({ beat, end, s, colour });
             beat = end;
         }

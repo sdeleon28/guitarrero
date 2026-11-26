@@ -102,26 +102,59 @@ TEST_CASE ("SongGrid: a trailing partial bar gets a short pad")
     CHECK_NEAR (pads[3].endBeat, 14.0, 1e-9);
 }
 
-TEST_CASE ("SongGrid: a section starting inside a bar opens with a short pad")
+TEST_CASE ("SongGrid: a section starting inside a bar counts its pads from its own start")
 {
     Song song = makeSong ({ 0 }, 8);
-    song.sections.push_back ({ "Pickup", 10.0, 0x00ff00 }); // half way through bar 3
+    song.sections.push_back ({ "Late", 10.0, 0x00ff00 }); // half way through bar 3
 
     const auto fine = buildPads (song, 1);
     checkTiles (fine, song);
     REQUIRE (fine.size() == 9);
-    CHECK_NEAR (fine[2].endBeat, 10.0, 1e-9);   // bar 3 of the first section is cut short
-    CHECK_NEAR (fine[3].startBeat, 10.0, 1e-9); // the pickup lasts until the bar line
-    CHECK_NEAR (fine[3].endBeat, 12.0, 1e-9);
+    CHECK_NEAR (fine[2].startBeat, 8.0, 1e-9);  // the section before ends on a short pad
+    CHECK_NEAR (fine[2].endBeat, 10.0, 1e-9);
+    CHECK_NEAR (fine[3].startBeat, 10.0, 1e-9); // and this one opens with a whole bar
+    CHECK_NEAR (fine[3].endBeat, 14.0, 1e-9);
     CHECK (fine[3].section == 1);
-    CHECK_NEAR (fine[4].startBeat, 12.0, 1e-9);
-    CHECK_NEAR (fine[4].endBeat, 16.0, 1e-9);
+    CHECK_NEAR (fine[7].endBeat, 30.0, 1e-9);
+    CHECK_NEAR (fine[8].endBeat, 32.0, 1e-9);   // what is left over is at the section's end
 
     const auto coarse = buildPads (song, 2);
     checkTiles (coarse, song);
+    REQUIRE (coarse.size() == 5);
+    CHECK_NEAR (coarse[1].endBeat, 10.0, 1e-9);
     CHECK_NEAR (coarse[2].startBeat, 10.0, 1e-9);
-    CHECK_NEAR (coarse[2].endBeat, 12.0, 1e-9);
-    CHECK_NEAR (coarse[3].endBeat, 20.0, 1e-9);
+    CHECK_NEAR (coarse[2].endBeat, 18.0, 1e-9);
+    CHECK_NEAR (coarse[3].endBeat, 26.0, 1e-9);
+
+    const auto halves = buildPads (song, 0.5);
+    checkTiles (halves, song);
+    CHECK_NEAR (halves[5].startBeat, 10.0, 1e-9);
+    CHECK_NEAR (halves[5].endBeat, 12.0, 1e-9);
+}
+
+TEST_CASE ("SongGrid: a beat too many in one section leaves the sections after it in whole pads")
+{
+    // A verse of 8 bars and a beat, then sections of 4 bars each: the shape of a song
+    // with a bar of 5/4 at the end of its verse.
+    Song song;
+    song.id = "test";
+    song.sections = { { "Verse", 0.0, 0x100000 }, { "Pre", 33.0, 0x200000 }, { "Chorus", 49.0, 0x300000 } };
+    song.lengthBeats = 65.0;
+
+    const auto pads = buildPads (song, 1);
+    checkTiles (pads, song);
+    REQUIRE (pads.size() == 17);
+    CHECK_NEAR (pads[8].startBeat, 32.0, 1e-9); // the one beat over, on a pad of its own
+    CHECK_NEAR (pads[8].endBeat, 33.0, 1e-9);
+    for (size_t i = 9; i < pads.size(); ++i)
+        CHECK_NEAR (pads[i].endBeat - pads[i].startBeat, 4.0, 1e-9);
+
+    const auto fours = buildPads (song, 4);
+    REQUIRE (fours.size() == 5);
+    CHECK_NEAR (fours[1].endBeat - fours[1].startBeat, 16.0, 1e-9);
+    CHECK_NEAR (fours[2].endBeat - fours[2].startBeat, 1.0, 1e-9);
+    CHECK_NEAR (fours[3].endBeat - fours[3].startBeat, 16.0, 1e-9);
+    CHECK_NEAR (fours[4].endBeat - fours[4].startBeat, 16.0, 1e-9);
 }
 
 TEST_CASE ("SongGrid: other time signatures use their own bar length")
@@ -179,7 +212,7 @@ TEST_CASE ("SongGrid: zooming steps through powers of two and stops at the ends"
     CHECK (coarserBarsPerPad (0.5) == 1);
 }
 
-TEST_CASE ("SongGrid: zoomed inside the bars, each bar is split evenly on the song's grid")
+TEST_CASE ("SongGrid: zoomed inside the bars, each bar is split evenly")
 {
     // 4/4, a section starting on the third beat of bar 2.
     Song song = makeSong ({ 0 }, 4);
