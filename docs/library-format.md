@@ -109,7 +109,12 @@ keeps its tones and automation.
     { "slot": 1, "param": "delay.mix", "points": [ [64.0, 0.0], [72.0, 0.4] ] }
   ],
   "volume": [ [0.0, 0.0], [16.0, 1.0] ],
-  "stems": { "drums.flac": { "gain": 0.8, "mute": false, "color": "#2f6fe6" } }
+  "stems": { "drums.flac": { "gain": 0.8, "mute": false, "color": "#2f6fe6" } },
+  "structure": {
+    "lengthBeats": 136.0,
+    "sections": [ { "name": "Intro", "beat": 0.0, "color": "#009c44" },
+                  { "name": "Intro", "beat": 16.0, "color": "#d82e22" } ]
+  }
 }
 ```
 
@@ -128,7 +133,8 @@ keeps its tones and automation.
   not know it skips the switch, so the tone before it carries on.
 - `automation` holds one lane per slot and control. `param` is the control's
   key in that slot's tone (`delay.mix`, or `delay.on` for a block's switch).
-  Values are 0..1, interpolated linearly between points (a switch steps). A
+  Values are 0..1, interpolated linearly between points (a switch, or a
+  control that is one of a few choices such as a note length, steps). A
   lane overrides the tone's own value from its first point onwards. A lane
   whose block the tone no longer has is kept but not played. Lanes written
   before chains existed (`delayMix`) are converted when read.
@@ -139,6 +145,12 @@ keeps its tones and automation.
   is at full. Left out, it is at full throughout. It is followed only while
   the song plays.
 - `stems` holds the practice mix, keyed by stem file.
+- `structure`, when there is one, is the song as the player laid it out on the
+  Play screen, in place of the length and sections of its `song.json`: bars
+  added or taken away at the end, stretches coloured. Sections are as in
+  `song.json`; the colours offered are Bitwig's 27, so GroupCtl can light any
+  of them on the Launchpad. A section cut in two by a colour goes on under its
+  name. Left out, or without sections or a length, the song is as imported.
 - `color`, on a slot, on `guitars`, on `backing` or on a stem, is the colour
   the player gave that fader in the mixer. Left out, a stem's fader is the
   colour its `song.json` gives it and the tones' faders are red.

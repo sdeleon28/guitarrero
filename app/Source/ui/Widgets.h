@@ -4,6 +4,8 @@
 
 #include "Theme.h"
 
+namespace guitarrero { class TakePeaks; }
+
 /// A horizontal value control: the whole bar is the handle, the fill shows the
 /// value, the name sits inside on the left and the reading on the right. Used
 /// for every continuous setting in the app, from amp gain to stem levels.
@@ -217,4 +219,10 @@ namespace ui
     juce::Rectangle<int> safeArea (const juce::Component& component);
 
     juce::String percent (float value);
+
+    /// Draws a stretch of a take's waveform whose frame 0 is at originBeat: one column per
+    /// pixel, as tall as the loudest sample in it, on a dB scale. A dry guitar is quiet, and
+    /// its dynamics read better that way than in plain amplitude.
+    void drawTakeWave (juce::Graphics&, const guitarrero::TakePeaks& wave, double originBeat, double bpm,
+                       juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour);
 }

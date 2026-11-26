@@ -26,6 +26,7 @@ target_sources(Guitarrero PRIVATE
     Source/SyncService.cpp
     Source/ui/BlockScope.cpp
     Source/ui/MixScreen.cpp
+    Source/ui/CurveEditor.cpp
     Source/ui/PerformScreen.cpp
     Source/ui/SetlistsScreen.cpp
     Source/ui/SettingsScreen.cpp

@@ -701,6 +701,253 @@ TEST_CASE ("Automation: a switch-type lane pass steps on and back off")
     CHECK_NEAR (valueAt (result, 32.0, 0.0f, true), 0.0, 1e-6);
 }
 
+// --- Drawing automation -----------------------------------------------------------
+
+TEST_CASE ("Drawing: a line drawn across a stretch replaces it and the lane goes back to what it did after it")
+{
+    const std::vector<AutomationPoint> existing { { 0.0, 0.2f }, { 32.0, 0.6f } };
+    const auto lane = writeStretch (existing, { 8.0, 16.0 }, { { 8.0, 1.0f }, { 16.0, 0.0f } }, 0.5f, false);
+    std::printf ("    %s\n", describe (lane).c_str());
+    CHECK_NEAR (valueAt (lane, 4.0, 0.5f, false), 0.25, 1e-4);        // as it was, gliding up from 0.2
+    CHECK_NEAR (valueArrivingAt (lane, 8.0, 0.5f, false), 0.3, 1e-4); // arrives as it did
+    CHECK_NEAR (valueAt (lane, 8.0, 0.5f, false), 1.0, 1e-6);         // then jumps to the drawn line
+    CHECK_NEAR (valueAt (lane, 12.0, 0.5f, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 16.0, 0.5f, false), 0.4, 1e-4);        // back where the old glide was
+    CHECK_NEAR (valueAt (lane, 24.0, 0.5f, false), 0.5, 1e-4);
+    CHECK_NEAR (valueAt (lane, 40.0, 0.5f, false), 0.6, 1e-6);
+}
+
+TEST_CASE ("Drawing: the first line on a control leaves the tone's own value either side of it")
+{
+    const auto lane = writeStretch ({}, { 8.0, 16.0 }, { { 10.0, 0.8f }, { 12.0, 0.9f } }, 0.5f, false);
+    std::printf ("    %s\n", describe (lane).c_str());
+    CHECK_NEAR (valueAt (lane, 7.9, 0.5f, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 8.0, 0.5f, false), 0.8, 1e-6);         // the first drawn value held from the start
+    CHECK_NEAR (valueAt (lane, 11.0, 0.5f, false), 0.85, 1e-4);
+    CHECK_NEAR (valueAt (lane, 15.9, 0.5f, false), 0.9, 1e-6);        // the last held to the end
+    CHECK_NEAR (valueAt (lane, 16.0, 0.5f, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 64.0, 0.5f, false), 0.5, 1e-6);
+}
+
+TEST_CASE ("Drawing: a stretch drawn back to the tone's own value leaves no lane, and a reset puts back what arrived")
+{
+    auto lane = writeStretch ({}, { 8.0, 16.0 }, { { 8.0, 0.8f } }, 0.5f, false);
+    CHECK (! lane.empty());
+    CHECK (writeStretch (lane, { 8.0, 16.0 }, { { 8.0, 0.5f } }, 0.5f, false).empty());
+    CHECK (resetStretch (lane, { 8.0, 16.0 }, 0.5f, false).empty());
+
+    // A reset of part of a held stretch holds what came into it.
+    lane = writeStretch ({}, { 0.0, 16.0 }, { { 0.0, 0.2f }, { 16.0, 1.0f } }, 0.5f, false);
+    const auto reset = resetStretch (lane, { 8.0, 12.0 }, 0.5f, false);
+    std::printf ("    %s\n", describe (reset).c_str());
+    CHECK_NEAR (valueAt (reset, 10.0, 0.5f, false), 0.6, 1e-4);
+    CHECK_NEAR (valueAt (reset, 12.0, 0.5f, false), 0.8, 1e-4);
+    CHECK_NEAR (valueAt (reset, 4.0, 0.5f, false), 0.4, 1e-4);
+}
+
+TEST_CASE ("Drawing: a stepped lane is written in steps that hold to the end of the stretch")
+{
+    const auto lane = writeStretch ({}, { 4.0, 8.0 }, { { 4.0, 1.0f }, { 6.0, 0.0f } }, 0.0f, true);
+    CHECK_NEAR (valueAt (lane, 3.9, 0.0f, true), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 5.9, 0.0f, true), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 6.0, 0.0f, true), 0.0, 1e-6);
+    CHECK_NEAR (valueArrivingAt (lane, 6.0, 0.0f, true), 1.0, 1e-6);
+}
+
+TEST_CASE ("Drawing: a stroke takes a value per cell, the last one the finger had there")
+{
+    // Down to 0.2 in the first eighth, back up through it to 0.4, then on across three more.
+    const std::vector<AutomationPoint> stroke { { 0.1, 0.2f }, { 0.3, 0.3f }, { 0.2, 0.4f },
+                                                { 0.7, 0.5f }, { 1.2, 0.6f }, { 1.6, 0.9f } };
+    const auto drawn = drawnStretch (stroke, { 0.0, 16.0 }, 0.5, 0);
+    std::printf ("    %s\n", describe (drawn.points).c_str());
+    CHECK_NEAR (drawn.stretch.start, 0.0, 1e-9);
+    CHECK_NEAR (drawn.stretch.end, 2.0, 1e-9);
+    REQUIRE (drawn.points.size() == 5);
+    CHECK_NEAR (drawn.points[0].value, 0.4, 1e-6);
+    CHECK_NEAR (drawn.points[1].beat, 0.5, 1e-9);
+    CHECK_NEAR (drawn.points[1].value, 0.5, 1e-6);
+    CHECK_NEAR (drawn.points[3].beat, 1.5, 1e-9);
+    CHECK_NEAR (drawn.points[3].value, 0.9, 1e-6);
+    CHECK_NEAR (drawn.points[4].beat, 2.0, 1e-9);                     // the last cell held to its end
+    CHECK_NEAR (drawn.points[4].value, 0.9, 1e-6);
+}
+
+TEST_CASE ("Drawing: cells a quick stroke jumped over take a value on the way, and the stroke stays inside the range")
+{
+    const auto drawn = drawnStretch ({ { -3.0, 0.0f }, { 3.5, 0.6f }, { 40.0, 1.0f } }, { 0.0, 4.0 }, 1.0, 0);
+    std::printf ("    %s\n", describe (drawn.points).c_str());
+    CHECK_NEAR (drawn.stretch.start, 0.0, 1e-9);
+    CHECK_NEAR (drawn.stretch.end, 4.0, 1e-9);
+    REQUIRE (drawn.points.size() == 5);
+    CHECK_NEAR (drawn.points[0].value, 0.0, 1e-6);
+    CHECK_NEAR (drawn.points[1].value, 1.0 / 3.0, 1e-5);
+    CHECK_NEAR (drawn.points[2].value, 2.0 / 3.0, 1e-5);
+    CHECK_NEAR (drawn.points[3].value, 1.0, 1e-6);                    // the last value in the last cell
+}
+
+TEST_CASE ("Drawing: a stroke on a switch or a control with a few choices steps between them")
+{
+    const auto drawn = drawnStretch ({ { 0.1, 0.9f }, { 1.1, 0.8f }, { 2.1, 0.1f }, { 3.1, 0.7f } }, { 0.0, 8.0 }, 1.0, 2);
+    std::printf ("    %s\n", describe (drawn.points).c_str());
+    const auto lane = writeStretch ({}, drawn.stretch, drawn.points, 0.0f, false);   // steps even where a lane glides
+    CHECK_NEAR (valueAt (lane, 1.9, 0.0f, false), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 2.5, 0.0f, false), 0.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 3.5, 0.0f, false), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 4.0, 0.0f, false), 0.0, 1e-6);
+
+    const auto notes = drawnStretch ({ { 0.1, 0.3f }, { 1.1, 0.45f } }, { 0.0, 8.0 }, 1.0, 5);
+    REQUIRE (! notes.points.empty());
+    CHECK_NEAR (notes.points.front().value, 0.25, 1e-6);               // the nearest of five choices
+    CHECK_NEAR (notes.points.back().value, 0.5, 1e-6);
+}
+
+TEST_CASE ("Drawing: with no grid a stroke is followed closely with few points")
+{
+    std::vector<AutomationPoint> stroke;
+    for (int i = 0; i <= 400; ++i)
+        stroke.push_back ({ i * 0.01, (float) i / 400.0f });        // a straight ramp over four beats
+    const auto drawn = drawnStretch (stroke, { 0.0, 16.0 }, 0.0, 0);
+    std::printf ("    %s\n", describe (drawn.points).c_str());
+    CHECK (drawn.points.size() <= 4);
+    const auto lane = writeStretch ({}, drawn.stretch, drawn.points, 0.0f, false);
+    CHECK_NEAR (valueAt (lane, 2.0, 0.0f, false), 0.5, 0.02);
+}
+
+TEST_CASE ("Drawing: a point added on a lane changes nothing until it is moved, and then only inside its stretch")
+{
+    std::vector<AutomationPoint> lane { { 16.0, 0.8f } };
+    const int index = addPoint (lane, 6.0, 0.5f, false, { 4.0, 8.0 });
+    std::printf ("    %s\n", describe (lane).c_str());
+    REQUIRE (index >= 0);
+    for (double b : { 0.0, 4.0, 6.0, 10.0, 15.9, 16.0, 20.0 })
+        CHECK_NEAR (valueAt (lane, b, 0.5f, false), b < 16.0 ? 0.5 : 0.8, 1e-6);
+
+    movePoint (lane, index, 6.5, 1.0f);
+    CHECK_NEAR (valueAt (lane, 6.5, 0.5f, false), 1.0, 1e-6);
+    CHECK_NEAR (valueAt (lane, 3.0, 0.5f, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 8.0, 0.5f, false), 0.5, 1e-6);
+    CHECK_NEAR (valueAt (lane, 12.0, 0.5f, false), 0.5, 1e-6);       // no glide into the old first point
+    CHECK_NEAR (valueAt (lane, 16.0, 0.5f, false), 0.8, 1e-6);
+
+    // A point cannot pass the ones either side of it.
+    movePoint (lane, index, 30.0, 0.2f);
+    CHECK_NEAR (lane[(size_t) index].beat, 8.0, 1e-9);
+}
+
+TEST_CASE ("Drawing: a segment moves up and down as a whole, as far as its nearer end can go")
+{
+    std::vector<AutomationPoint> lane { { 0.0, 0.2f }, { 4.0, 0.8f }, { 8.0, 0.5f } };
+    shiftSegment (lane, 0, 0.5f);
+    CHECK_NEAR (lane[0].value, 0.4, 1e-6);
+    CHECK_NEAR (lane[1].value, 1.0, 1e-6);
+    CHECK_NEAR (lane[2].value, 0.5, 1e-6);
+}
+
+TEST_CASE ("Drawing: a lane moves within a stretch where it glides, jumps or steps, and not where it holds")
+{
+    const auto lane = writeStretch ({}, { 8.0, 16.0 }, { { 8.0, 0.8f } }, 0.5f, false);
+    CHECK (! movesWithin (lane, { 0.0, 8.0 }, 0.5f, false));
+    CHECK (movesWithin (lane, { 8.0, 12.0 }, 0.5f, false));          // jumps at its start
+    CHECK (! movesWithin (lane, { 12.0, 16.0 }, 0.5f, false));
+    CHECK (movesWithin (lane, { 12.0, 20.0 }, 0.5f, false));
+    CHECK (movesWithin (lane, { 16.0, 20.0 }, 0.5f, false));
+    CHECK (! movesWithin (lane, { 20.0, 24.0 }, 0.5f, false));
+    const std::vector<AutomationPoint> ramp { { 0.0, 0.0f }, { 8.0, 1.0f } };
+    CHECK (movesWithin (ramp, { 2.0, 4.0 }, 0.5f, false));
+    CHECK (! movesWithin (ramp, { 2.0, 4.0 }, 0.5f, true));
+}
+
+TEST_CASE ("Structure: colouring a stretch cuts the sections at its ends, which carry on by name")
+{
+    SongStructure laid { 64.0, { { "intro", 0.0, 0x009c44 }, { "verse", 16.0, 0xd82e22 } } };
+    colourStretch (laid, { 8.0, 24.0 }, 0x5660c6);
+
+    REQUIRE (laid.sections.size() == 4u);
+    CHECK (laid.sections[0].name == "intro" && laid.sections[0].colour == 0x009c44u);
+    CHECK (laid.sections[1].name == "intro" && laid.sections[1].beat == 8.0 && laid.sections[1].colour == 0x5660c6u);
+    CHECK (laid.sections[2].name == "verse" && laid.sections[2].beat == 16.0 && laid.sections[2].colour == 0x5660c6u);
+    CHECK (laid.sections[3].name == "verse" && laid.sections[3].beat == 24.0 && laid.sections[3].colour == 0xd82e22u);
+    CHECK (laid.lengthBeats == 64.0);
+}
+
+TEST_CASE ("Structure: a stretch coloured back as it was leaves the sections as they were")
+{
+    SongStructure laid { 64.0, { { "intro", 0.0, 0x009c44 }, { "verse", 16.0, 0xd82e22 } } };
+    colourStretch (laid, { 4.0, 8.0 }, 0x5660c6);
+    REQUIRE (laid.sections.size() == 4u);
+    colourStretch (laid, { 4.0, 8.0 }, 0x009c44);
+
+    REQUIRE (laid.sections.size() == 2u);
+    CHECK (laid.sections[0].name == "intro" && laid.sections[0].colour == 0x009c44u);
+    CHECK (laid.sections[1].name == "verse" && laid.sections[1].beat == 16.0);
+
+    // A whole section takes the colour without being cut, and the end of the song cuts nothing.
+    colourStretch (laid, { 16.0, 64.0 }, 0xe4b64c);
+    REQUIRE (laid.sections.size() == 2u);
+    CHECK (laid.sections[1].colour == 0xe4b64cu);
+}
+
+TEST_CASE ("Structure: a song made longer carries on its last section, made shorter loses what is past its end")
+{
+    SongStructure laid { 32.0, { { "intro", 0.0, 0x009c44 }, { "verse", 16.0, 0xd82e22 }, { "outro", 28.0, 0x5660c6 } } };
+    setLength (laid, 36.0);
+    CHECK (laid.lengthBeats == 36.0);
+    CHECK (laid.sections.size() == 3u);
+
+    setLength (laid, 28.0);
+    CHECK (laid.lengthBeats == 28.0);
+    REQUIRE (laid.sections.size() == 2u);
+    CHECK (laid.sections.back().name == "verse");
+
+    // The first section always stays, and a song is never shorter than a beat.
+    setLength (laid, 0.0);
+    CHECK (laid.lengthBeats == 1.0);
+    CHECK (laid.sections.size() == 1u);
+}
+
+TEST_CASE ("Structure: the player's structure takes the place of the imported one, and is kept with the song")
+{
+    Song song;
+    song.id = "s";
+    song.lengthBeats = 32.0;
+    song.sections = { { "intro", 0.0, 0x808080 } };
+
+    SongUserData data;
+    CHECK (withStructure (song, data).lengthBeats == 32.0);
+    CHECK (structureOf (song, data).sections.size() == 1u);
+
+    auto laid = structureOf (song, data);
+    setLength (laid, 40.0);
+    colourStretch (laid, { 32.0, 40.0 }, 0xfe5604);
+    data.structure = laid;
+
+    SongUserData read;
+    REQUIRE (parseSongUserData (toJson (data), read));
+    REQUIRE (read.structure.has_value());
+    const auto played = withStructure (song, read);
+    CHECK (played.lengthBeats == 40.0);
+    REQUIRE (played.sections.size() == 2u);
+    CHECK (played.sections[1].beat == 32.0 && played.sections[1].colour == 0xfe5604u && played.sections[1].name == "intro");
+
+    // Without one, the song is as imported; one that does not cover the song is let go.
+    SongUserData none;
+    REQUIRE (parseSongUserData (toJson (SongUserData()), none));
+    CHECK (! none.structure.has_value());
+    SongUserData broken;
+    REQUIRE (parseSongUserData (R"({ "structure": { "lengthBeats": 0, "sections": [] } })", broken));
+    CHECK (! broken.structure.has_value());
+}
+
+TEST_CASE ("Structure: the palette is Bitwig's, as GroupCtl lights the Launchpad with it")
+{
+    const auto& palette = sectionPalette();
+    CHECK (palette.size() == 27u);
+    CHECK (palette[10] == 0xd82e22u);      // red
+    CHECK (palette[14] == 0x009c44u);      // green
+    CHECK (palette[26] == 0xd0b8dau);      // lightest purple
+}
+
 TEST_CASE ("SongData: automation recorded before tones became chains is converted")
 {
     SongUserData data;

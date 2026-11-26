@@ -57,8 +57,9 @@ public:
 
     bool hasSong() const noexcept { return ! currentSong.id.empty(); }
 
-    /// The current song. With no song loaded this is an empty stand-in that
-    /// still has tone slots, so the app is always a playable amp.
+    /// The current song, laid out as the player laid it out (see layOutSong). With no
+    /// song loaded this is an empty stand-in that still has tone slots, so the app is
+    /// always a playable amp.
     const guitarrero::Song& song() const noexcept { return currentSong; }
     const guitarrero::SongUserData& songData() const noexcept { return currentData; }
 
@@ -255,6 +256,74 @@ public:
     /// Takes every tone switch, control lane and guitar volume change out of the song.
     void clearAutomation();
 
+    // --- drawing lanes ---------------------------------------------------------------
+
+    /// A lane of the song: a control of a slot's tone ("blockId.paramId", or "blockId.on"),
+    /// or with volumeSlot the guitar's volume pedal.
+    struct Lane
+    {
+        static constexpr int volumeSlot = -1;
+        int slot = volumeSlot;
+        std::string key;
+
+        bool isVolume() const noexcept { return slot == volumeSlot; }
+        bool operator== (const Lane& other) const noexcept { return slot == other.slot && key == other.key; }
+        bool operator!= (const Lane& other) const noexcept { return ! (*this == other); }
+    };
+
+    /// The lanes that move somewhere in a stretch: the slots' controls in slot order,
+    /// then the volume.
+    std::vector<Lane> lanesIn (guitarrero::BeatRange stretch) const;
+
+    /// Whether a control of a tone moves somewhere in a stretch (the volume is not one).
+    bool anyControlMovesIn (guitarrero::BeatRange stretch) const;
+
+    /// Whether a lane can be drawn: the volume, or a control of a slot's tone that its chain has.
+    bool laneExists (const Lane& lane) const;
+
+    /// A lane's points; empty when it is not automated.
+    std::vector<guitarrero::AutomationPoint> lanePoints (const Lane& lane) const;
+
+    /// What a lane holds before its first point: the tone's own setting, or full volume.
+    float laneBase (const Lane& lane) const;
+
+    /// How many choices a lane steps between: 2 for an on/off switch, the control's
+    /// own for one that is one of a few choices, 0 for a lane that glides.
+    int laneSteps (const Lane& lane) const;
+
+    /// A lane's name ("Delay Mix", "Volume") and how a value of it reads ("32%", "-6.0 dB").
+    juce::String laneName (const Lane& lane) const;
+    juce::String laneReading (const Lane& lane, float value) const;
+
+    /// Puts drawn points in place of a stretch of a lane, the lane going back to what it
+    /// did after it (see guitarrero::writeStretch). One undo step. Returns whether the song
+    /// now does so.
+    bool drawLane (const Lane& lane, guitarrero::BeatRange stretch, const std::vector<guitarrero::AutomationPoint>& points);
+
+    /// A stretch of a lane put back to what came into it. One undo step.
+    bool resetLane (const Lane& lane, guitarrero::BeatRange stretch);
+
+    /// Gives a lane points edited one by one. One undo step. An empty list takes the lane out.
+    bool setLanePoints (const Lane& lane, std::vector<guitarrero::AutomationPoint> points);
+
+    /// Moves the range its own length on or back, a bar at the least and in whole bars,
+    /// to work through a song phrase by phrase. Cut short at the end of the song.
+    bool stepRange (int direction);
+
+    // --- laying the song out ---------------------------------------------------------
+
+    /// Makes the song longer or shorter at its end: bars added carry on its last section,
+    /// sections past a new end go. Kept with the song's data, in place of how it was
+    /// imported; one undo step. Not while a take records.
+    bool setSongLength (double lengthBeats);
+
+    /// Gives the range a colour from guitarrero::sectionPalette(), cutting the sections at
+    /// its ends as needed. One undo step.
+    bool colourRange (std::uint32_t colour);
+
+    /// The colour of the range when it is all one, or guitarrero::noColour.
+    std::uint32_t rangeColour() const;
+
     // --- the reference take of the dry guitar -----------------------------------
     bool hasTake() const noexcept { return takeAvailable; }
 
@@ -432,8 +501,12 @@ private:
 
     std::string setlistId;
     int currentIndex = -1;
-    guitarrero::Song currentSong;
+    guitarrero::Song importedSong;      // the current song as the library has it
+    guitarrero::Song currentSong;       // and as the player laid it out: see layOutSong
     guitarrero::SongUserData currentData;
+
+    /// Lays the current song out from its data's structure, keeping the range within it.
+    void layOutSong();
     bool dataDirty = false;
 
     /// A song's state as an undo step keeps it. The reference take is never written in

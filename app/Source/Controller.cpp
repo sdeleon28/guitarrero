@@ -1,6 +1,7 @@
 #include "Controller.h"
 
 #include "guitarrero/Bounce.h"
+#include <cctype>
 
 using guitarrero::ToneRack;
 
@@ -158,7 +159,8 @@ void Controller::reloadLibrary()
     if (currentIndex >= 0 && playing)
     {
         // Keep playing: take up whatever changed without restarting the song.
-        currentSong = *songs[(size_t) currentIndex];
+        importedSong = *songs[(size_t) currentIndex];
+        currentSong = importedSong;
         if (! dataDirty)
             currentData = lib.loadUserData (currentSong.id);
         pushSongToSession (false);
@@ -256,12 +258,13 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
     auditionId.clear();
 
     if (songToLoad != nullptr)
-        currentSong = *songToLoad;
+        importedSong = *songToLoad;
     else
     {
-        currentSong = guitarrero::Song();
-        currentSong.title = "Free play";
+        importedSong = guitarrero::Song();
+        importedSong.title = "Free play";
     }
+    currentSong = importedSong;
 
     // A song left with edits not saved comes back as it was left.
     std::shared_ptr<guitarrero::AudioClip> keptTake;
@@ -290,6 +293,7 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
     if (props != nullptr)
         props->setValue ("song", juce::String (currentSong.id));
 
+    currentSong = guitarrero::withStructure (importedSong, currentData);
     if (! alreadyInSession)
         host.session().loadSong (prepare (currentSong, currentData));
     if (keptTake != nullptr)
@@ -349,13 +353,31 @@ std::shared_ptr<const guitarrero::PreparedSong> Controller::prepare (const guita
 {
     // A tone used in two slots of one song needs a chain for each.
     std::map<std::string, int> uses;
-    return guitarrero::prepareSong (song, data,
+    return guitarrero::prepareSong (guitarrero::withStructure (song, data), data,
                                  [this] (const std::string& id) { return lib.findTone (id); },
                                  [this, &uses] (const guitarrero::Tone& tone, int) { return chainFor (tone, std::to_string (uses[tone.id]++)); });
 }
 
+void Controller::layOutSong()
+{
+    currentSong = guitarrero::withStructure (importedSong, currentData);
+    if (hasRange() && currentRange.end > currentSong.lengthBeats)
+    {
+        currentRange.end = currentSong.lengthBeats;
+        if (currentRange.isEmpty())
+        {
+            currentRange = {};
+            loopOn = false;
+        }
+        auto& transport = host.session().transport();
+        transport.setLoop (currentRange);
+        transport.setLoopEnabled (loopOn);
+    }
+}
+
 void Controller::pushSongToSession (bool reload)
 {
+    layOutSong();
     const auto prepared = prepare (currentSong, currentData);
     if (reload)
         host.session().loadSong (prepared);
@@ -1077,6 +1099,221 @@ void Controller::clearAutomation()
         data.lanes.clear();
         data.volume.clear();
     });
+}
+
+// --- drawing lanes ---------------------------------------------------------------------------
+
+std::vector<Controller::Lane> Controller::lanesIn (guitarrero::BeatRange stretch) const
+{
+    std::vector<Lane> found;
+    for (int slot = 0; slot < guitarrero::maxSongSlots; ++slot)
+        for (const auto& lane : currentData.lanes)
+            if (lane.slot == slot && laneExists ({ slot, lane.param })
+                && guitarrero::movesWithin (lane.points, stretch, laneBase ({ slot, lane.param }), laneSteps ({ slot, lane.param }) > 0))
+                found.push_back ({ slot, lane.param });
+    if (guitarrero::movesWithin (currentData.volume, stretch, guitarrero::fullVolume, false))
+        found.push_back ({});
+    return found;
+}
+
+bool Controller::anyControlMovesIn (guitarrero::BeatRange stretch) const
+{
+    for (const auto& lane : currentData.lanes)
+        if (guitarrero::movesWithin (lane.points, stretch, laneBase ({ lane.slot, lane.param }), laneSteps ({ lane.slot, lane.param }) > 0)
+            && laneExists ({ lane.slot, lane.param }))
+            return true;
+    return false;
+}
+
+bool Controller::laneExists (const Lane& lane) const
+{
+    if (lane.isVolume())
+        return true;
+    const auto chain = slotChain (lane.slot);
+    int block = 0, param = 0;
+    return slotTone (lane.slot) != nullptr && chain != nullptr && chain->resolve (lane.key, block, param);
+}
+
+std::vector<guitarrero::AutomationPoint> Controller::lanePoints (const Lane& lane) const
+{
+    if (lane.isVolume())
+        return currentData.volume;
+    if (const auto* found = currentData.findLane (lane.slot, lane.key))
+        return found->points;
+    return {};
+}
+
+float Controller::laneBase (const Lane& lane) const
+{
+    if (lane.isVolume())
+        return guitarrero::fullVolume;
+    const auto* tone = slotTone (lane.slot);
+    return tone != nullptr ? tone->get (lane.key) : 0.0f;
+}
+
+int Controller::laneSteps (const Lane& lane) const
+{
+    if (lane.isVolume())
+        return 0;
+    if (guitarrero::isSwitchKey (lane.key))
+        return 2;
+    const auto chain = slotChain (lane.slot);
+    int block = 0, param = 0;
+    if (chain == nullptr || ! chain->resolve (lane.key, block, param) || param == guitarrero::Chain::switchIndex)
+        return 0;
+    return chain->blockType (block).params[(size_t) param].steps;
+}
+
+juce::String Controller::laneName (const Lane& lane) const
+{
+    if (lane.isVolume())
+        return "Volume";
+    const auto chain = slotChain (lane.slot);
+    int block = 0, param = 0;
+    if (chain == nullptr || ! chain->resolve (lane.key, block, param))
+        return juce::String::fromUTF8 (lane.key.c_str());
+    const auto& type = chain->blockType (block);
+
+    // A second block of a kind is told apart by its number, as its id has it ("delay-2").
+    juce::String blockName = juce::String::fromUTF8 (type.name);
+    std::string blockId, paramId;
+    if (guitarrero::splitKey (lane.key, blockId, paramId))
+        if (const auto dash = blockId.rfind ('-'); dash != std::string::npos && dash + 1 < blockId.size()
+                                                     && std::isdigit ((unsigned char) blockId[dash + 1]))
+            blockName << " " << juce::String (blockId.substr (dash + 1));
+
+    if (param == guitarrero::Chain::switchIndex)
+        return blockName + " On";
+    return blockName + " " + juce::String::fromUTF8 (type.params[(size_t) param].name);
+}
+
+juce::String Controller::laneReading (const Lane& lane, float value) const
+{
+    if (lane.isVolume())
+    {
+        const float gain = guitarrero::volumeGain (value);
+        return gain <= 0.0f ? juce::String ("Off") : juce::String (juce::Decibels::gainToDecibels (gain), 1) + " dB";
+    }
+    if (laneSteps (lane) == 2 && guitarrero::isSwitchKey (lane.key))
+        return value >= 0.5f ? "On" : "Off";
+    const auto chain = slotChain (lane.slot);
+    int block = 0, param = 0;
+    if (chain == nullptr || ! chain->resolve (lane.key, block, param) || param == guitarrero::Chain::switchIndex)
+        return juce::String (juce::roundToInt (value * 100.0f)) + "%";
+    const auto& spec = chain->blockType (block).params[(size_t) param];
+    return spec.text != nullptr ? juce::String::fromUTF8 (spec.text (value).c_str()) : juce::String (juce::roundToInt (value * 100.0f)) + "%";
+}
+
+namespace
+{
+    /// Puts a lane's new points in the song, taking the lane out when it has none left.
+    void putLanePoints (guitarrero::SongUserData& data, const Controller::Lane& lane, std::vector<guitarrero::AutomationPoint> points)
+    {
+        if (lane.isVolume())
+        {
+            data.volume = std::move (points);
+            return;
+        }
+        auto* found = data.findLane (lane.slot, lane.key);
+        if (points.empty())
+        {
+            if (found != nullptr)
+                data.lanes.erase (data.lanes.begin() + (found - data.lanes.data()));
+            return;
+        }
+        if (found == nullptr)
+        {
+            data.lanes.push_back ({ lane.slot, lane.key, {} });
+            found = &data.lanes.back();
+        }
+        found->points = std::move (points);
+    }
+}
+
+bool Controller::drawLane (const Lane& lane, guitarrero::BeatRange stretch, const std::vector<guitarrero::AutomationPoint>& points)
+{
+    if (! hasSong() || takeArmed || stretch.isEmpty() || points.empty() || ! laneExists (lane))
+        return false;
+    stretch.end = std::min (stretch.end, currentSong.lengthBeats);
+    if (stretch.isEmpty())
+        return false;
+    const auto drawn = guitarrero::writeStretch (lanePoints (lane), stretch, points, laneBase (lane), laneSteps (lane) > 0);
+    editSongData ([&] (guitarrero::SongUserData& data) { putLanePoints (data, lane, drawn); });
+    return true;
+}
+
+bool Controller::resetLane (const Lane& lane, guitarrero::BeatRange stretch)
+{
+    if (! hasSong() || takeArmed || stretch.isEmpty() || ! laneExists (lane))
+        return false;
+    const auto reset = guitarrero::resetStretch (lanePoints (lane), stretch, laneBase (lane), laneSteps (lane) > 0);
+    editSongData ([&] (guitarrero::SongUserData& data) { putLanePoints (data, lane, reset); });
+    return true;
+}
+
+bool Controller::setLanePoints (const Lane& lane, std::vector<guitarrero::AutomationPoint> points)
+{
+    if (! hasSong() || takeArmed || ! laneExists (lane))
+        return false;
+    guitarrero::tidy (points);
+    editSongData ([&] (guitarrero::SongUserData& data) { putLanePoints (data, lane, std::move (points)); });
+    return true;
+}
+
+bool Controller::stepRange (int direction)
+{
+    if (! hasRange() || direction == 0)
+        return false;
+    const double bar = currentSong.beatsPerBar();
+    const double length = std::max (bar, std::round ((currentRange.end - currentRange.start) / bar) * bar);
+    const double start = std::round (currentRange.start / bar) * bar + (direction > 0 ? length : -length);
+    if (start < -1.0e-9 || start >= currentSong.lengthBeats - 1.0e-9)
+        return false;
+    setRange ({ std::max (0.0, start), std::min (currentSong.lengthBeats, start + length) });
+    return true;
+}
+
+// --- laying the song out ------------------------------------------------------------------
+
+bool Controller::setSongLength (double lengthBeats)
+{
+    if (! hasSong() || takeArmed || lengthBeats < 1.0 - 1.0e-9
+        || std::abs (lengthBeats - currentSong.lengthBeats) < 1.0e-9)
+        return false;
+    editSongData ([&] (guitarrero::SongUserData& data)
+    {
+        auto laid = guitarrero::structureOf (importedSong, data);
+        guitarrero::setLength (laid, lengthBeats);
+        data.structure = std::move (laid);
+    });
+    return true;
+}
+
+bool Controller::colourRange (std::uint32_t colour)
+{
+    if (! hasSong() || ! hasRange() || rangeColour() == colour)
+        return false;
+    const auto range = currentRange;
+    editSongData ([&] (guitarrero::SongUserData& data)
+    {
+        auto laid = guitarrero::structureOf (importedSong, data);
+        guitarrero::colourStretch (laid, range, colour);
+        data.structure = std::move (laid);
+    });
+    return true;
+}
+
+std::uint32_t Controller::rangeColour() const
+{
+    if (! hasRange() || currentSong.sections.empty())
+        return guitarrero::noColour;
+    const auto& sections = currentSong.sections;
+    const int first = currentSong.sectionAt (currentRange.start + 1.0e-6);
+    const auto colour = sections[(size_t) first].colour;
+    for (size_t i = (size_t) first + 1; i < sections.size() && sections[i].beat < currentRange.end - 1.0e-6; ++i)
+        if (sections[i].colour != colour)
+            return guitarrero::noColour;
+    return colour;
 }
 
 // --- reference take -------------------------------------------------------------------------

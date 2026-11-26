@@ -684,6 +684,178 @@ TEST_CASE ("Controller: a fade across the range reaches the song that is playing
     CHECK (guitarrero::fadesAcross (song->automation->volume, { 0.0, 8.0 }, 0.0f, 1.0f));
 }
 
+TEST_CASE ("Controller: a control's lane is drawn across a stretch, one undo step at a time, and kept with the song")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    const Controller::Lane gain { 0, "amp.gain" };
+    const float base = controller.slotTone (0)->get ("amp.gain");
+    CHECK (controller.laneExists (gain));
+    CHECK (! controller.laneExists ({ 0, "shimmer.depth" }));
+    CHECK (! controller.laneExists ({ 3, "nothing.here" }));
+    CHECK (controller.laneName (gain).containsIgnoreCase ("gain"));
+    CHECK_NEAR (controller.laneBase (gain), base, 1e-6);
+    CHECK (controller.laneSteps (gain) == 0);
+    CHECK (controller.laneSteps ({ 0, "amp.on" }) == 2);
+    CHECK (controller.laneReading ({}, 1.0f) == "0.0 dB");
+    CHECK (controller.lanesIn ({ 0.0, 64.0 }).empty());
+
+    REQUIRE (controller.drawLane (gain, { 8.0, 16.0 }, { { 8.0, 0.2f }, { 16.0, 0.9f } }));
+    const auto points = controller.lanePoints (gain);
+    CHECK_NEAR (guitarrero::valueAt (points, 4.0, base, false), base, 1e-6);
+    CHECK_NEAR (guitarrero::valueAt (points, 12.0, base, false), 0.55, 1e-5);
+    CHECK_NEAR (guitarrero::valueAt (points, 16.0, base, false), base, 1e-6);
+    CHECK (controller.lanesIn ({ 8.0, 12.0 }) == std::vector<Controller::Lane> { gain });
+    CHECK (controller.lanesIn ({ 20.0, 24.0 }).empty());
+    CHECK (controller.anyControlMovesIn ({ 12.0, 13.0 }));
+    CHECK (! controller.anyControlMovesIn ({ 0.0, 8.0 }));
+
+    // The song that plays has it at once.
+    const auto song = controller.session().song();
+    REQUIRE (song != nullptr);
+    CHECK (song->automation->lanes.size() == 1);
+
+    // The volume is a lane like any other, sitting beside the fades.
+    REQUIRE (controller.drawLane ({}, { 0.0, 4.0 }, { { 0.0, 0.0f }, { 2.0, 1.0f } }));
+    CHECK (controller.lanesIn ({ 0.0, 16.0 }).size() == 2);
+    CHECK (! controller.anyControlMovesIn ({ 0.0, 4.0 }));      // the volume has its own drawing on the pads
+    controller.setRange ({ 0.0, 4.0 });
+    CHECK (! controller.rangeFades (Controller::Fade::in));
+
+    // Each drawing is one step: undone, then the reset of the lane takes it out.
+    REQUIRE (controller.undo());
+    CHECK (controller.songData().volume.empty());
+    REQUIRE (controller.resetLane (gain, { 8.0, 16.0 }));
+    CHECK (controller.songData().lanes.empty());
+    REQUIRE (controller.undo());
+    CHECK (controller.songData().lanes.size() == 1);
+
+    // Points set one by one, and none left takes the lane out.
+    auto edited = controller.lanePoints (gain);
+    const int added = guitarrero::addPoint (edited, 10.0, base, false, { 8.0, 16.0 });
+    guitarrero::movePoint (edited, added, 10.0, 1.0f);
+    REQUIRE (controller.setLanePoints (gain, edited));
+    CHECK_NEAR (guitarrero::valueAt (controller.lanePoints (gain), 10.0, base, false), 1.0, 1e-6);
+
+    // Not while a take records.
+    controller.setMode (Controller::Mode::playback);
+    controller.setTakeRecording (true);
+    CHECK (! controller.drawLane (gain, { 0.0, 4.0 }, { { 0.0, 0.5f } }));
+    controller.setTakeRecording (false);
+
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    const auto saved = reopened.loadUserData ("song-1");
+    REQUIRE (saved.findLane (0, "amp.gain") != nullptr);
+    CHECK_NEAR (guitarrero::valueAt (saved.findLane (0, "amp.gain")->points, 10.0, base, false), 1.0, 1e-6);
+
+    rig.start();
+    rig.controller->selectSong (0);
+    REQUIRE (rig.controller->setLanePoints (gain, {}));
+    CHECK (rig.controller->songData().lanes.empty());
+}
+
+TEST_CASE ("Controller: bars are added to and taken from the end of a song, and the range coloured, kept with the song")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK_NEAR (controller.song().lengthBeats, 32.0, 1e-9);
+    CHECK (controller.rangeColour() == guitarrero::noColour);       // no range yet
+
+    // Longer: the last section carries on, and the song that plays is as long.
+    REQUIRE (controller.setSongLength (40.0));
+    CHECK_NEAR (controller.song().lengthBeats, 40.0, 1e-9);
+    CHECK (controller.song().sections.size() == 2);
+    REQUIRE (controller.session().song() != nullptr);
+    CHECK_NEAR (controller.session().song()->lengthBeats, 40.0, 1e-9);
+    CHECK (! controller.setSongLength (40.0));                       // nothing to change
+
+    // The range takes a colour, cutting the chorus where it starts.
+    controller.setRange ({ 20.0, 40.0 });
+    CHECK (controller.rangeColour() == 0xe8a016u);
+    REQUIRE (controller.colourRange (0x009c44));
+    CHECK (controller.rangeColour() == 0x009c44u);
+    REQUIRE (controller.song().sections.size() == 3);
+    CHECK (controller.song().sections[2].name == "Chorus");
+    CHECK_NEAR (controller.song().sections[2].beat, 20.0, 1e-9);
+    CHECK (! controller.colourRange (0x009c44));                     // already that colour
+
+    // Shorter: the range keeps within the song, and each change is a step to undo.
+    REQUIRE (controller.setSongLength (28.0));
+    CHECK_NEAR (controller.range().end, 28.0, 1e-9);
+    REQUIRE (controller.undo());
+    CHECK_NEAR (controller.song().lengthBeats, 40.0, 1e-9);
+    REQUIRE (controller.undo());
+    CHECK (controller.song().sections.size() == 2);
+    REQUIRE (controller.redo());
+    CHECK (controller.song().sections.size() == 3);
+
+    // Not while a take records.
+    controller.setMode (Controller::Mode::playback);
+    controller.setTakeRecording (true);
+    CHECK (! controller.setSongLength (44.0));
+    controller.setTakeRecording (false);
+
+    // Saved with the song's data; the song as imported stays as it was.
+    rig.stop();
+    Library reopened (rig.temp.folder);
+    reopened.scan();
+    const auto saved = reopened.loadUserData ("song-1");
+    REQUIRE (saved.structure.has_value());
+    CHECK_NEAR (saved.structure->lengthBeats, 40.0, 1e-9);
+    CHECK_NEAR (reopened.findSong ("song-1")->lengthBeats, 32.0, 1e-9);
+
+    rig.start();
+    rig.controller->selectSong (0);
+    CHECK_NEAR (rig.controller->song().lengthBeats, 40.0, 1e-9);
+    CHECK (rig.controller->song().sections.size() == 3);
+}
+
+TEST_CASE ("Controller: bars added to the end of a song while it plays are played before it stops")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    REQUIRE (controller.hasSong());
+    CHECK_NEAR (controller.song().lengthBeats, 32.0, 1e-9);
+
+    controller.padTapped (28.0);
+    runAudio (*rig.host, 0.5);
+    REQUIRE (controller.isPlaying());
+
+    REQUIRE (controller.setSongLength (40.0));
+    runAudio (*rig.host, 3.0);                       // past where the song used to end
+    CHECK (controller.isPlaying());
+    CHECK_NEAR (controller.position(), 35.0, 0.2);
+
+    runAudio (*rig.host, 3.0);                       // and it stops at the new end
+    CHECK (! controller.isPlaying());
+}
+
+TEST_CASE ("Controller: the range steps on and back by its own length, in whole bars, to work phrase by phrase")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK (! controller.stepRange (1));                          // no range yet
+    controller.setRange ({ 8.0, 16.0 });
+    controller.setLoopEnabled (true);
+    REQUIRE (controller.stepRange (1));
+    CHECK_NEAR (controller.range().start, 16.0, 1e-9);
+    CHECK_NEAR (controller.range().end, 24.0, 1e-9);
+    CHECK (controller.isLoopEnabled());                          // the loop goes with it
+    REQUIRE (controller.stepRange (-1));
+    REQUIRE (controller.stepRange (-1));
+    CHECK_NEAR (controller.range().start, 0.0, 1e-9);
+    CHECK (! controller.stepRange (-1));                         // nothing before the song
+
+    // Cut short at the end of the song, and nothing after it.
+    controller.setRange ({ 20.0, 28.0 });
+    REQUIRE (controller.stepRange (1));
+    CHECK_NEAR (controller.range().start, 28.0, 1e-9);
+    CHECK_NEAR (controller.range().end, controller.song().lengthBeats, 1e-9);
+    CHECK (! controller.stepRange (1));
+}
+
 TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played going silent")
 {
     Rig rig;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Controller.h"
+#include "CurveEditor.h"
 #include "ToneBuilder.h"
 #include "ToneHosts.h"
 #include "Widgets.h"
@@ -83,6 +84,10 @@ public:
 
     void zoom (int direction);
     double barsPerPad() const noexcept { return barsEach; }
+    const std::vector<guitarrero::Pad>& padList() const noexcept { return pads; }
+
+    /// Where the first row of pads starts, down from the top: they sit in the middle when they leave room.
+    float padsTop() const noexcept;
 
     /// Sizes the grid to the viewport it scrolls in: its width, and as tall as the rows
     /// need to be tapped, which zoomed in may be taller than the viewport.
@@ -115,6 +120,9 @@ private:
     /// Per pad: the guitar's volume across it, as (fraction of the pad, pedal position)
     /// corners of a line; empty where the guitar is at full throughout.
     std::vector<std::vector<juce::Point<float>>> volumeShapes;
+
+    /// Per pad: whether a control of a tone is automated to move somewhere in it.
+    std::vector<bool> movedPads;
     double barsEach = 1.0;
     bool zoomedByHand = false;
     std::string laidOutSong;
@@ -187,6 +195,40 @@ private:
     Controller::Mod shown;
 };
 
+/// The colours a range can be given: Bitwig's, as GroupCtl lights the Launchpad with
+/// them, three rows of nine as Bitwig's own picker has them. The range's colour, when
+/// it is all one, is marked.
+class RangeColours final : public juce::Component
+{
+public:
+    explicit RangeColours (Controller& controllerToUse) : controller (controllerToUse) {}
+
+    /// The size it wants with swatches of a height.
+    static juce::Rectangle<int> sizeFor (int swatchHeight);
+
+    /// Marks the range's colour again.
+    void refresh();
+
+    std::function<void (std::uint32_t colour)> onPick;
+
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> swatchBounds (int index) const;
+
+    Controller& controller;
+    std::uint32_t shown = guitarrero::noColour;
+};
+
+/// A button drawn as an empty pad, with a sign on it: + adds bars to the song, - takes them away.
+class TileButton final : public juce::Button
+{
+public:
+    explicit TileButton (const juce::String& sign) : juce::Button (sign) {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+};
+
 /// The screen to play from: the song as pads, transport, and the song's tones.
 class PerformScreen final : public juce::Component, private juce::ChangeListener
 {
@@ -203,6 +245,10 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void resized() override;
 
+    /// Shows the range's lanes to draw on, with one in focus when given; with no range
+    /// picked, the four bars around the playhead become the range.
+    void drawLanes (const Controller::Lane* lane = nullptr);
+
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
@@ -213,6 +259,7 @@ private:
     int slotButtonAt (juce::Point<float> point) const;
     void refresh();
     void setEditing (bool shouldEdit);
+    void setDrawing (bool shouldDraw);
     juce::String statusLine() const;
 
     /// Shows a line in place of the status for a few seconds.
@@ -231,6 +278,10 @@ private:
     /// with takes there would be committed.
     void copyRange (double startBeat);
 
+    /// A pad's worth of bars added at the end of the song, or the last pad taken away.
+    void addTile();
+    void removeTile();
+
     Controller& controller;
     std::function<void()> showMix;
 
@@ -239,6 +290,7 @@ private:
     ModStrip modStrip;
     SlotToneHost editedSlot;
     ToneBuilder editor;
+    CurveEditor curves;
     Segmented modeSwitch { { "Practice", "Playback", "Live" } };
     LevelMeter inputMeter, outputMeter;
     juce::TextButton previousButton { "<" }, nextButton { ">" };
@@ -248,15 +300,18 @@ private:
     /// With the range on a whole section, its name, top left; tapped, it renames the section.
     juce::TextButton sectionNameButton;
     int selectedSection() const;
-    HoldButton rangeButton;                     // tapped, picks a range; held, clears it
-    juce::TextButton clearRangeButton { "x" };
+    HoldButton rangeButton;                     // tapped, picks a range; held, lets go of it
+    juce::TextButton clearRangeButton { "Clear range" };   // with the colours, while a range is picked
+    RangeColours rangeColours;
+    TileButton addTileButton { "+" }, removeTileButton { "-" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
     HoldButton fadeInButton, fadeOutButton;     // shown while a range is picked
     juce::TextButton commitButton { "Commit" }; // shown while the range has takes in it
     juce::TextButton copyButton { "Copy" };     // shown while a range is picked
+    juce::TextButton curvesButton { "Curves" }; // shown while a range is picked
 
-    bool editing = false;
+    bool editing = false, drawing = false;
     std::string shownTakesSong;
     int shownTakeCount = 0;
     juce::String shownStatus, notice;

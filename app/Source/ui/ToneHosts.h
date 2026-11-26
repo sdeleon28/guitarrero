@@ -3,9 +3,9 @@
 #include "../Controller.h"
 #include "ToneBuilder.h"
 
-/// Edits the tone in a slot of the current song. While a pass is being
-/// recorded, moves are captured as automation of the song instead of changing
-/// the tone, and the builder follows automation on playback.
+/// Edits the tone in a slot of the current song. The builder follows the song's
+/// automation on playback, marks the controls it moves, and can open a control's
+/// lane to be drawn.
 class SlotToneHost final : public ToneHost
 {
 public:
@@ -27,6 +27,11 @@ public:
     std::shared_ptr<guitarrero::Chain> chain() const override { return controller.slotChain (slot); }
 
     bool isAutomated (const std::string& key) const override { return controller.songData().findLane (slot, key) != nullptr; }
+
+    /// Opens the song's lane for a control of this slot, to draw it.
+    std::function<void (int slot, const std::string& key)> onDrawInSong;
+    bool canDrawInSong() const override { return onDrawInSong != nullptr && controller.hasSong(); }
+    void drawInSong (const std::string& key) override { if (onDrawInSong) onDrawInSong (slot, key); }
 
     bool supportsMod() const override { return true; }
     void setMod (const guitarrero::ModControl& mod) override

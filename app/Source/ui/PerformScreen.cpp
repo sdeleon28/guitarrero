@@ -19,32 +19,6 @@ namespace
 
     constexpr juce::uint32 holdMilliseconds = 450;
 
-    /// Draws a stretch of a waveform whose frame 0 is at originBeat: one column per pixel,
-    /// as tall as the loudest sample in it, on a dB scale. A dry guitar is quiet, and its
-    /// dynamics read better that way than in plain amplitude.
-    void drawWave (juce::Graphics& g, const guitarrero::TakePeaks& wave, double originBeat, double bpm,
-                   juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour)
-    {
-        if (bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
-            return;
-
-        const double framesPerBeat = wave.sampleRate() * 60.0 / bpm;
-        const int columns = (int) area.getWidth();
-        const double beatsPerColumn = (endBeat - startBeat) / columns;
-        const float middle = area.getCentreY(), half = area.getHeight() * 0.5f;
-        g.setColour (colour);
-        for (int x = 0; x < columns; ++x)
-        {
-            const double from = startBeat + x * beatsPerColumn - originBeat;
-            const float peak = wave.peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
-            if (peak <= 1.0e-4f)
-                continue;
-            const float height = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak) + 54.0f) / 54.0f) * half;
-            if (height >= 0.5f)
-                g.fillRect (area.getX() + (float) x, middle - height, 1.0f, height * 2.0f);
-        }
-    }
-
     juce::String barsOf (const guitarrero::Song& song, guitarrero::BeatRange range)
     {
         const double bar = song.beatsPerBar();
@@ -170,7 +144,7 @@ void TakeLanes::paint (juce::Graphics& g)
             g.drawRoundedRectangle (wave.toFloat().reduced (0.5f), 5.0f, 1.5f);
         }
         if (const auto peaks = controller.peaksOfTake (group.takes[(size_t) i]))
-            drawWave (g, *peaks, group.range.start, song.bpm, wave.toFloat().reduced (4.0f, 2.0f), stretch.start, stretch.end,
+            ui::drawTakeWave (g, *peaks, group.range.start, song.bpm, wave.toFloat().reduced (4.0f, 2.0f), stretch.start, stretch.end,
                       (chosen ? theme::text : theme::dim).withAlpha (0.85f));
     }
 }
@@ -292,6 +266,12 @@ void PadGrid::rebuild()
             if (! full)
                 volumeShapes[i] = std::move (shape);
         }
+
+    // Pads where a control of a tone is drawn to move get a mark.
+    movedPads.assign (pads.size(), false);
+    if (! controller.songData().lanes.empty())
+        for (size_t i = 0; i < pads.size(); ++i)
+            movedPads[i] = controller.anyControlMovesIn ({ pads[i].startBeat, pads[i].endBeat });
 
     // Takes still showing for a pad whose loop is gone (committed, or another song) are put away.
     if (lanes.isVisible())
@@ -433,6 +413,11 @@ void PadGrid::resized()
         area.setY (height <= below || below >= above ? pad.getBottom() + 4 : pad.getY() - 4 - height);
         lanes.setBounds (area.constrainedWithin (getLocalBounds()));
     }
+}
+
+float PadGrid::padsTop() const noexcept
+{
+    return juce::jmax (0.0f, ((float) getHeight() - padHeight * (float) rows) * 0.5f);
 }
 
 juce::Rectangle<float> PadGrid::padBounds (int index) const
@@ -598,8 +583,12 @@ void PadGrid::paint (juce::Graphics& g)
                               juce::Justification::topRight, 1, 0.7f);
         }
 
-        // Name each section on its first pad when there is room.
-        if (pad.section != lastSection && bounds.getWidth() >= 30.0f)
+        // Name each section on its first pad when there is room; a section cut in two by a
+        // colour goes on under its name, unnamed again.
+        const auto& sections = controller.song().sections;
+        const bool carriesOn = pad.section > 0 && pad.section < (int) sections.size()
+                            && sections[(size_t) pad.section - 1].name == sections[(size_t) pad.section].name;
+        if (pad.section != lastSection && ! carriesOn && bounds.getWidth() >= 30.0f)
         {
             g.setFont (theme::font (juce::jmin (11.0f, bounds.getHeight() * 0.3f), true));
             g.setColour (ink.withAlpha (0.9f));
@@ -649,6 +638,18 @@ void PadGrid::paint (juce::Graphics& g)
             g.setFont (theme::font (juce::jlimit (8.0f, 12.0f, bounds.getHeight() * 0.34f), true));
             g.setColour (ink.withAlpha (0.85f));
             g.drawFittedText (label, bounds.reduced (3.0f, 2.0f).toNearestInt(), juce::Justification::bottomRight, 1, 0.6f);
+        }
+
+        // A small wave where a control is drawn to move.
+        if (i < movedPads.size() && movedPads[(size_t) i] && bounds.getWidth() >= 22.0f && bounds.getHeight() >= 18.0f)
+        {
+            const auto mark = juce::Rectangle<float> (12.0f, 6.0f).withPosition (bounds.getX() + 5.0f, bounds.getBottom() - 11.0f);
+            juce::Path wave;
+            wave.startNewSubPath (mark.getX(), mark.getCentreY());
+            wave.cubicTo (mark.getX() + 3.0f, mark.getY() - 2.0f, mark.getX() + 3.0f, mark.getY() - 2.0f, mark.getCentreX(), mark.getCentreY());
+            wave.cubicTo (mark.getCentreX() + 3.0f, mark.getBottom() + 2.0f, mark.getCentreX() + 3.0f, mark.getBottom() + 2.0f, mark.getRight(), mark.getCentreY());
+            g.setColour (ink.withAlpha (0.85f));
+            g.strokePath (wave, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
         // A stretch that was just changed lights up and fades back.
@@ -715,7 +716,7 @@ void PadGrid::paint (juce::Graphics& g)
 void PadGrid::drawWaveform (juce::Graphics& g, const guitarrero::TakePeaks& wave, double originBeat,
                             juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour) const
 {
-    drawWave (g, wave, originBeat, controller.song().bpm, area, startBeat, endBeat, colour);
+    ui::drawTakeWave (g, wave, originBeat, controller.song().bpm, area, startBeat, endBeat, colour);
 }
 
 void PadGrid::mouseDown (const juce::MouseEvent& e)
@@ -967,9 +968,101 @@ void ModStrip::paint (juce::Graphics& g)
 
 // --- PerformScreen ----------------------------------------------------------------------
 
+// --- RangeColours --------------------------------------------------------------------------
+
+namespace
+{
+    constexpr int paletteColumns = 9, paletteRows = 3, swatchGap = 4, palettePadding = 6;
+}
+
+juce::Rectangle<int> RangeColours::sizeFor (int swatchHeight)
+{
+    const int swatchWidth = swatchHeight * 3 / 2;
+    return { paletteColumns * swatchWidth + (paletteColumns - 1) * swatchGap + 2 * palettePadding,
+             paletteRows * swatchHeight + (paletteRows - 1) * swatchGap + 2 * palettePadding };
+}
+
+juce::Rectangle<float> RangeColours::swatchBounds (int index) const
+{
+    const auto inner = getLocalBounds().toFloat().reduced ((float) palettePadding);
+    const float width = (inner.getWidth() - (float) ((paletteColumns - 1) * swatchGap)) / (float) paletteColumns;
+    const float height = (inner.getHeight() - (float) ((paletteRows - 1) * swatchGap)) / (float) paletteRows;
+    const int column = index % paletteColumns, row = index / paletteColumns;
+    return { inner.getX() + (float) column * (width + (float) swatchGap), inner.getY() + (float) row * (height + (float) swatchGap),
+             width, height };
+}
+
+void RangeColours::refresh()
+{
+    const auto colour = controller.rangeColour();
+    if (colour != shown)
+    {
+        shown = colour;
+        repaint();
+    }
+}
+
+void RangeColours::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour (theme::surface);
+    g.fillRoundedRectangle (bounds, theme::corner);
+    g.setColour (theme::line);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), theme::corner, 1.0f);
+
+    const auto& palette = guitarrero::sectionPalette();
+    for (int i = 0; i < (int) palette.size(); ++i)
+    {
+        const auto swatch = swatchBounds (i);
+        const float radius = juce::jmin (5.0f, swatch.getHeight() * 0.25f);
+        g.setColour (theme::sectionColour (palette[(size_t) i]));
+        g.fillRoundedRectangle (swatch, radius);
+        if (palette[(size_t) i] == shown)
+        {
+            g.setColour (theme::active);
+            g.drawRoundedRectangle (swatch.expanded (1.5f), radius + 1.5f, 2.0f);
+        }
+    }
+}
+
+void RangeColours::mouseUp (const juce::MouseEvent& e)
+{
+    if (! getLocalBounds().contains (e.getPosition()))
+        return;
+    const auto& palette = guitarrero::sectionPalette();
+    for (int i = 0; i < (int) palette.size(); ++i)
+        if (swatchBounds (i).expanded ((float) swatchGap * 0.5f).contains (e.position))
+        {
+            if (onPick)
+                onPick (palette[(size_t) i]);
+            return;
+        }
+}
+
+// --- TileButton ------------------------------------------------------------------------------
+
+void TileButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (2.5f);
+    const float radius = juce::jmin (7.0f, bounds.getHeight() * 0.22f);
+    g.setColour (down ? theme::active : over ? theme::raised.brighter (0.15f) : theme::raised);
+    g.fillRoundedRectangle (bounds, radius);
+    g.setColour (theme::line);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+
+    // The sign drawn, not set in type, so + and - are the same weight and size.
+    const auto ink = ! isEnabled() ? theme::faint : down ? theme::textOn (theme::active) : theme::text;
+    const float arm = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.2f;
+    const auto centre = bounds.getCentre();
+    g.setColour (ink);
+    g.fillRoundedRectangle (juce::Rectangle<float> (arm * 2.0f, 2.5f).withCentre (centre), 1.0f);
+    if (getName() == "+")
+        g.fillRoundedRectangle (juce::Rectangle<float> (2.5f, arm * 2.0f).withCentre (centre), 1.0f);
+}
+
 PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()> openMix)
     : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse),
-      editedSlot (controllerToUse), editor (editedSlot)
+      editedSlot (controllerToUse), editor (editedSlot), curves (controllerToUse), rangeColours (controllerToUse)
 {
     // Two-finger pans over the pads set levels, so the grid scrolls by its bar and follows the playhead.
     gridView.setViewedComponent (&grid, false);
@@ -978,13 +1071,15 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     addAndMakeVisible (gridView);
     addAndMakeVisible (modStrip);
     addChildComponent (editor);
+    addChildComponent (curves);
     addAndMakeVisible (modeSwitch);
     addAndMakeVisible (inputMeter);
     addAndMakeVisible (outputMeter);
 
-    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton, static_cast<juce::TextButton*> (&rangeButton),
+    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton,
                           &zoomOutButton, &zoomInButton, &editButton, &mixButton })
         addAndMakeVisible (button);
+    addAndMakeVisible (rangeButton);
     addChildComponent (clearRangeButton);
     // On a phone, with no Option key, Section then a pad picks that pad's section.
     addChildComponent (sectionButton);
@@ -992,13 +1087,31 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
    #if JUCE_IOS
     sectionButton.setVisible (true);
    #endif
+    addChildComponent (rangeColours);
+    addChildComponent (addTileButton);
+    addChildComponent (removeTileButton);
+    rangeButton.setButtonText ("Range");
+    clearRangeButton.getProperties().set (buttonStyle::twoLines, true);
 
-    for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton, &clearRangeButton })
+    for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton })
         button->getProperties().set (buttonStyle::quiet, true);
     recordButton.getProperties().set (buttonStyle::danger, true);
 
-    previousButton.onClick = [this] { controller.selectSong (controller.songIndex() - 1); };
-    nextButton.onClick = [this] { controller.selectSong (controller.songIndex() + 1); };
+    // Drawing lanes, < and > step the range through the song a phrase at a time; else they change song.
+    previousButton.onClick = [this]
+    {
+        if (drawing)
+            controller.stepRange (-1);
+        else
+            controller.selectSong (controller.songIndex() - 1);
+    };
+    nextButton.onClick = [this]
+    {
+        if (drawing)
+            controller.stepRange (1);
+        else
+            controller.selectSong (controller.songIndex() + 1);
+    };
     playButton.onClick = [this] { controller.togglePlay(); };
 
     // The take is recorded in playback, where the song's take plays wherever the guitar is not being recorded.
@@ -1019,9 +1132,11 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     zoomInButton.onClick = [this] { grid.zoom (1); refresh(); };
 
     // Range: tap it, then the first and last pad; tapped again while picking, it gives up.
-    // x clears it. The loop goes round it, and only turns on and off.
+    // Holding it, or Clear range beside the colours, lets go of it. The loop goes round
+    // it, and only turns on and off.
     sectionButton.onClick = [this]
     {
+        setDrawing (false);     // the section is picked on the pads
         grid.setSelectingSection (! grid.isSelectingSection());
         refresh();
     };
@@ -1043,20 +1158,32 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
             safe->refresh();
         });
     };
-    // Held with a range picked, Range clears it, as x does; a tap never does.
-    rangeButton.setButtonText ("Range");
-    rangeButton.canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange() && ! grid.isSelectingSection(); };
-    rangeButton.onTap = [this]
-    {
-        grid.setSelectingRange (! grid.isSelectingRange());
-        refresh();
-    };
-    rangeButton.onHold = [this]
+    const auto letGoOfRange = [this]
     {
         clearRange();
         notify ("Range cleared");
     };
-    clearRangeButton.onClick = [this] { clearRange(); };
+    rangeButton.onTap = [this]
+    {
+        setDrawing (false);     // the range is picked on the pads
+        grid.setSelectingRange (! grid.isSelectingRange());
+        refresh();
+    };
+    // Held with a range picked, Range lets go of it; a tap never does.
+    rangeButton.canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange() && ! grid.isSelectingSection(); };
+    rangeButton.onHold = letGoOfRange;
+    clearRangeButton.onClick = letGoOfRange;
+
+    // With a range picked, a colour is given to its bars, as Bitwig colours a marker.
+    rangeColours.onPick = [this] (std::uint32_t colour)
+    {
+        if (controller.colourRange (colour))
+            grid.flash (controller.range());
+    };
+
+    // The tiles at the foot of the pads stay put, to be tapped over and over.
+    addTileButton.onClick = [this] { addTile(); };
+    removeTileButton.onClick = [this] { removeTile(); };
     loopButton.onClick = [this]
     {
         if (! controller.hasRange())
@@ -1088,6 +1215,17 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     };
     addChildComponent (copyButton);
     grid.onCopyTo = [this] (double startBeat) { copyRange (startBeat); };
+
+    // Curves: the range's automation, drawn across the width of the pads.
+    curvesButton.onClick = [this] { setDrawing (! drawing); };
+    addChildComponent (curvesButton);
+    curves.onDone = [this] { setDrawing (false); };
+    curves.onHint = [this] (const juce::String& line) { notify (line); };
+    editedSlot.onDrawInSong = [this] (int slot, const std::string& key)
+    {
+        const Controller::Lane lane { slot, key };
+        drawLanes (&lane);
+    };
 
     // With a range picked, holding a fade draws it across those bars on the guitar's volume.
     for (auto* button : { &fadeInButton, &fadeOutButton })
@@ -1141,6 +1279,8 @@ void PerformScreen::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     grid.rebuild();
     refresh();
+    if (drawing)
+        curves.refresh();
 
     // Takes kept from going round a loop are pointed out, the first time they appear.
     int count = 0;
@@ -1158,13 +1298,49 @@ void PerformScreen::setEditing (bool shouldEdit)
     editing = shouldEdit;
     if (editing)
     {
+        drawing = false;
+        curves.setVisible (false);
         editedSlot.setSlot (juce::jmax (0, controller.liveSlot()));
         editor.refresh();
     }
     editor.setVisible (editing);
-    gridView.setVisible (! editing);
+    gridView.setVisible (! editing && ! drawing);
     refresh();
     resized();
+}
+
+void PerformScreen::setDrawing (bool shouldDraw)
+{
+    shouldDraw = shouldDraw && controller.hasRange();
+    if (shouldDraw == drawing)
+        return;
+    drawing = shouldDraw;
+    if (drawing)
+    {
+        editing = false;
+        editor.setVisible (false);
+        grid.setPickingCopy (false);
+        curves.refresh();
+        notify ("Draw sweeps, Line draws a line, Points moves points; < and > go to the next bars");
+    }
+    curves.setVisible (drawing);
+    gridView.setVisible (! drawing && ! editing);
+    refresh();
+    resized();
+}
+
+void PerformScreen::drawLanes (const Controller::Lane* lane)
+{
+    // With no range, the four bars the playhead is in: a phrase to start from.
+    if (! controller.hasRange() && controller.hasSong())
+    {
+        const double phrase = 4.0 * controller.song().beatsPerBar();
+        const double start = std::floor (juce::jmax (0.0, controller.position()) / phrase) * phrase;
+        controller.setRange ({ start, juce::jmin (controller.song().lengthBeats, start + phrase) });
+    }
+    setDrawing (true);
+    if (lane != nullptr)
+        curves.focus (*lane);
 }
 
 void PerformScreen::notify (const juce::String& message)
@@ -1181,6 +1357,48 @@ void PerformScreen::clearRange()
     grid.setSelectingSection (false);
     controller.setRange ({});
     refresh();
+}
+
+void PerformScreen::addTile()
+{
+    const auto& song = controller.song();
+    if (! controller.hasSong() || song.sections.empty())
+        return;
+
+    // A pad's worth, counted from where the last section starts: a last pad cut short is filled out first.
+    const double tile = grid.barsPerPad() * song.beatsPerBar();
+    const double from = song.sections.back().beat;
+    const double end = from + (std::floor ((song.lengthBeats - from) / tile + 1.0e-6) + 1.0) * tile;
+    const guitarrero::BeatRange added { song.lengthBeats, end };
+    if (! controller.setSongLength (end))
+    {
+        if (controller.isTakeRecording())
+            notify ("Not while a take records");
+        return;
+    }
+    notify ("Added " + barsOf (controller.song(), added) + ": tap again for more, Undo to take them back");
+}
+
+void PerformScreen::removeTile()
+{
+    const auto& pads = grid.padList();
+    if (! controller.hasSong() || pads.empty())
+        return;
+    const double end = pads.back().startBeat;
+    if (end < 1.0 - 1.0e-9)
+    {
+        notify ("A song keeps its first pad");
+        return;
+    }
+    const guitarrero::BeatRange removed { end, controller.song().lengthBeats };
+    const auto bars = barsOf (controller.song(), removed);
+    if (! controller.setSongLength (end))
+    {
+        if (controller.isTakeRecording())
+            notify ("Not while a take records");
+        return;
+    }
+    notify ("Took away " + bars + ": Undo brings them back");
 }
 
 void PerformScreen::giveRangeTo (int slot)
@@ -1486,6 +1704,7 @@ void PerformScreen::refresh()
     loopButton.setEnabled (controller.hasSong());
 
     rangeButton.setToggleState (controller.hasRange() || grid.isSelectingRange(), juce::dontSendNotification);
+    rangeColours.refresh();
     rangeButton.setButtonText (grid.isSelectingRange() ? "Pick 2" : "Range");
     rangeButton.setEnabled (controller.hasSong());
     sectionButton.setToggleState (grid.isSelectingSection(), juce::dontSendNotification);
@@ -1498,16 +1717,31 @@ void PerformScreen::refresh()
     fadeOutButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::out), juce::dontSendNotification);
     const bool showCommit = showFades && controller.hasTakesIn (controller.range());
     copyButton.setToggleState (grid.isPickingCopy(), juce::dontSendNotification);
-    if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != controller.hasRange()
-        || commitButton.isVisible() != showCommit || copyButton.isVisible() != showFades
+    curvesButton.setToggleState (drawing, juce::dontSendNotification);
+    if (drawing && ! controller.hasRange())
+        setDrawing (false);
+    // While drawing, the editor has its own way out, and the copy is placed on the pads.
+    const bool showRangeTools = showFades && ! drawing;
+
+    // Over the pads: the range's colours and a way to let go of it, top right; the tiles
+    // that add and take away bars, bottom right.
+    const bool showColours = showRangeTools && ! editing;
+    const bool showTiles = controller.hasSong() && ! drawing && ! editing;
+    if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != showColours
+        || commitButton.isVisible() != showCommit || copyButton.isVisible() != showRangeTools
+        || curvesButton.isVisible() != showRangeTools || addTileButton.isVisible() != showTiles
         || sectionNameButton.isVisible() != (selectedSection() >= 0))
     {
         sectionNameButton.setVisible (selectedSection() >= 0);
         fadeInButton.setVisible (showFades);
         fadeOutButton.setVisible (showFades);
         commitButton.setVisible (showCommit);
-        copyButton.setVisible (showFades);
-        clearRangeButton.setVisible (controller.hasRange());
+        copyButton.setVisible (showRangeTools);
+        curvesButton.setVisible (showRangeTools);
+        clearRangeButton.setVisible (showColours);
+        rangeColours.setVisible (showColours);
+        addTileButton.setVisible (showTiles);
+        removeTileButton.setVisible (showTiles);
         if (! showFades)
             grid.setPickingCopy (false);
         resized();
@@ -1523,10 +1757,12 @@ void PerformScreen::refresh()
         }
     }
 
-    previousButton.setEnabled (index > 0);
-    nextButton.setEnabled (index >= 0 && index + 1 < count);
-    zoomOutButton.setEnabled (grid.canZoom (-1) && ! editing);
-    zoomInButton.setEnabled (grid.canZoom (1) && ! editing);
+    previousButton.setEnabled (drawing || index > 0);
+    nextButton.setEnabled (drawing || (index >= 0 && index + 1 < count));
+    zoomOutButton.setEnabled (grid.canZoom (-1) && ! editing && ! drawing);
+    zoomInButton.setEnabled (grid.canZoom (1) && ! editing && ! drawing);
+    addTileButton.setEnabled (! controller.isTakeRecording());
+    removeTileButton.setEnabled (! controller.isTakeRecording() && grid.padList().size() > 1);
     editButton.setToggleState (editing, juce::dontSendNotification);
     modeSwitch.setSelected (controller.mode() == Controller::Mode::playback ? 1 : controller.mode() == Controller::Mode::live ? 2 : 0);
 
@@ -1552,6 +1788,8 @@ void PerformScreen::refresh()
 void PerformScreen::tick()
 {
     grid.tick();
+    if (drawing)
+        curves.tick();
     modStrip.tick();
     if (copyButton.getToggleState() != grid.isPickingCopy())
         copyButton.setToggleState (grid.isPickingCopy(), juce::dontSendNotification);
@@ -1605,10 +1843,6 @@ void PerformScreen::resized()
     // Header: previous/next, title and status, then mode and meters.
     auto top = area.removeFromTop (52);
     const int controlHeight = ui::muteHeight;
-    previousButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
-    top.removeFromLeft (4);
-    nextButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
-    top.removeFromLeft (12);
 
     top.removeFromRight (ui::cornerWidth);      // the mute button's corner
     auto meters = top.removeFromRight (56).withHeight (controlHeight).reduced (0, 9);
@@ -1618,9 +1852,22 @@ void PerformScreen::resized()
     modeSwitch.setBounds (top.removeFromRight (234).withHeight (controlHeight));
     top.removeFromRight (12);
 
-    // On a phone, the range's buttons need the room the zoom has: it steps aside while they are up.
-    const int rangeWidth = 70 + 12 + (sectionButton.isVisible() ? 74 : 0) + (clearRangeButton.isVisible() ? 34 : 0) + (copyButton.isVisible() ? 68 : 0);
-    const bool zoomFits = top.getWidth() - rangeWidth >= 34 + 4 + 34 + 12;
+    // On a phone, the range's buttons need the room the zoom has: it steps aside while they are up,
+    // and so do previous and next while the range has its copy and curves to offer. Drawing, they
+    // step through the song a phrase at a time, and stay.
+    const int rangeWidth = 70 + 12 + (sectionButton.isVisible() ? 74 : 0) + (copyButton.isVisible() ? 68 : 0) + (curvesButton.isVisible() ? 80 : 0);
+    constexpr int stepWidth = 38 + 4 + 38 + 12;
+    const bool stepFits = drawing || top.getWidth() - rangeWidth >= stepWidth;
+    previousButton.setVisible (stepFits);
+    nextButton.setVisible (stepFits);
+    if (stepFits)
+    {
+        previousButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
+        top.removeFromLeft (4);
+        nextButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
+        top.removeFromLeft (12);
+    }
+    const bool zoomFits = ! drawing && top.getWidth() - rangeWidth >= 34 + 4 + 34 + 12;
     zoomInButton.setVisible (zoomFits);
     zoomOutButton.setVisible (zoomFits);
     if (zoomFits)
@@ -1630,14 +1877,14 @@ void PerformScreen::resized()
         zoomOutButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
         top.removeFromRight (12);
     }
+    if (curvesButton.isVisible())
+    {
+        curvesButton.setBounds (top.removeFromRight (76).withHeight (controlHeight));
+        top.removeFromRight (4);
+    }
     if (copyButton.isVisible())
     {
         copyButton.setBounds (top.removeFromRight (64).withHeight (controlHeight));
-        top.removeFromRight (4);
-    }
-    if (clearRangeButton.isVisible())
-    {
-        clearRangeButton.setBounds (top.removeFromRight (30).withHeight (controlHeight));
         top.removeFromRight (4);
     }
     rangeButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
@@ -1702,7 +1949,39 @@ void PerformScreen::resized()
 
     modStrip.setBounds (area.removeFromRight (44));
     area.removeFromRight (theme::gap + 2);
-    gridView.setBounds (area);
-    grid.fitToView();
     editor.setBounds (area);
+    curves.setBounds (area);
+
+    // The tiles sit under the pads at the right, a column wide as the pads are.
+    auto padArea = area;
+    if (addTileButton.isVisible())
+    {
+        int columns = 16;
+        while (columns > 4 && (float) area.getWidth() / (float) columns < 34.0f)
+            columns /= 2;
+        const int columnWidth = area.getWidth() / columns;
+        auto strip = padArea.removeFromBottom (juce::jlimit (30, 40, columnWidth * 3 / 4));
+        padArea.removeFromBottom (theme::gap / 2);
+        addTileButton.setBounds (strip.removeFromRight (columnWidth));
+        removeTileButton.setBounds (strip.removeFromRight (columnWidth));
+    }
+    gridView.setBounds (padArea);
+    grid.fitToView();
+
+    // The range's colours and Clear range float top right over the pads, which make room
+    // below them only when they would be covered.
+    if (rangeColours.isVisible())
+    {
+        const auto colours = RangeColours::sizeFor (padArea.getHeight() < 320 ? 14 : 18);
+        auto row = padArea.withHeight (colours.getHeight());
+        clearRangeButton.setBounds (row.removeFromRight (juce::jmax (64, colours.getHeight())));
+        row.removeFromRight (theme::gap);
+        rangeColours.setBounds (row.removeFromRight (colours.getWidth()));
+        if (grid.padsTop() < (float) (colours.getHeight() + theme::gap))
+        {
+            padArea.removeFromTop (colours.getHeight() + theme::gap);
+            gridView.setBounds (padArea);
+            grid.fitToView();
+        }
+    }
 }

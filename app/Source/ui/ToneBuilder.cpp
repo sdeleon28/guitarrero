@@ -597,6 +597,11 @@ private:
             menu.addItem (2002, "Swing both ways around the setting");
             menu.addItem (2003, "Turn the range round");
         }
+        if (owner.host.canDrawInSong())
+        {
+            menu.addSectionHeader ("This song");
+            menu.addItem (3001, "Draw in this song", true, owner.host.isAutomated (key));
+        }
         if (macros > 0)
         {
             const int current = owner.host.macroFor (key);
@@ -637,6 +642,11 @@ private:
                     else
                         guitarrero::setRouteRange (t, ref, to, from);
                 });
+            else if (result == 3001)
+            {
+                builder.host.drawInSong (key);
+                return;
+            }
             else if (result == 2001)
                 builder.host.edit ([&key, moved] (guitarrero::Tone& t)
                 {

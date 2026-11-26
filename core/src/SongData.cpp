@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include "JsonUtil.h"
+#include "guitarrero/Block.h"
 
 namespace guitarrero
 {
@@ -206,7 +208,29 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
                 if (const auto name = jsonutil::stringOr (item, "name"); ! name.empty())
                     d.sectionNames[jsonutil::numberOr (item, "beat", 0.0)] = name;
 
-    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems", "sectionNames" });
+
+    // The structure laid out here, kept only when it covers the song from its first beat.
+    if (const auto structure = doc.find ("structure"); structure != doc.end() && structure->is_object())
+    {
+        SongStructure laid;
+        laid.lengthBeats = jsonutil::numberOr (*structure, "lengthBeats", 0.0);
+        if (const auto sections = structure->find ("sections"); sections != structure->end() && sections->is_array())
+            for (const auto& item : *sections)
+                if (item.is_object())
+                    laid.sections.push_back ({ jsonutil::stringOr (item, "name"),
+                                               std::max (0.0, jsonutil::numberOr (item, "beat", 0.0)),
+                                               parseColour (jsonutil::stringOr (item, "color")) });
+        std::stable_sort (laid.sections.begin(), laid.sections.end(),
+                          [] (const Section& a, const Section& b) { return a.beat < b.beat; });
+        if (! laid.sections.empty() && laid.lengthBeats > 0.0)
+        {
+            laid.sections.front().beat = 0.0;
+            setLength (laid, laid.lengthBeats);
+            d.structure = std::move (laid);
+        }
+    }
+
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems", "sectionNames", "structure" });
     data = std::move (d);
     return true;
 }
@@ -265,6 +289,13 @@ std::string toJson (const SongUserData& data)
         for (const auto& [beat, name] : data.sectionNames)
             names.push_back ({ { "beat", beat }, { "name", name } });
         doc["sectionNames"] = std::move (names);
+    }
+    if (data.structure.has_value())
+    {
+        Json sections = Json::array();
+        for (const auto& section : data.structure->sections)
+            sections.push_back ({ { "name", section.name }, { "beat", section.beat }, { "color", colourToString (section.colour) } });
+        doc["structure"] = { { "lengthBeats", data.structure->lengthBeats }, { "sections", std::move (sections) } };
     }
 
     return jsonutil::write (doc);
@@ -537,6 +568,102 @@ std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>&
     return out;
 }
 
+const std::vector<std::uint32_t>& sectionPalette()
+{
+    static const std::vector<std::uint32_t> colours {
+        0x545452, 0x7a7a7a, 0xc8c8c8, 0x8688aa, 0xa27840, 0xc69e6e, 0x5660c6, 0x848ae0, 0x9448ca,
+        0xd8386e, 0xd82e22, 0xfe5604, 0xd89c0e, 0x729812, 0x009c44, 0x00a692, 0x0098d6, 0xbc76f0,
+        0xe0668e, 0xec6054, 0xfe823c, 0xe4b64c, 0xa0c04a, 0x3eb860, 0x42d2b6, 0x44c8fe, 0xd0b8da,
+    };
+    return colours;
+}
+
+SongStructure structureOf (const Song& song, const SongUserData& data)
+{
+    if (data.structure.has_value())
+        return *data.structure;
+    return { song.lengthBeats, song.sections };
+}
+
+Song withStructure (Song song, const SongUserData& data)
+{
+    if (data.structure.has_value())
+    {
+        song.lengthBeats = data.structure->lengthBeats;
+        song.sections = data.structure->sections;
+    }
+    return song;
+}
+
+namespace
+{
+    constexpr double sameBeat = 1.0e-6;
+
+    /// The section a beat falls in.
+    size_t sectionIndexAt (const SongStructure& structure, double beat)
+    {
+        size_t index = 0;
+        for (size_t i = 1; i < structure.sections.size(); ++i)
+            if (structure.sections[i].beat <= beat + sameBeat)
+                index = i;
+        return index;
+    }
+}
+
+void colourStretch (SongStructure& structure, BeatRange range, std::uint32_t colour)
+{
+    range.start = std::clamp (range.start, 0.0, structure.lengthBeats);
+    range.end = std::clamp (range.end, range.start, structure.lengthBeats);
+    if (range.isEmpty() || structure.sections.empty())
+        return;
+
+    // The section a cut falls in goes on on the other side of it, under the same name.
+    const auto cut = [&structure] (double beat)
+    {
+        if (beat >= structure.lengthBeats - sameBeat)
+            return;
+        const size_t index = sectionIndexAt (structure, beat);
+        if (std::abs (structure.sections[index].beat - beat) <= sameBeat)
+            return;
+        auto piece = structure.sections[index];
+        piece.beat = beat;
+        structure.sections.insert (structure.sections.begin() + (std::ptrdiff_t) index + 1, piece);
+    };
+    cut (range.end);
+    cut (range.start);
+
+    for (auto& section : structure.sections)
+        if (section.beat >= range.start - sameBeat && section.beat < range.end - sameBeat)
+            section.colour = colour;
+
+    // Where the stretch now meets the same section, there is no cut any more.
+    const auto heal = [&structure] (double beat)
+    {
+        for (size_t i = 1; i < structure.sections.size(); ++i)
+            if (std::abs (structure.sections[i].beat - beat) <= sameBeat)
+            {
+                const auto& before = structure.sections[i - 1];
+                if (before.name == structure.sections[i].name && before.colour == structure.sections[i].colour)
+                    structure.sections.erase (structure.sections.begin() + (std::ptrdiff_t) i);
+                return;
+            }
+    };
+    heal (range.end);
+    heal (range.start);
+}
+
+void setLength (SongStructure& structure, double lengthBeats)
+{
+    structure.lengthBeats = std::max (1.0, lengthBeats);
+    if (structure.sections.empty())
+        structure.sections.push_back ({});
+    structure.sections.front().beat = 0.0;
+    structure.sections.erase (std::remove_if (structure.sections.begin() + 1, structure.sections.end(),
+                                              [&structure] (const Section& section)
+                                              { return section.beat >= structure.lengthBeats - sameBeat; }),
+                              structure.sections.end());
+}
+
 std::vector<AutomationPoint> fadeStretch (const std::vector<AutomationPoint>& existing, BeatRange range, float from, float to)
 {
     if (range.isEmpty())
@@ -643,6 +770,256 @@ void renameSection (const Song& song, SongUserData& data, int index, const std::
         data.sectionNames.erase (section.beat);
     else
         data.sectionNames[section.beat] = name;
+}
+
+// --- Drawing automation -----------------------------------------------------------
+
+float valueArrivingAt (const std::vector<AutomationPoint>& points, double beat, float base, bool stepped) noexcept
+{
+    if (! stepped)
+        return valueArriving (points, beat, base);
+    const auto atOrAfter = std::lower_bound (points.begin(), points.end(), beat,
+                                             [] (const AutomationPoint& p, double b) { return p.beat < b; });
+    return atOrAfter == points.begin() ? base : (atOrAfter - 1)->value;
+}
+
+std::vector<AutomationPoint> writeStretch (const std::vector<AutomationPoint>& existing, BeatRange range,
+                                          std::vector<AutomationPoint> drawn, float base, bool stepped)
+{
+    if (range.isEmpty() || drawn.empty())
+        return existing;
+
+    const double start = std::max (0.0, range.start), end = std::max (start, range.end);
+    for (auto& p : drawn)
+    {
+        p.beat = std::clamp (p.beat, start, end);
+        p.value = std::clamp (p.value, 0.0f, 1.0f);
+    }
+    std::stable_sort (drawn.begin(), drawn.end(), [] (const AutomationPoint& a, const AutomationPoint& b) { return a.beat < b.beat; });
+
+    // Whatever led up to the stretch arrives as it did, then jumps to the drawn line;
+    // at its end the lane jumps back to what it did there before.
+    std::vector<AutomationPoint> out;
+    for (const auto& p : existing)
+        if (p.beat < start)
+            out.push_back (p);
+    out.push_back ({ start, valueArrivingAt (existing, start, base, stepped) });
+    if (drawn.front().beat > start)
+        out.push_back ({ start, drawn.front().value });
+    out.insert (out.end(), drawn.begin(), drawn.end());
+    if (drawn.back().beat < end)
+        out.push_back ({ end, drawn.back().value });
+    out.push_back ({ end, valueAt (existing, end, base, stepped) });
+    holdBaseUpToFirstPoint (out, existing, end, base);
+    for (const auto& p : existing)
+        if (p.beat > end)
+            out.push_back (p);
+
+    // Of several drawn points on one beat the first and last are kept, which is a jump.
+    tidy (out);
+    dropRedundantPoints (out, base);
+    return out;
+}
+
+std::vector<AutomationPoint> resetStretch (const std::vector<AutomationPoint>& existing, BeatRange range,
+                                          float base, bool stepped)
+{
+    if (range.isEmpty())
+        return existing;
+    const float arriving = valueArrivingAt (existing, std::max (0.0, range.start), base, stepped);
+    return writeStretch (existing, range, { { range.start, arriving } }, base, stepped);
+}
+
+namespace
+{
+    /// Drops the points of a gliding line that stay within tolerance of the straight
+    /// line between the ones either side of them (Ramer-Douglas-Peucker, measured in value).
+    std::vector<AutomationPoint> simplified (const std::vector<AutomationPoint>& line, float tolerance)
+    {
+        if (line.size() < 3)
+            return line;
+        std::vector<bool> keep (line.size(), false);
+        keep.front() = keep.back() = true;
+
+        std::vector<std::pair<size_t, size_t>> spans { { 0, line.size() - 1 } };
+        while (! spans.empty())
+        {
+            const auto [a, b] = spans.back();
+            spans.pop_back();
+            float furthest = 0.0f;
+            size_t at = a;
+            for (size_t i = a + 1; i < b; ++i)
+            {
+                const double span = line[b].beat - line[a].beat;
+                const double t = span > 0.0 ? (line[i].beat - line[a].beat) / span : 0.0;
+                const float onLine = line[a].value + (float) t * (line[b].value - line[a].value);
+                const float off = std::fabs (line[i].value - onLine);
+                if (off > furthest)
+                {
+                    furthest = off;
+                    at = i;
+                }
+            }
+            if (furthest > tolerance)
+            {
+                keep[at] = true;
+                spans.push_back ({ a, at });
+                spans.push_back ({ at, b });
+            }
+        }
+
+        std::vector<AutomationPoint> out;
+        for (size_t i = 0; i < line.size(); ++i)
+            if (keep[i])
+                out.push_back (line[i]);
+        return out;
+    }
+}
+
+DrawnStretch drawnStretch (const std::vector<AutomationPoint>& stroke, BeatRange within, double grid, int steps)
+{
+    if (stroke.empty() || within.isEmpty())
+        return {};
+
+    // With no grid the stroke is gathered into fine cells, then thinned out.
+    constexpr double fineCell = 1.0 / 32.0;
+    const bool free = grid <= 0.0;
+    const double cell = free ? fineCell : grid;
+    const double length = within.end - within.start;
+    const int numCells = std::max (1, (int) std::ceil (length / cell - 1.0e-9));
+    const auto cellOf = [&] (double beat) { return std::clamp ((int) std::floor ((beat - within.start) / cell + 1.0e-9), 0, numCells - 1); };
+    const auto cellStart = [&] (int k) { return within.start + k * cell; };
+
+    // The last value the stroke had in each cell it touched.
+    std::map<int, float> touched;
+    for (const auto& p : stroke)
+        touched[cellOf (p.beat)] = std::clamp (p.value, 0.0f, 1.0f);
+
+    // Cells skipped over by a quick stroke take a value on the way between their neighbours.
+    const int first = touched.begin()->first, last = touched.rbegin()->first;
+    std::vector<float> values ((size_t) (last - first + 1));
+    for (auto it = touched.begin(); it != touched.end(); ++it)
+    {
+        values[(size_t) (it->first - first)] = it->second;
+        const auto next = std::next (it);
+        if (next == touched.end())
+            break;
+        for (int k = it->first + 1; k < next->first; ++k)
+        {
+            const float t = (float) (k - it->first) / (float) (next->first - it->first);
+            values[(size_t) (k - first)] = it->second + t * (next->second - it->second);
+        }
+    }
+
+    DrawnStretch drawn;
+    drawn.stretch = { cellStart (first), std::min (within.end, cellStart (last + 1)) };
+
+    if (steps >= 2)
+    {
+        // A choice holds across its cells, and the lane jumps from one to the next.
+        float previous = -1.0f;
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            const float v = stepValue (stepOf (values[i], steps), steps);
+            const double at = cellStart (first + (int) i);
+            if (previous >= 0.0f && v != previous)
+                drawn.points.push_back ({ at, previous });
+            if (v != previous)
+                drawn.points.push_back ({ at, v });
+            previous = v;
+        }
+        drawn.points.push_back ({ drawn.stretch.end, previous });
+        return drawn;
+    }
+
+    for (size_t i = 0; i < values.size(); ++i)
+        drawn.points.push_back ({ cellStart (first + (int) i), values[i] });
+    drawn.points.push_back ({ drawn.stretch.end, values.back() });
+    if (free)
+        drawn.points = simplified (drawn.points, 0.01f);
+    return drawn;
+}
+
+int addPoint (std::vector<AutomationPoint>& points, double beat, float base, bool stepped, BeatRange keep)
+{
+    beat = std::max (0.0, beat);
+
+    // Pins the lane at a beat without changing how it sounds.
+    const auto pin = [&] (double at)
+    {
+        if (points.empty())
+        {
+            points.push_back ({ at, base });
+            return;
+        }
+        for (const auto& p : points)
+            if (p.beat == at)
+                return;
+        if (at < points.front().beat)
+        {
+            // Before the first point the lane holds base and jumps there; it still must.
+            const auto firstBeat = points.front().beat;
+            std::vector<AutomationPoint> out { { at, base }, { firstBeat, base } };
+            out.insert (out.end(), points.begin(), points.end());
+            points = std::move (out);
+            tidy (points);
+            return;
+        }
+        const AutomationPoint added { at, valueAt (points, at, base, stepped) };
+        points.insert (std::upper_bound (points.begin(), points.end(), at,
+                                         [] (double b, const AutomationPoint& p) { return b < p.beat; }), added);
+    };
+
+    if (! keep.isEmpty())
+    {
+        pin (std::max (0.0, keep.start));
+        pin (std::max (0.0, keep.end));
+    }
+    pin (beat);
+
+    for (size_t i = 0; i < points.size(); ++i)
+        if (points[i].beat == beat)
+            return (int) i;
+    return -1;
+}
+
+void movePoint (std::vector<AutomationPoint>& points, int index, double beat, float value)
+{
+    if (index < 0 || index >= (int) points.size())
+        return;
+    const auto i = (size_t) index;
+    double lowest = 0.0, highest = beat;
+    if (i > 0)
+        lowest = points[i - 1].beat;
+    if (i + 1 < points.size())
+        highest = points[i + 1].beat;
+    points[i].beat = std::clamp (beat, lowest, std::max (lowest, highest));
+    points[i].value = std::clamp (value, 0.0f, 1.0f);
+}
+
+void shiftSegment (std::vector<AutomationPoint>& points, int index, float delta)
+{
+    if (index < 0 || index + 1 >= (int) points.size())
+        return;
+    // Both ends move by the same amount, as far as the nearer of them can go.
+    auto& a = points[(size_t) index];
+    auto& b = points[(size_t) index + 1];
+    delta = std::clamp (delta, -std::min (a.value, b.value), 1.0f - std::max (a.value, b.value));
+    a.value += delta;
+    b.value += delta;
+}
+
+bool movesWithin (const std::vector<AutomationPoint>& points, BeatRange range, float base, bool stepped) noexcept
+{
+    if (range.isEmpty() || points.empty())
+        return false;
+    const float atStart = valueAt (points, range.start, base, stepped);
+    if (! sameValue (atStart, valueArrivingAt (points, range.start, base, stepped)))
+        return true;
+    for (const auto& p : points)
+        if (p.beat > range.start && p.beat < range.end && ! sameValue (p.value, atStart))
+            return true;
+    return ! sameValue (valueArrivingAt (points, range.end, base, stepped), atStart);
 }
 
 } // namespace guitarrero

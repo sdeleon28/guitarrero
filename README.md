@@ -15,7 +15,15 @@ library of songs, setlists and tones in sync.
   play from it; while playing, a tap jumps there at the next bar line. A pad
   is as wide as it is long and names the tones heard in it, or Mute where
   the guitar is left silent. Tap Range, top right, and then the first and
-  last pad of a stretch to pick it (x, or holding Range, clears it); the pads outside it dim.
+  last pad of a stretch to pick it; the pads outside it dim. Hold Range, or
+  tap Clear range over the pads, to let go of it. While a range is picked,
+  Bitwig's colours sit top right over the pads, three rows of nine as GroupCtl
+  lights them on the Launchpad: tap one to colour the range, cutting the
+  sections at its ends (a piece cut off keeps its section's name). The + and -
+  tiles under the pads, bottom right, add a pad's worth of bars to the end of
+  the song, carrying on its last section, or take the last pad away; they stay
+  put to be tapped over and over. Both are kept in the song's `user.json`, so
+  re-importing the song leaves them, and both are undone like any edit.
   On the Mac, Shift-click a pad to pick the range from the last pad tapped
   to it, as in a file browser or a DAW.
   Option-click a pad to pick its whole section as the range.
@@ -47,6 +55,27 @@ library of songs, setlists and tones in sync.
   are there on coming back. U or Cmd-Z undoes, Ctrl-R or Cmd-Shift-Z redoes,
   each song with its own steps. Quitting with edits not saved asks first.
   Alt-Enter (or Ctrl-Cmd-F) toggles full screen.
+- **Curves.** Tap Curves, beside Copy, to draw the range's automation across
+  the whole width of the pads: four or eight bars at a time, on a grid of
+  beats down to sixteenths (or none), finer the more room there is. A chip
+  picks the lane: any control of any of the song's tones (+ lists them, the
+  tones playing in the range first and each tone's mod strip control at the
+  top), or the guitar's volume, where the fades and pad levels are drawn too.
+  Draw sweeps values across the cells the finger goes through, Line draws a
+  straight line (Shift keeps it level), and Points moves points one by one,
+  adds one with a tap, takes one away with a double tap, and moves the segment
+  between two up or down whole. A double tap elsewhere puts that cell back as it
+  was. Shape ramps a lane up or down across the range, holds it, puts it back
+  as it came in, or clears it. The lane goes back to what it did before at the
+  end of whatever was drawn; the tone's own setting is the dashed line, and
+  switches and note lengths step rather than glide. The reference take is drawn
+  faintly behind, the tones playing along the foot, and the stretches where the
+  lane's tone is not playing are dimmed (it still moves, and its tails ring).
+  Stopped, the control follows the finger to be heard; each gesture is one undo
+  step and is heard at once. < and > step the range through the song phrase by
+  phrase while drawing, and pads with a control drawn to move are marked with a
+  small wave. In the tone builder, hold a control and choose *Draw in this
+  song* to open its lane.
 - **Tones.** A song has up to four tones, lettered A to D. One guitar input
   feeds all of them. Drag a tone onto another letter to move it there (the
   two swap if both are taken), or Cmd-drag to put a copy of it there, a tone

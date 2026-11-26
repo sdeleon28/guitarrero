@@ -5,6 +5,7 @@
 #include "Library.h"
 #include "MainComponent.h"
 #include "SyncService.h"
+#include "ui/PerformScreen.h"
 #include "ui/ToneBuilder.h"
 
 class GuitarreroApplication final : public juce::JUCEApplication
@@ -62,7 +63,7 @@ public:
                 controller->reloadLibrary();
         });
 
-        // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>] [--range <from>-<to>]"
+        // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>] [--range <from>-<to>] [--curves [<slot>:<key>]]"
         // renders one screen to an image and exits; the range is in beats.
         if (snapshot)
         {
@@ -78,6 +79,26 @@ public:
                                    size.fromFirstOccurrenceOf ("x", false, true).getIntValue());
             }
             component.showScreen (MainComponent::screenNamed (valueOf ("--screen")));
+
+            // "--curves [<slot>:<key>]" shows the range's lanes on the play screen, with one in focus.
+            if (has ("--curves"))
+            {
+                std::function<void (juce::Component&)> visit = [&] (juce::Component& parent)
+                {
+                    for (auto* child : parent.getChildren())
+                    {
+                        if (auto* play = dynamic_cast<PerformScreen*> (child))
+                        {
+                            const auto lane = valueOf ("--curves");
+                            const Controller::Lane focused { lane.upToFirstOccurrenceOf (":", false, false).getIntValue(),
+                                                             lane.fromFirstOccurrenceOf (":", false, false).toStdString() };
+                            play->drawLanes (lane.contains (":") ? &focused : nullptr);
+                        }
+                        visit (*child);
+                    }
+                };
+                visit (component);
+            }
 
             // "--block <id>" opens that block in whichever tone builder is showing.
             if (has ("--block"))

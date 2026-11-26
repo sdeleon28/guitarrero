@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,15 @@ struct StemMix
     std::uint32_t colour = noColour;   // of its fader, when the player chose one over the song's own
 };
 
+/// The song laid out here rather than as it was imported: how long it is and its
+/// sections, coloured as the player coloured them. Bars added at its end belong to
+/// the last section.
+struct SongStructure
+{
+    double lengthBeats = 0.0;
+    std::vector<Section> sections;   // sorted, never empty, the first at beat 0
+};
+
 struct SongUserData
 {
     int programChange = 0;                       // the player's own, 1..127, or 0 for none
@@ -85,6 +95,7 @@ struct SongUserData
     std::vector<AutomationPoint> volume;         // the guitar's volume pedal; empty for full throughout
     std::map<std::string, StemMix> stems;        // keyed by stem file
     std::map<double, std::string> sectionNames;  // the player's names for sections, keyed by their beat
+    std::optional<SongStructure> structure;      // in place of the imported song's length and sections
     std::string extra;                           // unknown keys, kept for writing back
 
     /// The lane of a slot's parameter, or nullptr when it is not automated.
@@ -108,6 +119,28 @@ std::string sectionNameOf (const Song& song, const SongUserData& data, int index
 
 /// Gives a section the player's name; an empty name, or the imported one, goes back to the imported one.
 void renameSection (const Song& song, SongUserData& data, int index, const std::string& name);
+
+// --- Laying the song out ----------------------------------------------------------
+
+/// The colours a stretch of a song can be given: the 27 Bitwig gives markers and
+/// tracks, which GroupCtl lights the Launchpad with, in the order Bitwig's picker
+/// lays them out, three rows of nine.
+const std::vector<std::uint32_t>& sectionPalette();
+
+/// The song's structure: the player's, or else the one it was imported with.
+SongStructure structureOf (const Song& song, const SongUserData& data);
+
+/// The song as the player laid it out: its length and sections from data's structure, when it has one.
+Song withStructure (Song song, const SongUserData& data);
+
+/// Gives a stretch a colour. A section cut by its start or end goes on either side
+/// with its own name, and only its colour changes inside the stretch; a cut that
+/// leaves the same section on both sides is healed.
+void colourStretch (SongStructure& structure, BeatRange range, std::uint32_t colour);
+
+/// Makes the song longer, its last section going on, or shorter, the sections
+/// that start past the new end going. Never shorter than a beat.
+void setLength (SongStructure& structure, double lengthBeats);
 
 // --- Reading automation -------------------------------------------------------
 
@@ -191,5 +224,57 @@ bool fadesAcross (const std::vector<AutomationPoint>& points, BeatRange range, f
 /// range.end the lane returns to the value it had there before the pass.
 std::vector<AutomationPoint> commitLanePass (const std::vector<AutomationPoint>& existing, BeatRange range,
                                              const std::vector<AutomationPoint>& performed, float base, bool isSwitch);
+
+// --- Drawing automation ---------------------------------------------------------
+
+/// The value a lane arrives at a beat with: where it jumps on the beat, the value
+/// before the jump. base before the first point. A stepped lane holds each point's
+/// value up to the next.
+float valueArrivingAt (const std::vector<AutomationPoint>& points, double beat, float base, bool stepped) noexcept;
+
+/// Puts a drawn line in place of a stretch of a lane: from range.start the lane
+/// follows the drawn points (holding the first from the start of the stretch and
+/// the last to its end), and at range.end it goes back to what it did there before.
+/// What leads up to the stretch arrives as it did. Points that change nothing are
+/// dropped, so a lane drawn back to the tone's own value everywhere is left empty.
+std::vector<AutomationPoint> writeStretch (const std::vector<AutomationPoint>& existing, BeatRange range,
+                                          std::vector<AutomationPoint> drawn, float base, bool stepped);
+
+/// A stretch of a lane put back to what it arrived with: the value it had coming
+/// into range.start is held across it, and after it the lane does as it did.
+std::vector<AutomationPoint> resetStretch (const std::vector<AutomationPoint>& existing, BeatRange range,
+                                          float base, bool stepped);
+
+/// What a finger drew across a lane, as the stretch it covers and the points that
+/// go there (see writeStretch).
+struct DrawnStretch
+{
+    BeatRange stretch;
+    std::vector<AutomationPoint> points;
+};
+
+/// Turns a stroke, the (beat, value) positions a finger went through in the order it
+/// went, into points on a grid of cells starting at within.start: each cell the stroke
+/// touched takes the last value it had there, cells it skipped over take a value on
+/// the way between their neighbours, and the stretch runs from the first cell touched
+/// to the end of the last. Cells glide from one to the next. With steps (2 for an
+/// on/off switch, more for a control that is one of a few choices) each value is the
+/// nearest choice and the lane steps from one to the next. With no grid the stroke is
+/// followed closely, with as few points as keep within a hundredth of it.
+DrawnStretch drawnStretch (const std::vector<AutomationPoint>& stroke, BeatRange within, double grid, int steps);
+
+/// Adds a point on a lane where it already passes at a beat, so the lane sounds the
+/// same, along with points at the edges of keep, so that moving the new point later
+/// changes nothing outside keep. Returns the index of the point at the beat.
+int addPoint (std::vector<AutomationPoint>& points, double beat, float base, bool stepped, BeatRange keep);
+
+/// Moves a point to another beat and value, not past the points either side of it.
+void movePoint (std::vector<AutomationPoint>& points, int index, double beat, float value);
+
+/// Moves the two ends of the segment that starts at a point up or down together.
+void shiftSegment (std::vector<AutomationPoint>& points, int index, float delta);
+
+/// Whether a lane moves anywhere in a stretch, a jump at its start included.
+bool movesWithin (const std::vector<AutomationPoint>& points, BeatRange range, float base, bool stepped) noexcept;
 
 } // namespace guitarrero

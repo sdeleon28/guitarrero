@@ -31,6 +31,10 @@ public:
     /// Whether a control is automated by the song, which the builder marks.
     virtual bool isAutomated (const std::string& /*key*/) const { return false; }
 
+    /// Whether a control's lane can be drawn in a song from the builder, and drawing it.
+    virtual bool canDrawInSong() const { return false; }
+    virtual void drawInSong (const std::string& /*key*/) {}
+
     /// The one control of the tone that the mod strip and an expression pedal
     /// move. A host that has no use for it leaves these alone.
     virtual bool supportsMod() const { return false; }

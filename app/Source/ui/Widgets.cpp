@@ -1,5 +1,7 @@
 #include "Widgets.h"
 
+#include "guitarrero/TakePeaks.h"
+
 // --- HoldButton ------------------------------------------------------------------
 
 HoldButton::HoldButton()
@@ -790,4 +792,27 @@ juce::Rectangle<int> ui::safeArea (const juce::Component& component)
 juce::String ui::percent (float value)
 {
     return juce::String (juce::roundToInt (value * 100.0f));
+}
+
+void ui::drawTakeWave (juce::Graphics& g, const guitarrero::TakePeaks& wave, double originBeat, double bpm,
+                       juce::Rectangle<float> area, double startBeat, double endBeat, juce::Colour colour)
+{
+    if (bpm <= 0.0 || endBeat <= startBeat || area.getWidth() < 2.0f)
+        return;
+
+    const double framesPerBeat = wave.sampleRate() * 60.0 / bpm;
+    const int columns = (int) area.getWidth();
+    const double beatsPerColumn = (endBeat - startBeat) / columns;
+    const float middle = area.getCentreY(), half = area.getHeight() * 0.5f;
+    g.setColour (colour);
+    for (int x = 0; x < columns; ++x)
+    {
+        const double from = startBeat + x * beatsPerColumn - originBeat;
+        const float peak = wave.peakBetween ((std::int64_t) (from * framesPerBeat), (std::int64_t) ((from + beatsPerColumn) * framesPerBeat));
+        if (peak <= 1.0e-4f)
+            continue;
+        const float height = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak) + 54.0f) / 54.0f) * half;
+        if (height >= 0.5f)
+            g.fillRect (area.getX() + (float) x, middle - height, 1.0f, height * 2.0f);
+    }
 }
