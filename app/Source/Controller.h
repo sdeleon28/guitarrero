@@ -336,7 +336,7 @@ public:
 
     // --- program change -----------------------------------------------------------
 
-    /// Launches the song a program change asks for, or stops on program 0.
+    /// Launches the song a program change asks for; program 0 is ignored.
     /// Called on the MIDI thread; does no file access and waits for nothing.
     void handleProgramChange (int channel, int program);
 

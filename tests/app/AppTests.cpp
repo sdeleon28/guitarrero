@@ -1056,16 +1056,17 @@ TEST_CASE ("Controller: a program change launches its song from the MIDI thread"
     CHECK (controller.position() > 0.0);
     CHECK_NEAR (controller.position(), 0.4, 0.15);   // 0.7 s played, 0.5 s of it count-in, at 2 beats a second
 
-    // Program 0 stops; a program nobody answers to does nothing.
-    std::thread stopper ([&controller] { controller.handleProgramChange (1, 0); });
-    stopper.join();
+    // Program 0 and a program nobody answers to do nothing: the song plays on.
+    std::thread zero ([&controller] { controller.handleProgramChange (1, 0); });
+    zero.join();
     runAudio (*rig.host, 0.1);
-    CHECK (! controller.isPlaying());
+    CHECK (controller.isPlaying());
+    CHECK (controller.song().id == "song-2");
 
     std::thread stray ([&controller] { controller.handleProgramChange (1, 99); });
     stray.join();
     runAudio (*rig.host, 0.1);
-    CHECK (! controller.isPlaying());
+    CHECK (controller.isPlaying());
     CHECK (controller.song().id == "song-2");
 }
 

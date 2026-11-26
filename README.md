@@ -152,7 +152,7 @@ library of songs, setlists and tones in sync.
   synced; on the Mac the file is shown in the Finder.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
-  in the app), program 0 stops. With the
+  in the app); program 0 is ignored. With the
   band's click on a spare input, the app measures how late (or early) a
   program change arrives against the click's own grid: move it by that much
   in the master session, or let the app start the song that far in.

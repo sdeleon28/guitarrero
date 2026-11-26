@@ -1592,13 +1592,8 @@ void Controller::handleProgramChange (int channel, int program)
     if (! guitarrero::listensToChannel (channelMask.load(), channel))
         return;
 
+    // Program 0 launches nothing, and stops nothing either: the song plays on.
     auto& session = host.session();
-    if (program == 0)
-    {
-        session.transport().stop();
-        return;
-    }
-
     std::shared_ptr<const LaunchList> list;
     {
         const juce::ScopedLock sl (launchLock);
