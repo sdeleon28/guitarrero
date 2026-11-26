@@ -217,6 +217,7 @@ private:
 
     /// Shows a line in place of the status for a few seconds.
     void notify (const juce::String& message);
+    void clearRange();
     void giveRangeTo (int slot);
 
     /// Held with a range picked: fades the guitar that way across it, or, if it
@@ -247,7 +248,8 @@ private:
     /// With the range on a whole section, its name, top left; tapped, it renames the section.
     juce::TextButton sectionNameButton;
     int selectedSection() const;
-    juce::TextButton rangeButton { "Range" }, clearRangeButton { "x" };
+    HoldButton rangeButton;                     // tapped, picks a range; held, clears it
+    juce::TextButton clearRangeButton { "x" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;
     HoldButton fadeInButton, fadeOutButton;     // shown while a range is picked

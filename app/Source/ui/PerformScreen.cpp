@@ -982,7 +982,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     addAndMakeVisible (inputMeter);
     addAndMakeVisible (outputMeter);
 
-    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton, &rangeButton,
+    for (auto* button : { &previousButton, &nextButton, &playButton, &loopButton, &recordButton, static_cast<juce::TextButton*> (&rangeButton),
                           &zoomOutButton, &zoomInButton, &editButton, &mixButton })
         addAndMakeVisible (button);
     addChildComponent (clearRangeButton);
@@ -1043,17 +1043,20 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
             safe->refresh();
         });
     };
-    rangeButton.onClick = [this]
+    // Held with a range picked, Range clears it, as x does; a tap never does.
+    rangeButton.setButtonText ("Range");
+    rangeButton.canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange() && ! grid.isSelectingSection(); };
+    rangeButton.onTap = [this]
     {
         grid.setSelectingRange (! grid.isSelectingRange());
         refresh();
     };
-    clearRangeButton.onClick = [this]
+    rangeButton.onHold = [this]
     {
-        grid.setSelectingRange (false);
-        controller.setRange ({});
-        refresh();
+        clearRange();
+        notify ("Range cleared");
     };
+    clearRangeButton.onClick = [this] { clearRange(); };
     loopButton.onClick = [this]
     {
         if (! controller.hasRange())
@@ -1170,6 +1173,14 @@ void PerformScreen::notify (const juce::String& message)
     noticeUntil = juce::Time::getMillisecondCounter() + 3000;
     shownStatus = statusLine();
     repaint (headerArea);
+}
+
+void PerformScreen::clearRange()
+{
+    grid.setSelectingRange (false);
+    grid.setSelectingSection (false);
+    controller.setRange ({});
+    refresh();
 }
 
 void PerformScreen::giveRangeTo (int slot)

@@ -15,7 +15,7 @@ library of songs, setlists and tones in sync.
   play from it; while playing, a tap jumps there at the next bar line. A pad
   is as wide as it is long and names the tones heard in it, or Mute where
   the guitar is left silent. Tap Range, top right, and then the first and
-  last pad of a stretch to pick it (x clears it); the pads outside it dim.
+  last pad of a stretch to pick it (x, or holding Range, clears it); the pads outside it dim.
   On the Mac, Shift-click a pad to pick the range from the last pad tapped
   to it, as in a file browser or a DAW.
   Option-click a pad to pick its whole section as the range.
