@@ -59,6 +59,10 @@ public:
     bool isSelectingRange() const noexcept { return selectingRange; }
     std::function<void()> onRangeChosen;
 
+    /// While on, the next pad tapped picks its whole section as the range.
+    void setSelectingSection (bool shouldSelect);
+    bool isSelectingSection() const noexcept { return selectingSection; }
+
     /// While on, a press on a pad shows where a copy of the range would start, and
     /// follows the finger: letting go copies it there, letting go off the pads does
     /// nothing. Cmd-dragging a pad of the range does the same, carrying the range
@@ -120,6 +124,7 @@ private:
     float padWidth = 0.0f, padHeight = 0.0f;   // of a column, a full-length pad
 
     bool selectingRange = false;
+    bool selectingSection = false;
     int rangeAnchor = -1;
     double shiftAnchor = -1.0;      // the beat a Shift-click picks the range from: the last pad tapped
 
@@ -238,6 +243,10 @@ private:
     juce::TextButton previousButton { "<" }, nextButton { ">" };
     juce::TextButton playButton { "Play" }, loopButton { "Loop" }, recordButton { "Rec" };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" };
+    juce::TextButton sectionButton { "Section" };
+    /// With the range on a whole section, its name, top left; tapped, it renames the section.
+    juce::TextButton sectionNameButton;
+    int selectedSection() const;
     juce::TextButton rangeButton { "Range" }, clearRangeButton { "x" };
     juce::TextButton editButton { "Edit" }, mixButton { "Mix" };
     std::array<HoldButton, (size_t) guitarrero::ToneRack::numSlots> slotButtons;

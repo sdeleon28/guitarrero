@@ -778,3 +778,28 @@ TEST_CASE ("SongData: a stretch is copied onto another with its tones, automatio
     copyStretch (untouched, { 4.0, 4.0 }, 12.0, baseOf);
     CHECK (untouched.switches.size() == data.switches.size());
 }
+
+TEST_CASE ("SongData: the player's section names are kept, written and read back")
+{
+    Song song;
+    song.sections = { { "Intro", 0.0 }, { "Verse", 16.0 } };
+
+    SongUserData data;
+    CHECK (sectionNameOf (song, data, 1) == "Verse");
+
+    renameSection (song, data, 1, "Verse A");
+    CHECK (sectionNameOf (song, data, 1) == "Verse A");
+    CHECK (sectionNameOf (song, data, 0) == "Intro");
+
+    SongUserData again;
+    REQUIRE (parseSongUserData (toJson (data), again));
+    CHECK (sectionNameOf (song, again, 1) == "Verse A");
+
+    // Back to the imported name, nothing of the player's is left.
+    renameSection (song, data, 1, "");
+    CHECK (sectionNameOf (song, data, 1) == "Verse");
+    renameSection (song, data, 0, "Intro");
+    CHECK (data.sectionNames.empty());
+
+    CHECK (sectionNameOf (song, data, 5).empty());
+}

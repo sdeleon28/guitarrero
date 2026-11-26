@@ -84,6 +84,7 @@ struct SongUserData
     std::vector<AutomationLane> lanes;
     std::vector<AutomationPoint> volume;         // the guitar's volume pedal; empty for full throughout
     std::map<std::string, StemMix> stems;        // keyed by stem file
+    std::map<double, std::string> sectionNames;  // the player's names for sections, keyed by their beat
     std::string extra;                           // unknown keys, kept for writing back
 
     /// The lane of a slot's parameter, or nullptr when it is not automated.
@@ -101,6 +102,12 @@ std::string toJson (const SongUserData& data);
 /// else the one it was imported with; 0 when it has neither and so answers to
 /// its place in the setlist.
 int programChangeOf (const Song& song, const SongUserData& data) noexcept;
+
+/// A section's name: the player's, when they gave it one, or else the one it was imported with.
+std::string sectionNameOf (const Song& song, const SongUserData& data, int index);
+
+/// Gives a section the player's name; an empty name, or the imported one, goes back to the imported one.
+void renameSection (const Song& song, SongUserData& data, int index, const std::string& name);
 
 // --- Reading automation -------------------------------------------------------
 

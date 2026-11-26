@@ -9,9 +9,9 @@ namespace
 
     /// A section's name as shown. A song imported from Bitwig opens with the
     /// marker that names the song itself; on screen that stretch is the intro.
-    juce::String sectionLabel (const guitarrero::Song& song, int index)
+    juce::String sectionLabel (const guitarrero::Song& song, const guitarrero::SongUserData& data, int index)
     {
-        const auto& name = song.sections[(size_t) index].name;
+        const auto name = guitarrero::sectionNameOf (song, data, index);
         if (index == 0 && (name == song.title || name.empty()) && song.sections.size() > 1)
             return "Intro";
         return juce::String::fromUTF8 (name.c_str());
@@ -368,9 +368,20 @@ void PadGrid::flash (guitarrero::BeatRange range)
     repaint();
 }
 
+void PadGrid::setSelectingSection (bool shouldSelect)
+{
+    selectingSection = shouldSelect;
+    if (shouldSelect)
+        selectingRange = false;
+    rangeAnchor = -1;
+    repaint();
+}
+
 void PadGrid::setSelectingRange (bool shouldSelect)
 {
     selectingRange = shouldSelect;
+    if (shouldSelect)
+        selectingSection = false;
     rangeAnchor = -1;
     repaint();
 }
@@ -592,7 +603,7 @@ void PadGrid::paint (juce::Graphics& g)
         {
             g.setFont (theme::font (juce::jmin (11.0f, bounds.getHeight() * 0.3f), true));
             g.setColour (ink.withAlpha (0.9f));
-            g.drawText (sectionLabel (controller.song(), pad.section), bounds.reduced (4.0f, 3.0f), juce::Justification::topLeft, true);
+            g.drawText (sectionLabel (controller.song(), controller.songData(), pad.section), bounds.reduced (4.0f, 3.0f), juce::Justification::topLeft, true);
         }
         lastSection = pad.section;
 
@@ -741,13 +752,13 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    // Option-click picks the whole section the pad belongs to.
-    if (e.mods.isAltDown() && ! pickingCopy)
+    // Option-click, or a tap after Section, picks the whole section the pad belongs to.
+    if ((e.mods.isAltDown() || selectingSection) && ! pickingCopy)
     {
         const auto section = guitarrero::rangeOfSection (pads, index);
         shiftAnchor = section.start;
         controller.setRange (section);
-        selectingRange = false;
+        selectingRange = selectingSection = false;
         rangeAnchor = -1;
         repaint();
         if (onRangeChosen)
@@ -975,6 +986,12 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
                           &zoomOutButton, &zoomInButton, &editButton, &mixButton })
         addAndMakeVisible (button);
     addChildComponent (clearRangeButton);
+    // On a phone, with no Option key, Section then a pad picks that pad's section.
+    addChildComponent (sectionButton);
+    addChildComponent (sectionNameButton);
+   #if JUCE_IOS
+    sectionButton.setVisible (true);
+   #endif
 
     for (auto* button : { &previousButton, &nextButton, &zoomOutButton, &zoomInButton, &mixButton, &clearRangeButton })
         button->getProperties().set (buttonStyle::quiet, true);
@@ -1003,6 +1020,29 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
 
     // Range: tap it, then the first and last pad; tapped again while picking, it gives up.
     // x clears it. The loop goes round it, and only turns on and off.
+    sectionButton.onClick = [this]
+    {
+        grid.setSelectingSection (! grid.isSelectingSection());
+        refresh();
+    };
+    sectionNameButton.onClick = [this]
+    {
+        const int index = selectedSection();
+        if (index < 0)
+            return;
+        juce::Component::SafePointer<PerformScreen> safe (this);
+        ui::askForText ("Rename section", sectionLabel (controller.song(), controller.songData(), index),
+                        [safe, index] (juce::String name)
+        {
+            if (safe == nullptr)
+                return;
+            auto& c = safe->controller;
+            c.editSongData ([&] (guitarrero::SongUserData& data)
+                            { guitarrero::renameSection (c.song(), data, index, name.trim().toStdString()); });
+            safe->grid.repaint();
+            safe->refresh();
+        });
+    };
     rangeButton.onClick = [this]
     {
         grid.setSelectingRange (! grid.isSelectingRange());
@@ -1052,7 +1092,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         const bool in = button == &fadeInButton;
         button->setButtonText (in ? "Fade in" : "Fade out");
         button->getProperties().set (buttonStyle::twoLines, true);
-        button->canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange(); };
+        button->canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange() && ! grid.isSelectingSection(); };
         button->onHold = [this, in] { fadeRange (in ? Controller::Fade::in : Controller::Fade::out); };
         button->onTap = [this, in] { notify ("Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the range"); };
         addChildComponent (button);
@@ -1069,7 +1109,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         button.getProperties().set (buttonStyle::twoLines, true);
 
         // With a range picked, holding a tone gives it those bars.
-        button.canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange(); };
+        button.canHold = [this] { return controller.hasRange() && ! grid.isSelectingRange() && ! grid.isSelectingSection(); };
         button.onHold = [this, i] { giveRangeTo (i); };
         button.onDrag = [this, i] (const juce::MouseEvent& e) { slotDragged (i, e); };
         button.onDrop = [this, i] (const juce::MouseEvent&) { slotDropped (i); };
@@ -1364,12 +1404,14 @@ juce::String PerformScreen::statusLine() const
         return "No song loaded";
     if (grid.isSelectingRange())
         return "Picking a range: tap its first and last pad";
+    if (grid.isSelectingSection())
+        return "Picking a section: tap one of its pads";
     if (controller.areStemsLoading())
         return "Loading backing";
 
     const double beat = controller.position();
     const int bar = juce::jlimit (1, juce::jmax (1, song.numBars()), (int) std::floor (juce::jmax (0.0, beat) / song.beatsPerBar()) + 1);
-    const auto section = sectionLabel (song, song.sectionAt (beat));
+    const auto section = sectionLabel (song, controller.songData(), song.sectionAt (beat));
     const juce::String where = section + "   bar " + juce::String (bar) + " of " + juce::String (song.numBars());
 
     const auto barOf = [&song] (double at) { return juce::String ((int) std::floor (at / song.beatsPerBar() + 1.0e-9) + 1); };
@@ -1404,6 +1446,21 @@ juce::String PerformScreen::statusLine() const
     return "Playing: " + where;
 }
 
+int PerformScreen::selectedSection() const
+{
+    if (! controller.hasSong() || ! controller.hasRange())
+        return -1;
+    const auto& song = controller.song();
+    const auto range = controller.range();
+    const int index = song.sectionAt (range.start);
+    if (index < 0 || index >= (int) song.sections.size())
+        return -1;
+    const double start = song.sections[(size_t) index].beat;
+    const double end = index + 1 < (int) song.sections.size() ? song.sections[(size_t) index + 1].beat
+                                                               : song.numBars() * song.beatsPerBar();
+    return std::abs (range.start - start) < 1.0e-6 && std::abs (range.end - end) < 1.0e-6 ? index : -1;
+}
+
 void PerformScreen::refresh()
 {
     const bool playing = controller.isPlaying();
@@ -1420,6 +1477,9 @@ void PerformScreen::refresh()
     rangeButton.setToggleState (controller.hasRange() || grid.isSelectingRange(), juce::dontSendNotification);
     rangeButton.setButtonText (grid.isSelectingRange() ? "Pick 2" : "Range");
     rangeButton.setEnabled (controller.hasSong());
+    sectionButton.setToggleState (grid.isSelectingSection(), juce::dontSendNotification);
+    sectionButton.setButtonText (grid.isSelectingSection() ? "Pick 1" : "Section");
+    sectionButton.setEnabled (controller.hasSong());
 
     // The fades are there to be held while a range is picked.
     const bool showFades = controller.hasRange() && ! grid.isSelectingRange();
@@ -1428,8 +1488,10 @@ void PerformScreen::refresh()
     const bool showCommit = showFades && controller.hasTakesIn (controller.range());
     copyButton.setToggleState (grid.isPickingCopy(), juce::dontSendNotification);
     if (fadeInButton.isVisible() != showFades || clearRangeButton.isVisible() != controller.hasRange()
-        || commitButton.isVisible() != showCommit || copyButton.isVisible() != showFades)
+        || commitButton.isVisible() != showCommit || copyButton.isVisible() != showFades
+        || sectionNameButton.isVisible() != (selectedSection() >= 0))
     {
+        sectionNameButton.setVisible (selectedSection() >= 0);
         fadeInButton.setVisible (showFades);
         fadeOutButton.setVisible (showFades);
         commitButton.setVisible (showCommit);
@@ -1438,6 +1500,16 @@ void PerformScreen::refresh()
         if (! showFades)
             grid.setPickingCopy (false);
         resized();
+    }
+
+    if (const int section = selectedSection(); section >= 0)
+    {
+        const auto name = sectionLabel (controller.song(), controller.songData(), section);
+        if (sectionNameButton.getButtonText() != name)
+        {
+            sectionNameButton.setButtonText (name);
+            resized();
+        }
     }
 
     previousButton.setEnabled (index > 0);
@@ -1536,7 +1608,7 @@ void PerformScreen::resized()
     top.removeFromRight (12);
 
     // On a phone, the range's buttons need the room the zoom has: it steps aside while they are up.
-    const int rangeWidth = 70 + 12 + (clearRangeButton.isVisible() ? 34 : 0) + (copyButton.isVisible() ? 68 : 0);
+    const int rangeWidth = 70 + 12 + (sectionButton.isVisible() ? 74 : 0) + (clearRangeButton.isVisible() ? 34 : 0) + (copyButton.isVisible() ? 68 : 0);
     const bool zoomFits = top.getWidth() - rangeWidth >= 34 + 4 + 34 + 12;
     zoomInButton.setVisible (zoomFits);
     zoomOutButton.setVisible (zoomFits);
@@ -1558,7 +1630,19 @@ void PerformScreen::resized()
         top.removeFromRight (4);
     }
     rangeButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
+    if (sectionButton.isVisible())
+    {
+        top.removeFromRight (4);
+        sectionButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
+    }
     top.removeFromRight (12);
+    if (sectionNameButton.isVisible())
+    {
+        const auto text = sectionNameButton.getButtonText();
+        const int width = juce::jlimit (60, 160, (int) juce::GlyphArrangement::getStringWidth (theme::font (15.0f, true), text) + 24);
+        sectionNameButton.setBounds (top.removeFromLeft (width).withHeight (controlHeight));
+        top.removeFromLeft (8);
+    }
     headerArea = top;
 
     // On a phone the controls leave the title no room: it takes a line of its own below them.

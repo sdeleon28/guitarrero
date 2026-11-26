@@ -200,7 +200,13 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
-    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems" });
+    if (const auto names = doc.find ("sectionNames"); names != doc.end() && names->is_array())
+        for (const auto& item : *names)
+            if (item.is_object())
+                if (const auto name = jsonutil::stringOr (item, "name"); ! name.empty())
+                    d.sectionNames[jsonutil::numberOr (item, "beat", 0.0)] = name;
+
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems", "sectionNames" });
     data = std::move (d);
     return true;
 }
@@ -252,6 +258,14 @@ std::string toJson (const SongUserData& data)
             stems[file]["color"] = colourToString (mix.colour);
     }
     doc["stems"] = std::move (stems);
+
+    if (! data.sectionNames.empty())
+    {
+        Json names = Json::array();
+        for (const auto& [beat, name] : data.sectionNames)
+            names.push_back ({ { "beat", beat }, { "name", name } });
+        doc["sectionNames"] = std::move (names);
+    }
 
     return jsonutil::write (doc);
 }
@@ -609,6 +623,26 @@ void copyStretch (SongUserData& data, BeatRange from, double to,
         data.volume = pass (data.volume, fullVolume, false);
         dropRedundantPoints (data.volume, fullVolume);
     }
+}
+
+std::string sectionNameOf (const Song& song, const SongUserData& data, int index)
+{
+    if (index < 0 || index >= (int) song.sections.size())
+        return {};
+    const auto& section = song.sections[(size_t) index];
+    const auto found = data.sectionNames.find (section.beat);
+    return found != data.sectionNames.end() ? found->second : section.name;
+}
+
+void renameSection (const Song& song, SongUserData& data, int index, const std::string& name)
+{
+    if (index < 0 || index >= (int) song.sections.size())
+        return;
+    const auto& section = song.sections[(size_t) index];
+    if (name.empty() || name == section.name)
+        data.sectionNames.erase (section.beat);
+    else
+        data.sectionNames[section.beat] = name;
 }
 
 } // namespace guitarrero
