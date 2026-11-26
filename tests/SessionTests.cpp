@@ -433,6 +433,21 @@ TEST_CASE ("Session: a lane moves its control as the song plays")
     CHECK_NEAR (session->rack().chain (0)->get ("volume.level"), 1.0, 1e-6);
 }
 
+TEST_CASE ("Session: a control that is one of a few choices steps from point to point")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean" });
+    data.lanes.push_back ({ 0, "delay.time", { { 0.0, 0.0f }, { 4.0, 1.0f } } });
+    const auto prepared = prepareSong (makeSong(), data, findTone, chains());
+    REQUIRE (prepared->automation->lanes.size() == 1);
+    CHECK (prepared->automation->lanes[0].isSwitch);
+
+    session->loadSong (prepared);
+    session->transport().play (0.0);
+    runSilence (*session, 2 * beat);                  // half way between the points: still the first choice
+    CHECK_NEAR (session->rack().chain (0)->get ("delay.time"), 0.0, 1e-6);
+}
+
 TEST_CASE ("Session: automation is heard, not just set")
 {
     auto session = makeSession();

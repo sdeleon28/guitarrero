@@ -28,7 +28,7 @@ struct CompiledAutomation
     {
         int slot = 0;
         int block = 0, param = 0;           // within the slot's chain; param is Chain::switchIndex for an on/off lane
-        bool isSwitch = false;
+        bool isSwitch = false;              // steps from point to point: an on/off switch, or a control with a few choices
         float base = 0.0f;                  // the tone's own value, used before the lane's first point
         std::vector<AutomationPoint> points;
     };

@@ -91,7 +91,9 @@ std::shared_ptr<const PreparedSong> prepareSong (const Song& song, const SongUse
             continue;
 
         compiled.slot = lane.slot;
-        compiled.isSwitch = compiled.param == Chain::switchIndex;
+        // A switch, or a control that is one of a few choices, steps from point to point.
+        compiled.isSwitch = compiled.param == Chain::switchIndex
+                         || chain->blockType (compiled.block).params[(size_t) compiled.param].steps > 0;
         compiled.base = tones[(size_t) lane.slot]->get (lane.param);
         compiled.points = lane.points;
         tidy (compiled.points);
