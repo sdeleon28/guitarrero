@@ -49,7 +49,7 @@ private:
 
 /// The mixer: the backing's stems and the song's tones, each a group with a
 /// fader of its own on top of a fader for each of its channels.
-class MixScreen final : public juce::Component, private juce::ChangeListener
+class MixScreen final : public juce::Component, private juce::ChangeListener, private juce::Timer
 {
 public:
     explicit MixScreen (Controller& controllerToUse);
@@ -61,7 +61,13 @@ public:
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
     void refresh();
+
+    /// Bounce: offers the full mix or the guitar alone; while one runs, it shows how far
+    /// along it is and stops it. The file it wrote, or why it wrote none, takes the note.
+    void bounceClicked();
+    void showBounce();
     void rebuildStems();
 
     /// Offers the colours for a fader; apply gets the choice, or guitarrero::noColour for the one it comes with.
@@ -73,6 +79,10 @@ private:
     juce::OwnedArray<MixerStrip> stemStrips;
     std::array<MixerStrip, (size_t) guitarrero::ToneRack::numSlots> toneStrips;
     MixerStrip groupStrip, backingStrip;
+
+    juce::TextButton bounceButton { "Bounce" };
+    bool wasBouncing = false;
+    juce::String bounceNote;            // where the last bounce went, until something else needs saying
 
     juce::String note;                  // why there is nothing to mix, or nothing to hear of it
     juce::Rectangle<int> noteArea, groupArea, backingArea;

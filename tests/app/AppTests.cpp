@@ -2324,3 +2324,85 @@ TEST_CASE ("Controller: the recorded guitar is cleared across the range")
     CHECK (takeLevel (*take, 4.1, 7.9) > 0.1);
     CHECK (takeLevel (*take, 16.1, 19.9) > 0.1);
 }
+
+namespace
+{
+    /// A bounce read back: its channels, and how loud a stretch of seconds of the left one is.
+    struct ReadBack
+    {
+        double sampleRate = 0.0;
+        int channels = 0;
+        juce::AudioBuffer<float> audio;
+
+        double level (double fromSecond, double toSecond) const
+        {
+            const int first = (int) (fromSecond * sampleRate), last = juce::jmin (audio.getNumSamples(), (int) (toSecond * sampleRate));
+            return last > first ? audio.getRMSLevel (0, first, last - first) : 0.0;
+        }
+    };
+
+    ReadBack readBounce (const juce::File& file)
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        ReadBack back;
+        if (reader == nullptr)
+            return back;
+        back.sampleRate = reader->sampleRate;
+        back.channels = (int) reader->numChannels;
+        back.audio.setSize (back.channels, (int) reader->lengthInSamples);
+        reader->read (&back.audio, 0, (int) reader->lengthInSamples, 0, true, true);
+        return back;
+    }
+}
+
+TEST_CASE ("Controller: a song is bounced to a file, as the full mix or the guitar through its tones alone")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+
+    // The guitar alone needs a take to bounce.
+    CHECK (controller.bounce (Controller::BounceKind::guitarOnly).isNotEmpty());
+    CHECK (! controller.isBouncing());
+
+    // A second of guitar from the top of the song, the backing's two seconds playing under it.
+    controller.setMode (Controller::Mode::playback);
+    controller.setTakeRecording (true);
+    controller.padTapped (0.0);
+    runAudio (*rig.host, 5.0, 0.2f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+    REQUIRE (controller.hasTake());
+
+    const auto bounceOf = [&] (Controller::BounceKind kind)
+    {
+        REQUIRE (controller.bounce (kind).isEmpty());
+        CHECK (controller.isBouncing());
+        CHECK (controller.bounce (kind).isNotEmpty());          // one at a time
+        REQUIRE (pumpUntil ([&] { return ! controller.isBouncing(); }, 60000));
+        CHECK (controller.lastBounceError().isEmpty());
+        CHECK (controller.lastBounce() == controller.bounceFile (kind));
+        return readBounce (controller.lastBounce());
+    };
+
+    const auto full = bounceOf (Controller::BounceKind::fullMix);
+    const auto guitar = bounceOf (Controller::BounceKind::guitarOnly);
+    CHECK (controller.bounceFile (Controller::BounceKind::fullMix).getFileName() == "Song 1 - full mix.wav");
+    CHECK (controller.bounceFile (Controller::BounceKind::guitarOnly).getFileName() == "Song 1 - guitar.wav");
+    CHECK (controller.lastBounce().isAChildOf (rig.temp.folder.getChildFile ("bounces")));
+
+    // The whole song, sixteen seconds, in stereo at the take's rate.
+    for (const auto* bounced : { &full, &guitar })
+    {
+        CHECK (bounced->channels == 2);
+        CHECK (bounced->sampleRate == 48000.0);
+        CHECK (bounced->audio.getNumSamples() >= 16 * 48000);
+    }
+
+    // The guitar is in both; where it has stopped and the backing plays on, only the full mix has anything.
+    CHECK (guitar.level (0.2, 0.9) > 0.001);
+    CHECK (full.level (0.2, 0.9) > 0.001);
+    CHECK (full.level (1.4, 1.9) > 4.0 * guitar.level (1.4, 1.9));
+    CHECK (full.level (1.4, 1.9) > 0.01);
+}

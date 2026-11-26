@@ -26,6 +26,7 @@ add_library(guitarrero_core STATIC
     src/AmpModel.cpp
     src/AudioClip.cpp
     src/Block.cpp
+    src/Bounce.cpp
     src/Boost.cpp
     src/CabConvolver.cpp
     src/Chain.cpp

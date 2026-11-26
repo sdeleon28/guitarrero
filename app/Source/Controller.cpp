@@ -1,5 +1,7 @@
 #include "Controller.h"
 
+#include "guitarrero/Bounce.h"
+
 using guitarrero::ToneRack;
 
 namespace
@@ -12,6 +14,33 @@ namespace
     constexpr double loopTakeSeconds = 6.0 * 60.0;     // and at most this much audio among them
 
     std::string toStd (const juce::String& s) { return s.toStdString(); }
+
+    /// Writes a stereo bounce as a 24-bit WAV file, through a file beside it so a half written one is never left.
+    bool writeWav (const juce::File& target, const guitarrero::Bounced& bounced)
+    {
+        target.getParentDirectory().createDirectory();
+        const auto temp = target.getSiblingFile ("." + target.getFileName() + ".part");
+        temp.deleteFile();
+        {
+            std::unique_ptr<juce::OutputStream> stream (temp.createOutputStream());
+            if (stream == nullptr)
+                return false;
+            juce::WavAudioFormat wav;
+            const auto options = juce::AudioFormatWriterOptions().withSampleRate (bounced.sampleRate).withNumChannels (2).withBitsPerSample (24);
+            auto writer = wav.createWriterFor (stream, options);
+            if (writer == nullptr)
+                return false;
+            const float* channels[] = { bounced.left.data(), bounced.right.data() };
+            if (! writer->writeFromFloatArrays (channels, 2, (int) bounced.left.size()))
+            {
+                writer.reset();
+                temp.deleteFile();
+                return false;
+            }
+        }
+        target.deleteFile();
+        return temp.moveFileTo (target);
+    }
 }
 
 Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::PropertiesFile* settingsFile)
@@ -54,6 +83,8 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
 
 Controller::~Controller()
 {
+    bounceCancelled.store (true);
+    bouncer.removeAllJobs (true, 20000);
     stopTimer();
     cancelPendingUpdate();
     host.onProgramChange = nullptr;
@@ -1321,6 +1352,109 @@ void Controller::applyGuitarSource()
     // session gives them the guitar wherever it is being written.
     const bool fromTake = currentMode == Mode::playback;
     host.session().setGuitarSource (fromTake ? guitarrero::Session::GuitarSource::take : guitarrero::Session::GuitarSource::live);
+}
+
+// --- bouncing -----------------------------------------------------------------------------------
+
+juce::File Controller::bounceFile (BounceKind kind) const
+{
+    const auto title = juce::String::fromUTF8 (currentSong.title.c_str()).trim();
+    const auto name = (title.isNotEmpty() ? title : juce::String (currentSong.id)) + (kind == BounceKind::fullMix ? " - full mix" : " - guitar");
+    return lib.root().getChildFile ("bounces").getChildFile (juce::File::createLegalFileName (name) + ".wav");
+}
+
+juce::String Controller::bounce (BounceKind kind)
+{
+    if (! hasSong())
+        return "Choose a song to bounce";
+    if (bouncing)
+        return "A bounce is already running";
+    if (takeArmed)
+        return "Stop recording to bounce";
+
+    // What is in memory is newer than what is on disk; what is not loaded yet is read on the bounce's thread.
+    const bool full = kind == BounceKind::fullMix;
+    auto take = host.session().take();
+    const bool takeOnDisk = take == nullptr && takeAvailable;
+    if (take == nullptr && ! takeOnDisk && (! full || currentSong.stems.empty()))
+        return full ? "Nothing to bounce: the song has no backing and no take" : "Record a take to bounce the guitar";
+    auto stems = full ? host.session().stems().stems() : nullptr;
+    const bool stemsOnDisk = full && stems == nullptr && ! currentSong.stems.empty();
+
+    guitarrero::BounceSource source;
+    source.take = take;
+    source.stems = stems;
+    source.guitarLevel = guitarLevel;
+    source.backingLevel = backingLevel;
+    for (int i = 0; i < (int) currentSong.stems.size(); ++i)
+    {
+        const auto mix = stemMix (i);
+        source.stemGains.push_back (mix.mute ? 0.0f : mix.gain);
+    }
+
+    // The song's tones as they are now, built afresh on the bounce's thread at its sample rate.
+    auto tones = std::make_shared<std::map<std::string, guitarrero::Tone>>();
+    for (const auto& slot : currentData.slots)
+        if (const auto* tone = slot.tone.empty() ? nullptr : lib.findTone (slot.tone))
+            (*tones)[slot.tone] = *tone;
+
+    const auto target = bounceFile (kind);
+    const double deviceRate = host.getSampleRate();
+    const guitarrero::Song song = currentSong;
+    const guitarrero::SongUserData data = currentData;
+    const guitarrero::Resources* resources = &host.resources();
+    Library* library = &lib;
+    std::atomic<float>* done = &bounceDone;
+    std::atomic<bool>* cancelled = &bounceCancelled;
+    juce::WeakReference<Controller> weak (this);
+
+    bouncing = true;
+    bouncedFile = juce::File();
+    bounceError.clear();
+    bounceDone.store (0.0f);
+    bounceCancelled.store (false);
+    sendChangeMessage();
+
+    bouncer.addJob ([=, source = std::move (source)]() mutable
+    {
+        if (takeOnDisk)
+            source.take = library->loadTake (song.id);
+        if (stemsOnDisk)
+            source.stems = library->loadStems (song);
+
+        const double rate = source.take != nullptr ? source.take->sampleRate : deviceRate > 0.0 ? deviceRate : 48000.0;
+        source.song = guitarrero::prepareSong (song, data,
+                                               [tones] (const std::string& id) -> const guitarrero::Tone*
+                                               {
+                                                   const auto found = tones->find (id);
+                                                   return found != tones->end() ? &found->second : nullptr;
+                                               },
+                                               guitarrero::freshChains (*resources, rate));
+
+        const auto bounced = guitarrero::bounceSong (source, rate, 8.0, [done, cancelled] (float progress)
+        {
+            done->store (progress);
+            return ! cancelled->load();
+        });
+
+        juce::String error;
+        if (bounced.cancelled)
+            error = "Bounce stopped";
+        else if (bounced.left.empty() || ! writeWav (target, bounced))
+            error = "Could not write " + target.getFileName();
+
+        juce::MessageManager::callAsync ([weak, target, error]
+        {
+            auto* self = weak.get();
+            if (self == nullptr)
+                return;
+            self->bouncing = false;
+            self->bouncedFile = error.isEmpty() ? target : juce::File();
+            self->bounceError = error;
+            self->sendChangeMessage();
+        });
+    });
+    return {};
 }
 
 // --- backing ------------------------------------------------------------------------------------

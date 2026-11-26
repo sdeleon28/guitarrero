@@ -258,6 +258,9 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     };
     addChildComponent (backingStrip);
 
+    bounceButton.onClick = [this] { bounceClicked(); };
+    addAndMakeVisible (bounceButton);
+
     controller.addChangeListener (this);
     refresh();
 }
@@ -265,6 +268,73 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
 MixScreen::~MixScreen()
 {
     controller.removeChangeListener (this);
+}
+
+void MixScreen::bounceClicked()
+{
+    if (controller.isBouncing())
+    {
+        controller.cancelBounce();
+        return;
+    }
+
+    using Kind = Controller::BounceKind;
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Bounce the song");
+    menu.addItem (1, "Full mix", controller.hasSong() && (controller.hasTake() || ! controller.song().stems.empty()));
+    menu.addItem (2, "Guitar only", controller.hasSong() && controller.hasTake());
+    juce::Component::SafePointer<MixScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bounceButton), [safe] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+        const auto error = safe->controller.bounce (result == 1 ? Kind::fullMix : Kind::guitarOnly);
+        safe->bounceNote = error;
+        safe->showBounce();
+        safe->refresh();
+    });
+}
+
+void MixScreen::showBounce()
+{
+    const bool running = controller.isBouncing();
+    if (running)
+    {
+        bounceButton.setButtonText ("Stop " + juce::String (juce::roundToInt (controller.bounceProgress() * 100.0f)) + "%");
+        if (! isTimerRunning())
+            startTimerHz (10);
+    }
+    else
+    {
+        bounceButton.setButtonText ("Bounce");
+        stopTimer();
+    }
+    bounceButton.setToggleState (running, juce::dontSendNotification);
+
+    // A bounce that just ended says where it went; on a computer, the file is shown too.
+    if (wasBouncing && ! running)
+    {
+        const auto file = controller.lastBounce();
+        if (file != juce::File())
+        {
+            bounceNote = "Bounced to " + file.getRelativePathFrom (controller.library().root());
+           #if ! (JUCE_IOS || JUCE_ANDROID)
+            file.revealToUser();
+           #endif
+        }
+        else
+        {
+            bounceNote = controller.lastBounceError();
+        }
+    }
+    wasBouncing = running;
+}
+
+void MixScreen::timerCallback()
+{
+    showBounce();
+    if (! controller.isBouncing())
+        refresh();
 }
 
 void MixScreen::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -352,6 +422,7 @@ void MixScreen::refresh()
     if (shownSong != song.id || stemStrips.size() != (int) song.stems.size())
     {
         shownSong = song.id;
+        bounceNote.clear();          // it was about the song before
         rebuildStems();
     }
 
@@ -391,8 +462,10 @@ void MixScreen::refresh()
         backingStrip.setValue (gainToFader (controller.backingFader()));
     backingStrip.setDimmed (live);
 
+    showBounce();
     const auto before = note;
-    note = live ? "Live: only your guitar is sent out."
+    note = bounceNote.isNotEmpty() ? bounceNote
+         : live ? "Live: only your guitar is sent out."
          : ! controller.hasSong() ? "No song loaded."
          : song.stems.empty() ? "This song has no backing audio."
          : controller.areStemsLoading() ? "Loading backing" : juce::String();
@@ -439,6 +512,8 @@ void MixScreen::resized()
     guitarsCaption.setBounds (header.removeFromRight (groupWidth).withTrimmedLeft (padding).withTrimmedRight (ui::cornerWidth));
     header.removeFromRight (sectionGap);
     backingCaption.setBounds (header.removeFromLeft (70 + padding).withTrimmedLeft (padding));
+    bounceButton.setBounds (header.removeFromRight (92).withSizeKeepingCentre (92, ui::muteHeight));
+    header.removeFromRight (8);
     noteArea = header;
 
     backingStrip.setVisible (stemCount > 0);

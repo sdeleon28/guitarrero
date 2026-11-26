@@ -299,6 +299,30 @@ public:
     /// Not while recording. Returns how many groups were settled.
     int commitTakes (guitarrero::BeatRange stretch);
 
+    // --- bouncing -------------------------------------------------------------------
+
+    /// What a bounce has in it: the song as Playback plays it, the reference take through
+    /// the tones over the backing, or the guitar through its tones alone.
+    enum class BounceKind { fullMix = 0, guitarOnly };
+
+    /// Renders the current song offline, as the faders have it, into a WAV file in the
+    /// library's bounces folder, on a thread of its own; the tones ring out after the end.
+    /// Not while a take records or another bounce runs. Returns why it could not start,
+    /// or an empty string. The screens hear when it ends with a change message.
+    juce::String bounce (BounceKind kind);
+    bool isBouncing() const noexcept { return bouncing; }
+    void cancelBounce() noexcept { bounceCancelled.store (true); }
+
+    /// How far along the bounce is, 0..1.
+    float bounceProgress() const noexcept { return bounceDone.load(); }
+
+    /// The file the last bounce wrote, or, when it wrote none, why: empty with neither.
+    const juce::File& lastBounce() const noexcept { return bouncedFile; }
+    const juce::String& lastBounceError() const noexcept { return bounceError; }
+
+    /// Where bounces are written: beside the library, where sync leaves them alone.
+    juce::File bounceFile (BounceKind kind) const;
+
     // --- backing ----------------------------------------------------------------
     Mode mode() const noexcept { return currentMode; }
     void setMode (Mode newMode);
@@ -527,6 +551,16 @@ private:
     std::atomic<std::uint32_t> channelMask { 0 };
     std::atomic<double> launchDelay { 0.0 };
     std::atomic<int> launchedIndex { -1 }, lastChannel { 0 }, lastProgram { -1 };
+
+    bool bouncing = false;
+    juce::File bouncedFile;
+    juce::String bounceError;
+    std::atomic<float> bounceDone { 0.0f };
+    std::atomic<bool> bounceCancelled { false };
+
+    // Last, so it is the first to go: a bounce still running is stopped and waited for
+    // while everything it reads is still there.
+    juce::ThreadPool bouncer { 1 };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Controller)
 };

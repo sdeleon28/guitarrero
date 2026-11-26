@@ -142,6 +142,13 @@ library of songs, setlists and tones in sync.
   beside the fades while the range has takes in it) settles a loop as it
   sounds and deletes the takes it does not play; so does recording over it
   any other way.
+- **Bounce.** Bounce, at the top of the mixer, renders the song to a 24-bit
+  WAV file as Playback plays it: the full mix, the take through the tones
+  over the backing, or the guitar alone through its tones. Every fader,
+  mute, tone change, automation and fade is in it, and the tones ring out
+  after the end. It runs in the background, showing how far along it is
+  (tap it to stop), and writes to `bounces/` in the library, which is not
+  synced; on the Mac the file is shown in the Finder.
 - **Program changes** launch songs: program N plays the Nth song of the
   setlist (or the song that was given that number, when it was imported or
   in the app), program 0 stops. With the
