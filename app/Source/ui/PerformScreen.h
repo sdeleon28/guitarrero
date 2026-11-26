@@ -194,6 +194,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
+    /// Backspace or Delete silences the recorded guitar across the range.
+    bool keyPressed (const juce::KeyPress&) override;
     void resized() override;
 
 private:

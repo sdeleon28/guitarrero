@@ -390,4 +390,27 @@ bool copyTakeStretch (AudioClip& reference, BeatRange from, double to, double fr
     return true;
 }
 
+bool clearTakeStretch (AudioClip& reference, BeatRange stretch, double framesPerBeat)
+{
+    if (reference.channels != 1 || ! reference.isFloat() || framesPerBeat <= 0.0)
+        return false;
+
+    const auto size = (std::int64_t) reference.pcmFloat.size();
+    const auto frameOf = [framesPerBeat] (double beat) { return std::max<std::int64_t> (0, std::llround (beat * framesPerBeat)); };
+    const std::int64_t start = std::min (frameOf (stretch.start), size), end = std::min (frameOf (stretch.end), size);
+    if (end <= start)
+        return false;
+
+    float* const out = reference.pcmFloat.data();
+    const auto fade = std::max<std::int64_t> (1, std::llround (crossfadeSeconds * reference.sampleRate));
+    const auto edge = std::min (fade, (end - start) / 2);
+    std::fill (out + start + edge, out + end - edge, 0.0f);
+    for (std::int64_t i = 0; i < edge; ++i)
+    {
+        out[start + i] *= (float) (((double) (edge - i) - 0.5) / (double) edge);
+        out[end - edge + i] *= (float) (((double) i + 0.5) / (double) edge);
+    }
+    return true;
+}
+
 } // namespace guitarrero

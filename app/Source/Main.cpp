@@ -255,6 +255,8 @@ private:
                 return true;
             }
            #endif
+            if (auto* content = getContentComponent(); content != nullptr && content->keyPressed (key))
+                return true;
             return DocumentWindow::keyPressed (key);
         }
 

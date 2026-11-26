@@ -631,6 +631,24 @@ guitarrero::BeatRange Controller::copyRangeTo (double beat)
     return target;
 }
 
+bool Controller::clearTakeInRange()
+{
+    const auto range = currentRange;
+    const auto current = host.session().take();
+    if (! hasSong() || range.isEmpty() || takeArmed || current == nullptr)
+        return false;
+
+    auto next = std::make_shared<guitarrero::AudioClip> (*current);
+    if (! guitarrero::clearTakeStretch (*next, range, next->sampleRate * 60.0 / currentSong.bpm))
+        return false;
+    const UndoStep step (*this);
+    commitTakes (range);
+    host.session().setTake (next);
+    takeDirty = true;
+    sendChangeMessage();
+    return true;
+}
+
 bool Controller::setVolumeAcross (guitarrero::BeatRange range, float position)
 {
     if (! hasSong() || range.isEmpty())

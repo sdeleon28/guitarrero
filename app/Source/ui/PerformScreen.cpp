@@ -987,12 +987,13 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     // The take is recorded in playback, where the song's take plays wherever the guitar is not being recorded.
     recordButton.onClick = [this]
     {
-        if (controller.mode() != Controller::Mode::playback && ! controller.isTakeRecording())
-        {
-            notify ("Takes are recorded in Playback: switch to it first");
-            return;
-        }
+        // Takes are only recorded in Playback: arming from another mode goes there.
+        const bool switching = controller.mode() != Controller::Mode::playback && ! controller.isTakeRecording();
+        if (switching)
+            controller.setMode (Controller::Mode::playback);
         controller.setTakeRecording (! controller.isTakeRecording());
+        if (switching && controller.isTakeRecording())
+            notify ("Switched to Playback to record the take");
         refresh();
     };
     mixButton.onClick = [this] { if (showMix) showMix(); };
@@ -1185,6 +1186,40 @@ void PerformScreen::copyRange (double startBeat)
     ui::confirm ("Copy over the takes in " + barsOf (controller.song(), target) + "?",
                  "Each loop with takes there is committed first: it keeps what it plays now, and the takes it does not play are deleted.",
                  "Copy", [safe, copy] { if (safe != nullptr) copy(); });
+}
+
+bool PerformScreen::keyPressed (const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress (juce::KeyPress::backspaceKey) && key != juce::KeyPress (juce::KeyPress::deleteKey))
+        return false;
+    if (! controller.hasRange())
+        return false;
+
+    const auto range = controller.range();
+    const auto clear = [this, range]
+    {
+        if (! controller.clearTakeInRange())
+        {
+            notify ("No recorded guitar to clear");
+            return;
+        }
+        grid.rebuild();
+        grid.flash (range);
+        refresh();
+        const auto bars = barsOf (controller.song(), range);
+        notify ("Recorded guitar cleared from " + bars);
+    };
+
+    if (! controller.hasTakesIn (range))
+    {
+        clear();
+        return true;
+    }
+    juce::Component::SafePointer<PerformScreen> safe (this);
+    ui::confirm ("Clear the guitar in " + barsOf (controller.song(), range) + "?",
+                 "Each loop with takes there is committed first: it keeps what it plays now, and the takes it does not play are deleted.",
+                 "Clear", [safe, clear] { if (safe != nullptr) clear(); });
+    return true;
 }
 
 void PerformScreen::commitTakes (guitarrero::BeatRange stretch)

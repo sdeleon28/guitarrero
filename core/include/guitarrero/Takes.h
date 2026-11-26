@@ -141,4 +141,9 @@ bool renderComp (AudioClip& reference, const TakeGroup& group,
 /// Returns false when nothing could be written.
 bool copyTakeStretch (AudioClip& reference, BeatRange from, double to, double framesPerBeat);
 
+/// Silences a stretch of the song's reference take (frame 0 on beat 0), faded out
+/// and back in over a few milliseconds at its ends. Returns false when the take
+/// holds nothing there or is not a mono float one.
+bool clearTakeStretch (AudioClip& reference, BeatRange stretch, double framesPerBeat);
+
 } // namespace guitarrero

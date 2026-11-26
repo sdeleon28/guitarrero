@@ -335,3 +335,25 @@ TEST_CASE ("Takes: a stretch of the reference take is copied onto another, cross
     stereo.pcmFloat.assign ((size_t) (16 * beat), 0.0f);
     CHECK ((! copyTakeStretch (stereo, { 0.0, 2.0 }, 4.0, beat)));
 }
+
+TEST_CASE ("Takes: a stretch of the reference take is cleared, faded out and back in at its ends")
+{
+    const double beat = 4800.0;
+    const auto fade = (std::int64_t) std::llround (0.005 * 48000.0);
+    AudioClip take;
+    take.pcmFloat.assign ((size_t) (8 * beat), 0.5f);
+
+    REQUIRE (clearTakeStretch (take, { 2.0, 4.0 }, beat));
+    const auto& t = take.pcmFloat;
+    CHECK (t.size() == (size_t) (8 * beat));
+    CHECK (t[(size_t) (3 * beat)] == 0.0f);
+    CHECK (t[(size_t) (1 * beat)] == 0.5f);
+    CHECK (t[(size_t) (5 * beat)] == 0.5f);
+    CHECK (t[(size_t) (2 * beat)] > 0.48f);                      // faded out...
+    CHECK (t[(size_t) (2 * beat + fade)] == 0.0f);
+    CHECK (t[(size_t) (4 * beat - 1)] > 0.48f);                  // ...and back in
+    CHECK (t[(size_t) (4 * beat - 1)] < 0.5f);
+
+    // Past the end of the take there is nothing to clear.
+    CHECK ((! clearTakeStretch (take, { 9.0, 10.0 }, beat)));
+}

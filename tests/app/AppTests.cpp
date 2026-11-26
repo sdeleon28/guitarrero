@@ -2301,3 +2301,26 @@ TEST_CASE ("Controller: a recording and a copy of the range are undone with the 
     CHECK (controller.session().take() == recorded);
     CHECK (controller.hasTake());
 }
+
+TEST_CASE ("Controller: the recorded guitar is cleared across the range")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    controller.setMode (Controller::Mode::playback);
+
+    controller.setTakeRecording (true);
+    controller.togglePlay();
+    runAudio (*rig.host, 4.0 + 15.5, 0.2f);
+    controller.stop();
+    runAudio (*rig.host, 0.2);
+
+    CHECK ((! controller.clearTakeInRange()));                   // no range yet
+    controller.setRange ({ 8.0, 16.0 });
+    REQUIRE (controller.clearTakeInRange());
+
+    auto take = controller.session().take();
+    REQUIRE (take != nullptr);
+    CHECK (takeLevel (*take, 8.1, 15.9) < 1.0e-6);
+    CHECK (takeLevel (*take, 4.1, 7.9) > 0.1);
+    CHECK (takeLevel (*take, 16.1, 19.9) > 0.1);
+}

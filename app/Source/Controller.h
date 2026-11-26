@@ -148,6 +148,10 @@ public:
     /// the stretch written, empty when nothing was.
     guitarrero::BeatRange copyRangeTo (double beat);
 
+    /// Silences the reference take across the range, after committing the loop takes in it.
+    /// Returns false when there is no range, a take records or the take holds nothing there.
+    bool clearTakeInRange();
+
     // --- tones ---------------------------------------------------------------
     int liveSlot() const noexcept;
     void selectSlot (int slot);

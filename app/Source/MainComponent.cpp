@@ -170,3 +170,9 @@ void MainComponent::resized()
         if (screen != nullptr)
             screen->setBounds (area);
 }
+
+bool MainComponent::keyPressed (const juce::KeyPress& key)
+{
+    // Keys nobody focused took reach the window, which hands them to the Play screen.
+    return current == play && perform != nullptr && perform->keyPressed (key);
+}
