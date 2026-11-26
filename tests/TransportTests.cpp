@@ -390,6 +390,67 @@ TEST_CASE ("Transport: the song stops at its end and returns to the start")
     CHECK (transport.finishedCount() == 1);
 }
 
+TEST_CASE ("Transport: a song made longer while it plays goes on to its new end")
+{
+    Transport transport;
+    load (transport, 8.0);
+    transport.play (4.0);
+    block (transport, beat);
+
+    transport.setLength (16.0);
+    const auto spans = block (transport, 2 * bar);
+    REQUIRE (spans.size() == 1);
+    CHECK (spans[0].playing);
+    CHECK (! spans[0].discontinuity);                   // the playhead did not move
+    CHECK (transport.isPlaying());
+    CHECK_NEAR (transport.position(), 13.0, 1e-9);
+    CHECK (transport.finishedCount() == 0);
+
+    block (transport, bar);                             // and it stops there
+    CHECK (! transport.isPlaying());
+    CHECK (transport.finishedCount() == 1);
+}
+
+TEST_CASE ("Transport: a song made shorter behind the playhead ends at once")
+{
+    Transport transport;
+    load (transport, 16.0);
+    transport.play (12.0);
+    block (transport, beat);
+
+    transport.setLength (8.0);
+    const auto spans = block (transport, 256);
+    REQUIRE (spans.size() == 1);
+    CHECK (! spans[0].playing);
+    CHECK (transport.finishedCount() == 1);
+    CHECK_NEAR (transport.position(), 0.0, 1e-9);
+}
+
+TEST_CASE ("Transport: a new length keeps the loop and the stopped playhead inside the song")
+{
+    Transport transport;
+    load (transport, 16.0);
+    transport.setLoop ({ 4.0, 12.0 });
+    transport.setLoopEnabled (true);
+    transport.seek (14.0);
+    transport.setLength (8.0);
+    block (transport, 64);
+    CHECK_NEAR (transport.loop().start, 4.0, 1e-9);
+    CHECK_NEAR (transport.loop().end, 8.0, 1e-9);
+    CHECK (transport.isLoopEnabled());
+    CHECK_NEAR (transport.position(), 8.0, 1e-9);
+
+    transport.setLength (4.0);                          // nothing of the loop is left
+    block (transport, 64);
+    CHECK (! transport.isLoopEnabled());
+    CHECK (transport.loop().isEmpty());
+
+    transport.setLength (32.0);                         // a longer song keeps where things were
+    block (transport, 64);
+    CHECK_NEAR (transport.position(), 4.0, 1e-9);
+    CHECK (! transport.isPlaying());
+}
+
 TEST_CASE ("Transport: a song ending exactly on a block boundary stops cleanly")
 {
     Transport transport;

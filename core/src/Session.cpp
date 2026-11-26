@@ -150,6 +150,9 @@ void Session::replaceSong (std::shared_ptr<const PreparedSong> song)
     if (song == nullptr)
         return;
 
+    // Laid out longer or shorter, the song plays on to its new end.
+    playhead.setLength (song->lengthBeats);
+
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
         if (toneRack.chain (i) != song->chains[(size_t) i])

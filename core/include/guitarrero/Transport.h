@@ -27,6 +27,10 @@ public:
     /// Loads a song's timing. Stops, returns to the start and clears the loop.
     void setSong (double bpm, double beatsPerBar, double lengthBeats) noexcept;
 
+    /// Changes how long the song is without stopping it or moving the playhead, for a
+    /// song laid out again while it plays. The loop and a waiting seek are kept inside it.
+    void setLength (double lengthBeats) noexcept;
+
     /// Starts playing from a beat. A negative beat gives a silent run-up, which
     /// is how a song launched by an early program change lands on its downbeat.
     void play (double fromBeat) noexcept;
@@ -92,7 +96,7 @@ public:
 private:
     struct Command
     {
-        enum class Type { setSong, play, playHere, stop, seek, setLoop, setLoopEnabled } type;
+        enum class Type { setSong, setLength, play, playHere, stop, seek, setLoop, setLoopEnabled } type;
         double a = 0.0, b = 0.0, c = 0.0;
     };
 

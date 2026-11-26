@@ -22,6 +22,7 @@ void Transport::setSong (double bpm, double beatsPerBar, double length) noexcept
     commands.push ({ Command::Type::setSong, bpm, beatsPerBar, length });
 }
 
+void Transport::setLength (double length) noexcept { commands.push ({ Command::Type::setLength, length }); }
 void Transport::play (double fromBeat) noexcept     { commands.push ({ Command::Type::play, fromBeat }); }
 void Transport::play() noexcept                     { commands.push ({ Command::Type::playHere }); }
 void Transport::stop() noexcept                     { commands.push ({ Command::Type::stop }); }
@@ -53,6 +54,22 @@ void Transport::apply (const Command& command) noexcept
             loopEnabled = false;
             loopStart = loopEnd = 0.0;
             jumpTo (0.0);
+            break;
+
+        case Command::Type::setLength:
+            lengthBeats = std::max (0.0, command.a);
+            loopStart = clampToSong (loopStart);
+            loopEnd = clampToSong (loopEnd);
+            if (loopEnd - loopStart < shortestLoopBeats)
+            {
+                loopStart = loopEnd = 0.0;
+                loopEnabled = false;
+            }
+            seekTarget = clampToSong (seekTarget);
+            seekAt = std::min (seekAt, lengthBeats);
+            if (! playing)
+                pos = clampToSong (pos);
+            // Playing past a new end, the song ends at once.
             break;
 
         case Command::Type::play:

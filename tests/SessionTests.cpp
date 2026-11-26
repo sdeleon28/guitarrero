@@ -573,6 +573,23 @@ TEST_CASE ("Session: an edited song replaces the loaded one without interrupting
     CHECK (session->song() == edited);
 }
 
+TEST_CASE ("Session: a song laid out longer while it plays goes on past its old end")
+{
+    auto session = makeSession();
+    SongUserData data = withSlots ({ "clean" });
+    session->loadSong (prepareSong (makeSong (4.0), data, findTone, chains()));
+    session->transport().play (0.0);
+    runSilence (*session, 2 * beat);
+
+    session->replaceSong (prepareSong (makeSong (8.0), data, findTone, chains()));
+    runSilence (*session, 4 * beat);
+    CHECK (session->transport().isPlaying());
+    CHECK_NEAR (session->transport().position(), 6.0, 1e-6);
+
+    runSilence (*session, 4 * beat);
+    CHECK (! session->transport().isPlaying());         // and it ends at the new end
+}
+
 // --- Backing --------------------------------------------------------------------
 
 TEST_CASE ("Session: the backing plays with the song and stops with it")
