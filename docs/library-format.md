@@ -359,6 +359,8 @@ the server's own machine the app, the plugin and the prep tool simply use the
 server's folder, and pick up changes from the folder itself.
 
 Requests carry the pairing code the server prints in an `X-Guitarrero-Key` header.
+A server on the internet takes an access key there instead (see *Over the
+internet* below).
 
 - `GET /index.json`
 
@@ -402,5 +404,21 @@ A file that is new on one side counts as changed there. After a sync both
 libraries hold the same files.
 
 The transport is plain HTTP with a six-digit code, which suits a home network.
-Serving a library over the internet needs HTTPS and a proper login in front of
-it; the protocol itself would not change.
+
+### Over the internet
+
+The protocol is the same; what changes is the key and the transport.
+
+- `guitarrero-server new-key` (the Go server, `server-go/`) makes an *access
+  key* such as `kzdd7-dkeee-8r2mk-5536c-af4ee`: 25 characters from
+  `abcdefghjkmnpqrstuvwxyz23456789`, about 124 bits, shown once. The server
+  keeps only the SHA-256 of the key without its dashes and spaces, in lower
+  case, as `accessKeyHash` in `.guitarrero/server.settings`, so a key may be
+  typed in capitals or without dashes. While it has one, the server takes only
+  that key, in the same `X-Guitarrero-Key` header, and refuses the pairing code.
+  Running `new-key` again replaces the key; `forget-key` goes back to the code.
+- The address starts with `https://` (`https://203.0.113.7`, port 443 unless
+  given). The app then speaks to the server through the system's HTTP stack,
+  which checks the server's certificate as a browser would; the server sits
+  behind a proxy that holds that certificate. Plain addresses keep the home
+  network's plain HTTP, and the app sends an access key only over `https://`.

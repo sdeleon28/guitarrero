@@ -4,6 +4,13 @@
 //
 //	guitarrero-server [--library <folder>] [--port <number>] [--code <six digits>]
 //	                  [--listen <address>] [--name <device name>]
+//	guitarrero-server new-key [--library <folder>]
+//	guitarrero-server forget-key [--library <folder>]
+//
+// On the home network devices send the six-digit pairing code. A server on
+// the internet takes an access key instead, made by new-key and shown once;
+// while it has one, the pairing code no longer works. forget-key goes back to
+// the pairing code.
 package main
 
 import (
@@ -42,6 +49,10 @@ func defaultName() string {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "new-key" || os.Args[1] == "forget-key") {
+		os.Exit(manageKey(os.Args[1], os.Args[2:]))
+	}
+
 	library := flag.String("library", defaultLibrary(), "library folder to serve")
 	port := flag.Int("port", defaultPort, "port to listen on")
 	code := flag.String("code", "", "pairing code to require, six digits (kept with the library)")
@@ -58,12 +69,17 @@ func main() {
 
 	// The pairing code is kept with the library, where the app's server keeps
 	// it too, so devices stay paired whichever server runs.
-	key, err := pairingCode(filepath.Join(lib.privateFolder(), "server.settings"), *code)
+	settings, err := loadSettings(filepath.Join(lib.privateFolder(), "server.settings"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	key, err := settings.pairingCode(*code)
 	if err != nil {
 		log.Fatalf("Could not keep the pairing code: %v", err)
 	}
 
-	handler := &Handler{Library: lib, Key: key, Changed: func() { log.Print("library updated by a device") }}
+	handler := &Handler{Library: lib, Key: key, AccessKeyHash: settings.accessKeyHash(),
+		Changed: func() { log.Print("library updated by a device") }}
 	server := &http.Server{
 		Addr:              net.JoinHostPort(*listen, strconv.Itoa(*port)),
 		Handler:           logged(handler),
@@ -79,7 +95,11 @@ func main() {
 	}
 
 	fmt.Printf("Serving %s\n", lib.root)
-	fmt.Printf("Pairing code: %s\n", key)
+	if handler.AccessKeyHash != "" {
+		fmt.Println("Access key:   required (the one new-key showed; run new-key again to replace it)")
+	} else {
+		fmt.Printf("Pairing code: %s\n", key)
+	}
 	for _, address := range addresses(*listen) {
 		if *port != defaultPort {
 			address += ":" + strconv.Itoa(*port)
@@ -101,6 +121,39 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println("Stopped.")
+}
+
+// manageKey runs new-key or forget-key on a library's settings.
+func manageKey(command string, arguments []string) int {
+	flags := flag.NewFlagSet(command, flag.ExitOnError)
+	library := flags.String("library", defaultLibrary(), "library folder whose server this is")
+	_ = flags.Parse(arguments)
+
+	settings, err := loadSettings(filepath.Join(*library, ".guitarrero", "server.settings"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	if command == "forget-key" {
+		if err := settings.forgetAccessKey(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println("The access key no longer works; devices pair with the code again. Restart the server.")
+		return 0
+	}
+
+	key, err := settings.newAccessKey()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("Access key: %s\n\n", key)
+	fmt.Println("Enter it under Settings > Tone server on each device, with the address starting with https://.")
+	fmt.Println("It is shown only this once; the server keeps only a hash of it. Any earlier key and the")
+	fmt.Println("pairing code no longer work. Restart the server for it to take effect.")
+	return 0
 }
 
 // addresses lists where devices can reach this server, most convenient first.

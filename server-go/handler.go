@@ -21,7 +21,14 @@ const largestBody = 512 << 20
 // and headers, so the app cannot tell the two servers apart.
 type Handler struct {
 	Library *Library
-	Key     string
+
+	// Key is the six-digit pairing code devices on the home network send.
+	Key string
+
+	// AccessKeyHash, when set, is the hash of the access key devices must
+	// send instead (see accesskey.go), and the pairing code is refused: a
+	// server with an access key is one on the internet.
+	AccessKeyHash string
 
 	// Changed is called after a device has stored or removed a file.
 	Changed func()
@@ -41,7 +48,12 @@ func plain(w http.ResponseWriter, status int, text string) {
 }
 
 func (h *Handler) authorised(r *http.Request) bool {
+	// The key travels in the header the pairing code always has, so the
+	// protocol is the same either way.
 	given := r.Header.Get("X-Guitarrero-Key")
+	if h.AccessKeyHash != "" {
+		return matchesAccessKey(given, h.AccessKeyHash)
+	}
 	return h.Key != "" && subtle.ConstantTimeCompare([]byte(given), []byte(h.Key)) == 1
 }
 
