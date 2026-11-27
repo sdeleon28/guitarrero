@@ -270,6 +270,12 @@ Requires CMake, Ninja, Xcode and [just](https://github.com/casey/just).
 
 Run `just` for the full list.
 
+The Mac app needs no signing. The iPhone app is signed with your own Apple
+development team: sign in to Xcode (Settings, Accounts) and set
+`GUITARRERO_TEAM` to the team ID. A free personal team also needs a bundle
+identifier of its own in `GUITARRERO_BUNDLE_ID`, and its installs stop opening
+after seven days.
+
 ## Layout
 
 - `core/` everything that can be tested without a framework: the blocks a

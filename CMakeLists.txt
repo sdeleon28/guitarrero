@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(GUITARRERO_BUILD_APP "Build the JUCE application" ON)
 option(GUITARRERO_BUILD_TESTS "Build the unit tests (desktop only)" ON)
 set(GUITARRERO_DEVELOPMENT_TEAM "" CACHE STRING "Apple development team used to sign the iOS app")
+set(GUITARRERO_BUNDLE_ID "com.sdeleon.guitarrero" CACHE STRING "Bundle identifier of the app")
 
 set(GUITARRERO_ASSET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets")
 

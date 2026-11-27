@@ -1,6 +1,6 @@
 juce_add_gui_app(Guitarrero
     PRODUCT_NAME "Guitarrero"
-    BUNDLE_ID "com.sdeleon.guitarrero"
+    BUNDLE_ID "${GUITARRERO_BUNDLE_ID}"
     COMPANY_NAME "Guitarrero"
     ICON_BIG "${GUITARRERO_ASSET_DIR}/icon/icon.png"
     MICROPHONE_PERMISSION_ENABLED TRUE

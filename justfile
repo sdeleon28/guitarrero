@@ -5,13 +5,14 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # Build configuration for desktop recipes: Release or Debug
 config := "Release"
 
-# Apple development team used to sign the iOS app (override: just team=XXXXXXXXXX ios-deploy)
-team := env_var_or_default("GUITARRERO_TEAM", "83M987DC28")
+# Your Apple development team, which signs the iOS app (set GUITARRERO_TEAM or: just team=XXXXXXXXXX ios-deploy)
+team := env_var_or_default("GUITARRERO_TEAM", "")
 
 # iOS build configuration
 ios_config := "Release"
 
-bundle_id := "com.sdeleon.guitarrero"
+# A free personal team can't use an identifier another team registered: set GUITARRERO_BUNDLE_ID to one of your own
+bundle_id := env_var_or_default("GUITARRERO_BUNDLE_ID", "com.sdeleon.guitarrero")
 desktop_dir := "build/macos"
 ios_dir := "build/ios"
 mac_app := desktop_dir / "app/Guitarrero_artefacts" / config / "Guitarrero.app"
@@ -78,13 +79,15 @@ smoke: _configured
 
 # Generate the Xcode project for iOS
 ios-configure:
+    @test -n "{{team}}" || (echo "set GUITARRERO_TEAM to your Apple development team ID (Xcode > Settings > Accounts)" && exit 1)
     env -u SDKROOT cmake -S . -B {{ios_dir}} -G Xcode \
         -DCMAKE_SYSTEM_NAME=iOS \
         -DCMAKE_OSX_SYSROOT=iphoneos \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
         -DGUITARRERO_BUILD_TESTS=OFF \
-        -DGUITARRERO_DEVELOPMENT_TEAM={{team}}
+        -DGUITARRERO_DEVELOPMENT_TEAM={{team}} \
+        -DGUITARRERO_BUNDLE_ID={{bundle_id}}
 
 # Build the iOS app for the connected device
 ios-build: _ios_configured
@@ -166,7 +169,9 @@ _configured:
     @test -f {{desktop_dir}}/build.ninja || just config={{config}} configure
 
 _ios_configured:
-    @test -d {{ios_dir}}/Guitarrero.xcodeproj || just team={{team}} ios-configure
+    @grep -qx "GUITARRERO_DEVELOPMENT_TEAM:STRING={{team}}" {{ios_dir}}/CMakeCache.txt 2>/dev/null \
+        && grep -qx "GUITARRERO_BUNDLE_ID:STRING={{bundle_id}}" {{ios_dir}}/CMakeCache.txt \
+        || just team={{team}} bundle_id={{bundle_id}} ios-configure
 
 # UDID of the single connected device (override with GUITARRERO_DEVICE)
 _device:
