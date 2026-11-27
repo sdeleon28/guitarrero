@@ -1,0 +1,4 @@
+guitarrero.live, www.guitarrero.live {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:7355
+}

@@ -184,3 +184,19 @@ _device:
     print(devices[0]["hardwareProperties"]["udid"])
     PY
     rm -f "$json"
+
+droplet := env_var_or_default("GUITARRERO_DROPLET", "deploy@guitarrero.live")
+droplet_key := env_var_or_default("GUITARRERO_DROPLET_KEY", "~/.ssh/guitarrero_do")
+
+# Build the Go tone server for Linux and install it on the droplet behind Caddy (see deploy/)
+deploy-server:
+    mkdir -p build/deploy
+    cd server-go && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../build/deploy/guitarrero-server .
+    cp deploy/guitarrero-server.service deploy/Caddyfile deploy/setup.sh build/deploy/
+    ssh -i {{droplet_key}} {{droplet}} 'rm -rf /tmp/guitarrero-deploy && mkdir /tmp/guitarrero-deploy'
+    scp -i {{droplet_key}} build/deploy/* {{droplet}}:/tmp/guitarrero-deploy/
+    ssh -i {{droplet_key}} {{droplet}} 'sudo bash /tmp/guitarrero-deploy/setup.sh'
+
+# Make a new access key for the droplet's server and restart it (the key is shown only once)
+droplet-new-key:
+    ssh -i {{droplet_key}} {{droplet}} 'sudo -u guitarrero /usr/local/bin/guitarrero-server new-key --library /mnt/guitarrero_library/library && sudo systemctl restart guitarrero-server'

@@ -1,0 +1,19 @@
+[Unit]
+Description=Guitarrero tone server
+After=network-online.target mnt-guitarrero_library.mount
+Requires=mnt-guitarrero_library.mount
+
+[Service]
+User=guitarrero
+Group=guitarrero
+ExecStart=/usr/local/bin/guitarrero-server --listen 127.0.0.1 --library /mnt/guitarrero_library/library --name "Guitarrero"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/mnt/guitarrero_library/library
+
+[Install]
+WantedBy=multi-user.target
