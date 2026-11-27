@@ -256,6 +256,8 @@ Requires CMake, Ninja, Xcode and [just](https://github.com/casey/just).
     just run          # macOS app
     just smoke        # run the real app on the audio device for a few seconds, silent
     just server       # run the tone server
+    just server-go    # run the Go tone server, which speaks the same protocol
+    just test-server-go   # its tests, including a comparison with the app's server
     just plugin-install   # build the plugin and put it where DAWs look
     just test-plugin  # tests of the plugin's processor
     just ios-run      # build Release, install and launch on the connected iPhone
@@ -275,6 +277,9 @@ Run `just` for the full list.
 - `plugin/` the tone builder as a VST3/AU plugin, made of the core, the app's
   library code and the app's tone builder interface
 - `server/` the tone server, a headless program built from the app's library and sync code
+- `server-go/` the same tone server on Go's standard HTTP server, for serving a
+  library from a machine on the internet; it answers every request exactly as
+  `server/` does, which `just test-server-go` checks against it
 - `tools/guitarrero_prep/` the song preparation tool (Python)
 - `assets/` amp captures, cabinet impulse responses, icon
 - `docs/` the library and sync formats

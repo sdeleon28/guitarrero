@@ -132,6 +132,16 @@ server-uninstall:
     launchctl unload "{{server_agent}}" 2>/dev/null || true
     rm -f "{{server_agent}}"
 
+# Run the Go tone server in this terminal, e.g. `just server-go --port 7356` (Ctrl-C stops it)
+server-go *args:
+    cd server-go && go build -o ../build/guitarrero-server-go .
+    build/guitarrero-server-go {{args}}
+
+# Run the Go tone server's tests, including the comparison with the app's server, which it builds first
+test-server-go: _configured
+    cmake --build {{desktop_dir}} --target guitarrero-server
+    cd server-go && GUITARRERO_CPP_SERVER="$PWD/../{{server_bin}}" go test ./...
+
 # Prepare songs for the library, e.g. `just prep bitwig ~/Music/Guitarrero/bitwig/Set.json --stems ~/bounces` (run `just prep --help`)
 prep *args:
     cd tools && python3 -m guitarrero_prep {{args}}
