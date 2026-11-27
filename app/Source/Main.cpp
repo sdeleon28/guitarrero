@@ -133,6 +133,8 @@ public:
                 return controller != nullptr && ! controller->isPlaying() && ! controller->isTakeRecording()
                        && controller->mode() != Controller::Mode::live;
             });
+            // On stage nothing syncs at all, not even when asked: see SyncService::holdWhile.
+            sync->holdWhile ([this] { return controller != nullptr && controller->mode() == Controller::Mode::live; });
         }
 
         // The window appears straight away; audio starts once microphone access is granted.

@@ -315,8 +315,8 @@ void SettingsScreen::refresh()
     codeButton.setButtonText (code.isEmpty() ? juce::String ("Set code")
                               : guitarrero::isPairingCode (code.toStdString()) ? code
                               : "Access key ending " + code.getLastCharacters (5));
-    syncButton.setEnabled (! sync.isSyncing() && sync.savedHost().isNotEmpty() && sync.savedCode().isNotEmpty());
-    syncButton.setButtonText (sync.isSyncing() ? "Syncing" : "Sync now");
+    syncButton.setEnabled (! sync.isSyncing() && ! sync.isHeld() && sync.savedHost().isNotEmpty() && sync.savedCode().isNotEmpty());
+    syncButton.setButtonText (sync.isHeld() ? "Held in live mode" : sync.isSyncing() ? "Syncing" : "Sync now");
     row ("Status").reading = sync.isSyncing() && syncStatus.isNotEmpty() ? syncStatus
                            : sync.savedHost().isEmpty() ? juce::String ("Enter the address and the code or key the server prints")
                            : sync.lastOutcome().isNotEmpty() ? sync.lastOutcome() + ". Syncs by itself while nothing is playing"

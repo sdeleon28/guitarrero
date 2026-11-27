@@ -492,6 +492,97 @@ TEST_CASE ("SyncService: an access key is never sent over plain HTTP")
     CHECK (outcome.message.containsIgnoreCase ("address"));
 }
 
+TEST_CASE ("SyncService: in live mode nothing syncs, even when asked, and nothing is reloaded")
+{
+    TempFolder mac, phone;
+    addSong (mac.folder, "a", "A", 32.0, false);
+
+    SyncService host (mac.folder, nullptr, {});
+    host.setHosting (true, testPort + 6);
+    REQUIRE (host.isHosting());
+    const juce::String address = "127.0.0.1:" + juce::String (testPort + 6);
+
+    bool live = true;
+    int reloads = 0;
+    SyncService client (phone.folder, nullptr, [&] { ++reloads; });
+    client.holdWhile ([&] { return live; });
+    CHECK (client.isHeld());
+
+    auto outcome = syncAndWait (client, address, host.pairingCode());
+    CHECK (! outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("live mode"));
+    CHECK (filesOf (phone.folder).isEmpty());
+
+    // Leaving live mode lets it through.
+    live = false;
+    outcome = syncAndWait (client, address, host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (filesOf (phone.folder) == filesOf (mac.folder));
+    CHECK (reloads == 1);
+}
+
+TEST_CASE ("SyncService: going live stops a sync under way and loads what came only afterwards")
+{
+    TempFolder mac, phone;
+    for (int i = 0; i < 12; ++i)
+        addSong (mac.folder, "song-" + juce::String (i).toStdString(), "Song", 32.0, true);
+
+    SyncService host (mac.folder, nullptr, {});
+    host.setHosting (true, testPort + 7);
+    REQUIRE (host.isHosting());
+
+    bool live = false;
+    int reloads = 0;
+    SyncService client (phone.folder, nullptr, [&] { ++reloads; });
+    client.holdWhile ([&] { return live; });
+
+    SyncService::Outcome outcome;
+    bool finished = false;
+    int steps = 0;
+    client.syncWith ("127.0.0.1:" + juce::String (testPort + 7), host.pairingCode(),
+                     [&] (const juce::String&) { live = ++steps >= 2; },     // the player goes live once a file has arrived
+                     [&] (SyncService::Outcome result) { outcome = result; finished = true; });
+    REQUIRE (pumpUntil ([&] { return finished; }, 30000));
+
+    CHECK (! outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("live mode"));
+    CHECK (! filesOf (phone.folder).isEmpty());
+    CHECK (filesOf (phone.folder).size() < filesOf (mac.folder).size());
+    pump (600);
+    CHECK (reloads == 0);
+
+    // Off stage, what had arrived is loaded, and the rest syncs.
+    live = false;
+    pump (600);
+    CHECK (! client.isHeld());
+    CHECK (reloads == 1);
+    outcome = syncAndWait (client, "127.0.0.1:" + juce::String (testPort + 7), host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (filesOf (phone.folder) == filesOf (mac.folder));
+}
+
+TEST_CASE ("SyncService: a computer in live mode turns syncing devices away and keeps its library as it is")
+{
+    TempFolder mac, phone;
+    addSong (mac.folder, "a", "A", 32.0, false);
+    phone.folder.getChildFile ("tones/mine.json").create();
+    phone.folder.getChildFile ("tones/mine.json").replaceWithText (R"({ "id": "mine", "name": "Mine" })");
+
+    bool live = true;
+    int hostReloads = 0;
+    SyncService host (mac.folder, nullptr, [&] { ++hostReloads; });
+    host.holdWhile ([&] { return live; });
+    host.setHosting (true, testPort + 8);
+    REQUIRE (host.isHosting());
+
+    SyncService client (phone.folder, nullptr, {});
+    const auto outcome = syncAndWait (client, "127.0.0.1:" + juce::String (testPort + 8), host.pairingCode());
+    CHECK (! outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("live mode"));
+    CHECK (! mac.folder.getChildFile ("tones/mine.json").exists());
+    CHECK (hostReloads == 0);
+}
+
 // --- Controller ------------------------------------------------------------------------------
 
 TEST_CASE ("Controller: starts on the first song with the player's usual tones")

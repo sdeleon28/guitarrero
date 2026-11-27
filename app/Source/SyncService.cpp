@@ -190,7 +190,18 @@ private:
             return;
         request.body = std::move (body);
 
-        const auto response = guitarrero::handleSyncRequest (request, storage, owner.hostKey.toStdString());
+        // In live mode this machine is on stage: nothing may write to its library.
+        guitarrero::HttpResponse response;
+        if (owner.isHeld())
+        {
+            response.status = 503;
+            response.headers["content-type"] = "text/plain; charset=utf-8";
+            response.body = "In live mode: try again later.";
+        }
+        else
+        {
+            response = guitarrero::handleSyncRequest (request, storage, owner.hostKey.toStdString());
+        }
         writeAll (connection, guitarrero::toWire (response));
 
         const bool changed = (request.method == "PUT" || request.method == "DELETE") && response.status < 300;
@@ -210,8 +221,7 @@ private:
             juce::MessageManager::callAsync ([weak]
             {
                 if (auto* service = weak.get())
-                    if (service->libraryChanged)
-                        service->libraryChanged();
+                    service->notifyLibraryChanged();
             });
         }
     }
@@ -242,6 +252,9 @@ public:
     {
         stopThread (20000);
     }
+
+    /// Stops the sync at its next step, or sooner in the middle of a transfer.
+    void stop() { signalThreadShouldExit(); }
 
 private:
     bool send (const guitarrero::HttpRequest& request, guitarrero::HttpResponse& response)
@@ -318,6 +331,9 @@ private:
             {
                 if (weak.get() != nullptr && report)
                     report (line);
+                // Each step is a moment to notice the player has gone live.
+                if (auto* service = weak.get())
+                    service->updateHold();
             });
             return ! threadShouldExit();
         });
@@ -331,7 +347,11 @@ private:
         Outcome outcome;
         outcome.succeeded = result.succeeded();
         outcome.message = describe (result);
-        if (! result.reachedHost && host.lastStatus() == 401)
+        if (threadShouldExit())
+            outcome.message = "Stopped for live mode. The rest syncs afterwards.";
+        else if (! result.reachedHost && host.lastStatus() == 503)
+            outcome.message = "The other device is in live mode. It syncs afterwards.";
+        else if (! result.reachedHost && host.lastStatus() == 401)
             outcome.message = guitarrero::isPairingCode (code.toStdString())
                                   ? "The pairing code is not the one shown on the other device."
                                   : "The server did not take the access key.";
@@ -347,8 +367,8 @@ private:
                 return;
             service->syncing.store (false);
             service->outcomeText = outcome.message;
-            if (changedHere && service->libraryChanged)
-                service->libraryChanged();
+            if (changedHere)
+                service->notifyLibraryChanged();
             if (finished)
                 finished (outcome);
         });
@@ -445,7 +465,10 @@ void SyncService::syncWith (const juce::String& hostAddress, const juce::String&
     // travels in the clear: only the home network's pairing code goes over plain HTTP.
     guitarrero::SyncAddress address;
     juce::String refusal;
-    if (! guitarrero::parseSyncAddress (typed.toStdString(), defaultPort, address))
+    updateHold();
+    if (isHeld())
+        refusal = "Not in live mode. Syncing waits until you leave it.";
+    else if (! guitarrero::parseSyncAddress (typed.toStdString(), defaultPort, address))
         refusal = "The server address is not one the app can use.";
     else if (! address.secure && ! guitarrero::isPairingCode (code.toStdString()))
         refusal = "An access key is only sent over https: start the address with https://";
@@ -478,10 +501,50 @@ void SyncService::setAutoSync (bool shouldSync, std::function<bool()> mayRun)
     autoSync = shouldSync;
     autoSyncAllowed = std::move (mayRun);
     ticksUntilSync = 2;     // soon after start-up
-    if (autoSync)
-        startTimer (1000);
+    runTimerIfNeeded();
+}
+
+void SyncService::holdWhile (std::function<bool()> shouldHold)
+{
+    holdCondition = std::move (shouldHold);
+    updateHold();
+    runTimerIfNeeded();
+}
+
+void SyncService::runTimerIfNeeded()
+{
+    if (autoSync || holdCondition)
+        startTimer (250);
     else
         stopTimer();
+}
+
+void SyncService::updateHold()
+{
+    const bool shouldHold = holdCondition && holdCondition();
+    if (shouldHold == held.load())
+        return;
+    held.store (shouldHold);
+
+    if (shouldHold)
+    {
+        if (client != nullptr)
+            client->stop();
+    }
+    else if (reloadWaiting)
+    {
+        reloadWaiting = false;
+        if (libraryChanged)
+            libraryChanged();
+    }
+}
+
+void SyncService::notifyLibraryChanged()
+{
+    if (isHeld())
+        reloadWaiting = true;
+    else if (libraryChanged)
+        libraryChanged();
 }
 
 void SyncService::syncSoon()
@@ -492,12 +555,17 @@ void SyncService::syncSoon()
 
 void SyncService::timerCallback()
 {
+    updateHold();
+    if (! autoSync || ++quarterSeconds < 4)
+        return;
+    quarterSeconds = 0;
+
     constexpr int secondsBetweenSyncs = 20;
     if (--ticksUntilSync > 0)
         return;
     ticksUntilSync = secondsBetweenSyncs;
 
-    if (isSyncing() || savedHost().isEmpty() || savedCode().isEmpty())
+    if (isSyncing() || isHeld() || savedHost().isEmpty() || savedCode().isEmpty())
         return;
     if (autoSyncAllowed && ! autoSyncAllowed())
     {

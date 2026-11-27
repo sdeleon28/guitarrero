@@ -57,6 +57,15 @@ public:
     /// Asks for a sync in a few seconds, after something was saved here.
     void syncSoon();
 
+    /// Holds all syncing while shouldHold says so; the app holds it in live mode,
+    /// where nothing may touch the disk, the network or the loaded tones. No sync
+    /// starts, by itself or when asked; one under way stops at once and the rest
+    /// waits; devices syncing with this one are turned away; and changes that had
+    /// already arrived are loaded only once the hold is over. Checked a few times
+    /// a second, and whenever a sync is asked for.
+    void holdWhile (std::function<bool()> shouldHold);
+    bool isHeld() const noexcept { return held.load(); }
+
     /// How the last sync went, for display.
     juce::String lastOutcome() const { return outcomeText; }
 
@@ -78,8 +87,16 @@ private:
     std::function<bool()> autoSyncAllowed;
     int ticksUntilSync = 0;
     juce::String outcomeText;
+    std::function<bool()> holdCondition;
+    std::atomic<bool> held { false };
+    bool reloadWaiting = false;
+    int quarterSeconds = 0;
 
     void timerCallback() override;
+    void updateHold();
+    void runTimerIfNeeded();
+    /// Tells the app its library changed on disk, or, while held, remembers to.
+    void notifyLibraryChanged();
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (SyncService)
 };
