@@ -243,6 +243,11 @@ to have it start at every login). It prints an address and a pairing code;
 enter them once under Settings > Tone server on the phone. From then on the
 phone syncs by itself whenever it can reach the Mac and no song is playing.
 
+To reach the library from anywhere, run `server-go/` on a machine on the
+internet behind an HTTPS proxy, make an access key with
+`guitarrero-server new-key`, and enter `https://` and the machine's address,
+with the key in place of the code.
+
 The formats are described in [docs/library-format.md](docs/library-format.md).
 
 ## Building

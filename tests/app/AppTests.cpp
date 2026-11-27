@@ -399,6 +399,99 @@ TEST_CASE ("SyncService: a wrong code or an absent host is reported and nothing 
     CHECK (filesOf (phone.folder).size() == 1);
 }
 
+TEST_CASE ("SyncService: a whole sync runs through the system's HTTP stack, as it does for https servers")
+{
+    TempFolder mac, phone;
+    addSong (mac.folder, "a", "A", 32.0, false);
+    phone.folder.getChildFile ("tones/mine.json").create();
+    phone.folder.getChildFile ("tones/mine.json").replaceWithText (R"({ "id": "mine", "name": "Mine" })");
+    phone.folder.getChildFile ("songs/canción/Drum Kit (room).json").create();
+    phone.folder.getChildFile ("songs/canción/Drum Kit (room).json").replaceWithText ("{}");
+
+    SyncService host (mac.folder, nullptr, {});
+    host.setHosting (true, testPort + 4);
+    REQUIRE (host.isHosting());
+
+    // The same transport an https:// address uses, here to the plain host on this machine.
+    const juce::String base = "http://127.0.0.1:" + juce::String (testPort + 4);
+    const auto transport = [base] (const guitarrero::HttpRequest& request, guitarrero::HttpResponse& response)
+    {
+        return sendThroughSystem (base, request, response);
+    };
+
+    DiskSyncStorage here (phone.folder, "Phone");
+    guitarrero::RemoteLibrary remote (transport, host.pairingCode().toStdString());
+    guitarrero::SyncBase syncBase;
+    const auto result = guitarrero::runSync (here, remote, syncBase);
+    CHECK (result.succeeded());
+    CHECK (result.uploaded == 2);
+    CHECK (result.downloaded > 0);
+    CHECK (filesOf (mac.folder) == filesOf (phone.folder));
+    CHECK (mac.folder.getChildFile ("songs/canción/Drum Kit (room).json").existsAsFile());
+
+    // The host's modification times travel in its headers.
+    std::string data;
+    std::int64_t modified = 0;
+    REQUIRE (remote.read ("tones/mine.json", data, modified));
+    CHECK (modified == mac.folder.getChildFile ("tones/mine.json").getLastModificationTime().toMilliseconds());
+
+    // Deletions and refusals arrive as they are.
+    phone.folder.getChildFile ("tones/mine.json").deleteFile();
+    CHECK (guitarrero::runSync (here, remote, syncBase).succeeded());
+    CHECK (! mac.folder.getChildFile ("tones/mine.json").exists());
+
+    guitarrero::RemoteLibrary wrong (transport, "kzdd7-dkeee-8r2mk-5536c-af4ee");
+    guitarrero::SyncIndex index;
+    CHECK (! wrong.index (index));
+    CHECK (wrong.lastStatus() == 401);
+
+    // An absent host is unreachable, not an answer.
+    host.setHosting (false);
+    guitarrero::HttpResponse response;
+    CHECK (! sendThroughSystem (base, { "GET", "index.json", {}, {} }, response));
+}
+
+TEST_CASE ("SyncService: an access key is never sent over plain HTTP")
+{
+    TempFolder mac, phone;
+    addSong (mac.folder, "a", "A", 32.0, false);
+
+    juce::PropertiesFile::Options options;
+    options.millisecondsBeforeSaving = 0;
+    juce::PropertiesFile settings (phone.folder.getChildFile ("settings.xml"), options);
+
+    int connections = 0;
+    juce::StreamingSocket listener;
+    REQUIRE (listener.createListener (testPort + 5, "127.0.0.1"));
+    std::thread watcher ([&]
+    {
+        if (listener.waitUntilReady (true, 1500) > 0)
+            if (std::unique_ptr<juce::StreamingSocket> connection (listener.waitForNextConnection()); connection != nullptr)
+                ++connections;
+    });
+
+    SyncService client (phone.folder, &settings, {});
+    const juce::String key = "kzdd7-dkeee-8r2mk-5536c-af4ee";
+    for (const juce::String address : { "127.0.0.1:" + juce::String (testPort + 5), "http://127.0.0.1:" + juce::String (testPort + 5) })
+    {
+        const auto outcome = syncAndWait (client, address, key);
+        CHECK (! outcome.succeeded);
+        CHECK (outcome.message.contains ("https://"));
+        CHECK (! client.isSyncing());
+    }
+    watcher.join();
+    listener.close();
+    CHECK (connections == 0);
+
+    // What was typed is still kept, so it can be corrected.
+    CHECK (client.savedCode() == key);
+
+    // An address the app cannot use is reported rather than tried.
+    const auto outcome = syncAndWait (client, "studio.local:abc", "123456");
+    CHECK (! outcome.succeeded);
+    CHECK (outcome.message.containsIgnoreCase ("address"));
+}
+
 // --- Controller ------------------------------------------------------------------------------
 
 TEST_CASE ("Controller: starts on the first song with the player's usual tones")

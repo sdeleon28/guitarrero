@@ -569,6 +569,59 @@ TEST_CASE ("Http: a request head is parsed once it has fully arrived")
     CHECK (wire.substr ((size_t) head) == "hello");
 }
 
+TEST_CASE ("Sync: a typed address says where the host is and whether it is over https")
+{
+    SyncAddress address;
+    REQUIRE (parseSyncAddress ("studio.local", 7355, address));
+    CHECK ((! address.secure && address.host == "studio.local" && address.port == 7355));
+
+    REQUIRE (parseSyncAddress ("  192.168.1.20:8000 ", 7355, address));
+    CHECK ((! address.secure && address.host == "192.168.1.20" && address.port == 8000));
+
+    REQUIRE (parseSyncAddress ("http://studio.local", 7355, address));
+    CHECK ((! address.secure && address.host == "studio.local" && address.port == 7355));
+
+    REQUIRE (parseSyncAddress ("https://203.0.113.7", 7355, address));
+    CHECK ((address.secure && address.host == "203.0.113.7" && address.port == 443));
+    CHECK (address.url() == "https://203.0.113.7:443");
+
+    REQUIRE (parseSyncAddress ("HTTPS://203.0.113.7:8443/", 7355, address));
+    CHECK ((address.secure && address.host == "203.0.113.7" && address.port == 8443));
+
+    REQUIRE (parseSyncAddress ("https://guitarrero.example.com/ignored/path", 7355, address));
+    CHECK ((address.secure && address.host == "guitarrero.example.com" && address.port == 443));
+
+    REQUIRE (parseSyncAddress ("https://[2001:db8::7]:8443", 7355, address));
+    CHECK ((address.host == "2001:db8::7" && address.port == 8443));
+    CHECK (address.url() == "https://[2001:db8::7]:8443");
+
+    CHECK (! parseSyncAddress ("", 7355, address));
+    CHECK (! parseSyncAddress ("https://", 7355, address));
+    CHECK (! parseSyncAddress (":7355", 7355, address));
+    CHECK (! parseSyncAddress ("studio.local:abc", 7355, address));
+    CHECK (! parseSyncAddress ("studio.local:0", 7355, address));
+    CHECK (! parseSyncAddress ("studio.local:70000", 7355, address));
+    CHECK (! parseSyncAddress ("2001:db8::7", 7355, address));
+    CHECK (! parseSyncAddress ("https://[2001:db8::7", 7355, address));
+}
+
+TEST_CASE ("Sync: a six-digit code is a pairing code, anything else an access key")
+{
+    CHECK (isPairingCode ("123456"));
+    CHECK (isPairingCode (" 123456 "));
+    CHECK (! isPairingCode ("12345"));
+    CHECK (! isPairingCode ("1234567"));
+    CHECK (! isPairingCode ("12a456"));
+    CHECK (! isPairingCode ("kzdd7-dkeee-8r2mk-5536c-af4ee"));
+}
+
+TEST_CASE ("Http: a request's target is its path, percent-encoded")
+{
+    CHECK (requestTarget ({ "GET", "index.json", {}, {} }) == "/index.json");
+    CHECK (requestTarget ({ "GET", "files/songs/canción/Drum Kit (room).flac", {}, {} })
+           == "/files/songs/canci%C3%B3n/Drum%20Kit%20%28room%29.flac");
+}
+
 TEST_CASE ("Http: malformed heads are refused")
 {
     HttpRequest request;

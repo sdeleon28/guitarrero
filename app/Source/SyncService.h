@@ -6,7 +6,8 @@
 
 #include "Library.h"
 
-/// Sync between this device's library and another's over the local network.
+/// Sync between this device's library and another's, over the local network or,
+/// with an https:// address and an access key, over the internet.
 ///
 /// Hosting serves the library to other devices (the computer does this); syncing
 /// brings this library and a host's into line (the phone does this). Both run on
@@ -41,8 +42,9 @@ public:
         juce::String message;
     };
 
-    /// Starts a sync with a host ("studio.local" or "192.168.1.20", optionally
-    /// with ":port"). progress and done are called on the message thread.
+    /// Starts a sync with a host: "studio.local" or "192.168.1.20", optionally
+    /// with ":port", with the pairing code; or "https://203.0.113.7" with the
+    /// server's access key. progress and done are called on the message thread.
     void syncWith (const juce::String& hostAddress, const juce::String& code,
                    std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done);
     bool isSyncing() const noexcept { return syncing.load(); }
@@ -81,3 +83,11 @@ private:
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (SyncService)
 };
+
+/// Sends a sync request through the system's HTTP stack (NSURLSession on Apple
+/// platforms), which speaks HTTPS and checks the server's certificate as a
+/// browser does. baseUrl is "https://host:port". Returns false when the host
+/// could not be reached securely, or when shouldStop says so while the answer
+/// is arriving.
+bool sendThroughSystem (const juce::String& baseUrl, const guitarrero::HttpRequest& request,
+                        guitarrero::HttpResponse& response, const std::function<bool()>& shouldStop = {});

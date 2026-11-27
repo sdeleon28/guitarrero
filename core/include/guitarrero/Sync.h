@@ -144,6 +144,31 @@ std::size_t contentLength (const std::map<std::string, std::string>& headers) no
 std::string toWire (const HttpRequest& request, const std::string& host);
 std::string toWire (const HttpResponse& response);
 
+/// The target of a request, as on its request line: "/" and the path, percent-encoded.
+std::string requestTarget (const HttpRequest& request);
+
+/// Where a host is, as typed in the settings: "studio.local", "192.168.1.20:7355",
+/// or, for a server on the internet, "https://203.0.113.7" or "https://host:8443".
+struct SyncAddress
+{
+    bool secure = false;     // https: through the system's HTTP stack, which checks the certificate
+    std::string host;        // without brackets for IPv6
+    int port = 0;
+
+    /// "https://host:port", with brackets for an IPv6 host.
+    std::string url() const;
+};
+
+/// Reads a typed address. Without a scheme, or with http://, it is plain HTTP
+/// on defaultPort unless one is given; https:// is on 443 unless one is given.
+/// A path after the host is ignored. Returns false when there is no host or the
+/// port is not a number from 1 to 65535.
+bool parseSyncAddress (std::string_view text, int defaultPort, SyncAddress& address);
+
+/// Whether a code is the home network's six-digit pairing code rather than an
+/// access key, which the app sends only over https.
+bool isPairingCode (std::string_view code) noexcept;
+
 /// Answers one sync request against a library. pairingKey must match the
 /// request's X-Guitarrero-Key header.
 HttpResponse handleSyncRequest (const HttpRequest& request, SyncStorage& library, const std::string& pairingKey);

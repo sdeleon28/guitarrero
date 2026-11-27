@@ -80,6 +80,57 @@ namespace
     }
 }
 
+// --- the system's HTTP stack ------------------------------------------------------------
+
+bool sendThroughSystem (const juce::String& baseUrl, const guitarrero::HttpRequest& request,
+                        guitarrero::HttpResponse& response, const std::function<bool()>& shouldStop)
+{
+    auto url = juce::URL::createWithoutParsing (baseUrl + juce::String::fromUTF8 (guitarrero::requestTarget (request).c_str()));
+    if (! request.body.empty())
+        url = url.withPOSTData (juce::MemoryBlock (request.body.data(), request.body.size()));
+
+    juce::String headers;
+    for (const auto& [name, value] : request.headers)
+        if (name != "host" && name != "content-length" && name != "connection")
+            headers << juce::String::fromUTF8 (name.c_str()) << ": " << juce::String::fromUTF8 (value.c_str()) << "\r\n";
+
+    juce::WebInputStream stream (url, false);
+    stream.withCustomRequestCommand (request.method)
+          .withExtraHeaders (headers)
+          .withConnectionTimeout (ioTimeoutMs)
+          .withNumRedirectsToFollow (0);     // never be sent on elsewhere, least of all to plain http
+
+    if (! stream.connect (nullptr) || stream.getStatusCode() == 0)
+        return false;
+
+    response.status = stream.getStatusCode();
+    response.headers.clear();
+    const auto received = stream.getResponseHeaders();
+    for (const auto& name : received.getAllKeys())
+        response.headers[name.toLowerCase().toStdString()] = received[name].toStdString();
+
+    std::string body;
+    juce::HeapBlock<char> buffer (1 << 16);
+    while (! stream.isExhausted())
+    {
+        if (shouldStop && shouldStop())
+            return false;
+        const int n = stream.read (buffer, 1 << 16);
+        if (n < 0 || (n == 0 && stream.isError()))
+            return false;
+        if (n == 0)
+            break;
+        body.append (buffer, (std::size_t) n);
+        if (body.size() > largestBody)
+            return false;
+    }
+    if (stream.isError())
+        return false;
+
+    response.body = std::move (body);
+    return true;
+}
+
 // --- hosting -------------------------------------------------------------------------
 
 class SyncService::Listener final : private juce::Thread
@@ -178,9 +229,10 @@ private:
 class SyncService::Client final : private juce::Thread
 {
 public:
-    Client (SyncService& ownerToUse, juce::String hostToUse, int portToUse, juce::String codeToUse,
+    Client (SyncService& ownerToUse, guitarrero::SyncAddress addressToUse, juce::String codeToUse,
             std::function<void (const juce::String&)> progressToUse, std::function<void (Outcome)> doneToUse)
-        : Thread ("Guitarrero sync"), owner (ownerToUse), hostName (std::move (hostToUse)), port (portToUse),
+        : Thread ("Guitarrero sync"), owner (ownerToUse), address (std::move (addressToUse)),
+          hostName (juce::String::fromUTF8 (address.host.c_str())), port (address.port),
           code (std::move (codeToUse)), progress (std::move (progressToUse)), done (std::move (doneToUse))
     {
         startThread();
@@ -194,6 +246,10 @@ public:
 private:
     bool send (const guitarrero::HttpRequest& request, guitarrero::HttpResponse& response)
     {
+        if (address.secure)
+            return sendThroughSystem (juce::String::fromUTF8 (address.url().c_str()), request, response,
+                                      [this] { return threadShouldExit(); });
+
         juce::StreamingSocket socket;
         if (! socket.connect (hostName, port, 5000))
             return false;
@@ -276,7 +332,11 @@ private:
         outcome.succeeded = result.succeeded();
         outcome.message = describe (result);
         if (! result.reachedHost && host.lastStatus() == 401)
-            outcome.message = "The pairing code is not the one shown on the other device.";
+            outcome.message = guitarrero::isPairingCode (code.toStdString())
+                                  ? "The pairing code is not the one shown on the other device."
+                                  : "The server did not take the access key.";
+        else if (! result.reachedHost && address.secure)
+            outcome.message = "Could not reach the server securely. Check the address, and that the server has a valid certificate.";
 
         const bool changedHere = result.downloaded + result.deletedHere > 0;
         const auto finished = done;
@@ -295,6 +355,7 @@ private:
     }
 
     SyncService& owner;
+    const guitarrero::SyncAddress address;
     const juce::String hostName;
     const int port;
     const juce::String code;
@@ -373,19 +434,40 @@ void SyncService::syncWith (const juce::String& hostAddress, const juce::String&
     if (syncing.exchange (true))
         return;
 
-    const auto address = hostAddress.trim();
-    const auto hostName = address.upToLastOccurrenceOf (":", false, false).isNotEmpty() && address.containsChar (':')
-                              ? address.upToLastOccurrenceOf (":", false, false) : address;
-    const int port = address.containsChar (':') ? address.fromLastOccurrenceOf (":", false, false).getIntValue() : defaultPort;
-
+    const auto typed = hostAddress.trim();
     if (props != nullptr)
     {
-        props->setValue ("syncHost", address);
+        props->setValue ("syncHost", typed);
         props->setValue ("syncCode", code.trim());
     }
 
+    // An access key opens the library to anyone who has it, so it never
+    // travels in the clear: only the home network's pairing code goes over plain HTTP.
+    guitarrero::SyncAddress address;
+    juce::String refusal;
+    if (! guitarrero::parseSyncAddress (typed.toStdString(), defaultPort, address))
+        refusal = "The server address is not one the app can use.";
+    else if (! address.secure && ! guitarrero::isPairingCode (code.toStdString()))
+        refusal = "An access key is only sent over https: start the address with https://";
+
+    if (refusal.isNotEmpty())
+    {
+        juce::WeakReference<SyncService> weak (this);
+        juce::MessageManager::callAsync ([weak, refusal, done = std::move (done)]
+        {
+            auto* service = weak.get();
+            if (service == nullptr)
+                return;
+            service->syncing.store (false);
+            service->outcomeText = refusal;
+            if (done)
+                done ({ false, refusal });
+        });
+        return;
+    }
+
     client.reset();
-    client = std::make_unique<Client> (*this, hostName, port > 0 ? port : defaultPort, code.trim(), std::move (progress), std::move (done));
+    client = std::make_unique<Client> (*this, std::move (address), code.trim(), std::move (progress), std::move (done));
 }
 
 juce::String SyncService::savedHost() const { return props != nullptr ? props->getValue ("syncHost") : juce::String(); }

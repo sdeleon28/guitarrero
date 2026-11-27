@@ -120,7 +120,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     caption ("Tone server");
     add ("Server", &hostButton);
-    add ("Pairing code", &codeButton);
+    add ("Code or key", &codeButton);
     add ("Status", &syncButton);
 
     caption ("Library");
@@ -161,7 +161,8 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     hostButton.onClick = [this]
     {
-        ui::askForText ("Address of the Guitarrero server", sync.savedHost(), [this] (juce::String host)
+        ui::askForText ("Address of the Guitarrero server, e.g. studio.local, or https://203.0.113.7 on the internet",
+                        sync.savedHost(), [this] (juce::String host)
         {
             controller.settings()->setValue ("syncHost", host);
             refresh();
@@ -170,7 +171,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     codeButton.onClick = [this]
     {
-        ui::askForText ("Pairing code printed by the server", sync.savedCode(), [this] (juce::String code)
+        ui::askForText ("Pairing code printed by the server, or its access key", sync.savedCode(), [this] (juce::String code)
         {
             controller.settings()->setValue ("syncCode", code);
             refresh();
@@ -309,11 +310,15 @@ void SettingsScreen::refresh()
     row ("Last controller").reading = controller.lastControllerReceived();
 
     hostButton.setButtonText (sync.savedHost().isEmpty() ? juce::String ("Set address") : sync.savedHost());
-    codeButton.setButtonText (sync.savedCode().isEmpty() ? juce::String ("Set code") : sync.savedCode());
+    // An access key is a password: show only enough of it to tell which one it is.
+    const auto code = sync.savedCode();
+    codeButton.setButtonText (code.isEmpty() ? juce::String ("Set code")
+                              : guitarrero::isPairingCode (code.toStdString()) ? code
+                              : "Access key ending " + code.getLastCharacters (5));
     syncButton.setEnabled (! sync.isSyncing() && sync.savedHost().isNotEmpty() && sync.savedCode().isNotEmpty());
     syncButton.setButtonText (sync.isSyncing() ? "Syncing" : "Sync now");
     row ("Status").reading = sync.isSyncing() && syncStatus.isNotEmpty() ? syncStatus
-                           : sync.savedHost().isEmpty() ? juce::String ("Enter the address and code the server prints when it starts")
+                           : sync.savedHost().isEmpty() ? juce::String ("Enter the address and the code or key the server prints")
                            : sync.lastOutcome().isNotEmpty() ? sync.lastOutcome() + ". Syncs by itself while nothing is playing"
                            : juce::String ("Syncs by itself while nothing is playing");
 

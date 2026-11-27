@@ -519,6 +519,87 @@ std::string toWire (const HttpRequest& request, const std::string& host)
     return out;
 }
 
+std::string requestTarget (const HttpRequest& request)
+{
+    return "/" + percentEncode (request.path);
+}
+
+std::string SyncAddress::url() const
+{
+    const bool ipv6 = host.find (':') != std::string::npos;
+    return std::string (secure ? "https://" : "http://") + (ipv6 ? "[" + host + "]" : host) + ":" + std::to_string (port);
+}
+
+bool parseSyncAddress (std::string_view text, int defaultPort, SyncAddress& address)
+{
+    text = trimmed (text);
+    SyncAddress parsed;
+
+    const auto startsWith = [&text] (std::string_view scheme)
+    {
+        return text.size() >= scheme.size() && lowerCase (text.substr (0, scheme.size())) == scheme;
+    };
+    if (startsWith ("https://"))
+    {
+        parsed.secure = true;
+        text.remove_prefix (8);
+    }
+    else if (startsWith ("http://"))
+    {
+        text.remove_prefix (7);
+    }
+    text = text.substr (0, std::min (text.find ('/'), text.size()));
+
+    std::string_view portText;
+    if (! text.empty() && text.front() == '[')
+    {
+        const std::size_t close = text.find (']');
+        if (close == std::string_view::npos)
+            return false;
+        parsed.host = std::string (text.substr (1, close - 1));
+        const std::string_view rest = text.substr (close + 1);
+        if (! rest.empty())
+        {
+            if (rest.front() != ':')
+                return false;
+            portText = rest.substr (1);
+        }
+    }
+    else if (const std::size_t colon = text.find (':'); colon != std::string_view::npos)
+    {
+        if (text.find (':', colon + 1) != std::string_view::npos)
+            return false;     // an IPv6 address must be in brackets
+        parsed.host = std::string (text.substr (0, colon));
+        portText = text.substr (colon + 1);
+    }
+    else
+    {
+        parsed.host = std::string (text);
+    }
+
+    if (parsed.host.empty())
+        return false;
+
+    parsed.port = parsed.secure ? 443 : defaultPort;
+    if (! portText.empty())
+    {
+        if (portText.size() > 5 || ! std::all_of (portText.begin(), portText.end(), [] (char c) { return c >= '0' && c <= '9'; }))
+            return false;
+        parsed.port = std::atoi (std::string (portText).c_str());
+        if (parsed.port < 1 || parsed.port > 65535)
+            return false;
+    }
+
+    address = std::move (parsed);
+    return true;
+}
+
+bool isPairingCode (std::string_view code) noexcept
+{
+    code = trimmed (code);
+    return code.size() == 6 && std::all_of (code.begin(), code.end(), [] (char c) { return c >= '0' && c <= '9'; });
+}
+
 std::string toWire (const HttpResponse& response)
 {
     std::string out = "HTTP/1.1 " + std::to_string (response.status) + " " + reasonFor (response.status) + "\r\n";
