@@ -723,6 +723,121 @@ TEST_CASE ("SyncService: a first sync asks nothing when one side is empty or bot
     CHECK (bare.folder.getChildFile ("songs/mine").exists());
 }
 
+TEST_CASE ("SyncService: on opening, the library catches up with the saved server before the player starts")
+{
+    TempFolder mac, phone, settingsFolder;
+    addSong (mac.folder, "a", "A", 32.0, true);
+
+    SyncService server (mac.folder, nullptr, {});
+    server.setHosting (true, testPort + 13);
+    REQUIRE (server.isHosting());
+
+    juce::PropertiesFile::Options options;
+    options.millisecondsBeforeSaving = -1;
+    juce::PropertiesFile settings (settingsFolder.folder.getChildFile ("phone.settings"), options);
+
+    int reloads = 0;
+    bool live = false;
+    SyncService client (phone.folder, &settings, [&] { ++reloads; });
+    client.holdWhile ([&] { return live; });
+
+    // Without a server there is nothing to catch up with.
+    client.catchUp();
+    CHECK (! client.isCatchingUp());
+    CHECK (! client.takeCatchUpOutcome().has_value());
+
+    settings.setValue ("syncHost", "127.0.0.1:" + juce::String (testPort + 13));
+    settings.setValue ("syncCode", server.pairingCode());
+
+    // Nor in live mode.
+    live = true;
+    client.catchUp();
+    CHECK (! client.isCatchingUp());
+    live = false;
+
+    client.catchUp();
+    CHECK (client.isCatchingUp());
+    CHECK (client.catchUpProgress().isNotEmpty());
+    REQUIRE (pumpUntil ([&] { return ! client.isCatchingUp(); }, 15000));
+    CHECK (filesOf (phone.folder) == filesOf (mac.folder));
+    CHECK (reloads == 1);
+
+    // Its outcome is handed over once.
+    const auto outcome = client.takeCatchUpOutcome();
+    REQUIRE (outcome.has_value());
+    CHECK (outcome->succeeded);
+    CHECK (! client.takeCatchUpOutcome().has_value());
+    CHECK (client.catchUpSeconds() == 0.0);
+}
+
+TEST_CASE ("SyncService: skipping the catch-up lets the player in while the sync carries on")
+{
+    TempFolder mac, phone, settingsFolder;
+    for (int i = 0; i < 4; ++i)
+        addSong (mac.folder, "song-" + juce::String (i).toStdString(), "Song", 32.0, true);
+
+    SyncService server (mac.folder, nullptr, {});
+    server.setHosting (true, testPort + 14);
+    REQUIRE (server.isHosting());
+
+    juce::PropertiesFile::Options options;
+    options.millisecondsBeforeSaving = -1;
+    juce::PropertiesFile settings (settingsFolder.folder.getChildFile ("phone.settings"), options);
+    settings.setValue ("syncHost", "127.0.0.1:" + juce::String (testPort + 14));
+    settings.setValue ("syncCode", server.pairingCode());
+
+    SyncService client (phone.folder, &settings, {});
+    client.catchUp();
+    REQUIRE (client.isCatchingUp());
+    client.skipCatchUp();
+    CHECK (! client.isCatchingUp());
+    CHECK (client.isSyncing());
+    REQUIRE (pumpUntil ([&] { return ! client.isSyncing(); }, 30000));
+    CHECK (filesOf (phone.folder) == filesOf (mac.folder));
+
+    // A catch-up while a sync is already running leaves that one to finish.
+    TempFolder other;
+    addSong (other.folder, "x", "X", 32.0, false);
+    SyncService busy (other.folder, &settings, {});
+    busy.syncWith (busy.savedHost(), busy.savedCode(), {}, {}, guitarrero::SyncStart::merge);
+    busy.catchUp();
+    CHECK (! busy.isCatchingUp());
+    pumpUntil ([&] { return ! busy.isSyncing(); }, 15000);
+}
+
+TEST_CASE ("SyncService: a catch-up with a new server whose library differs asks how to start")
+{
+    TempFolder mac, phone, settingsFolder;
+    fillDiffering (mac.folder, phone.folder);
+    const auto phoneBefore = filesOf (phone.folder);
+
+    SyncService server (mac.folder, nullptr, {});
+    server.setHosting (true, testPort + 15);
+    REQUIRE (server.isHosting());
+
+    juce::PropertiesFile::Options options;
+    options.millisecondsBeforeSaving = -1;
+    juce::PropertiesFile settings (settingsFolder.folder.getChildFile ("phone.settings"), options);
+    settings.setValue ("syncHost", "127.0.0.1:" + juce::String (testPort + 15));
+    settings.setValue ("syncCode", server.pairingCode());
+
+    SyncService client (phone.folder, &settings, {});
+    client.catchUp();
+    REQUIRE (pumpUntil ([&] { return ! client.isCatchingUp(); }, 15000));
+    const auto outcome = client.takeCatchUpOutcome();
+    REQUIRE (outcome.has_value());
+    CHECK (outcome->needsStartChoice);
+    CHECK (filesOf (phone.folder) == phoneBefore);
+
+    // The player's answer starts it, and is kept with the settings until it completes.
+    client.catchUp (guitarrero::SyncStart::takeServers);
+    CHECK (settings.getValue ("syncStart-127-0-0-1") == "take");
+    REQUIRE (pumpUntil ([&] { return ! client.isCatchingUp(); }, 15000));
+    CHECK (client.takeCatchUpOutcome()->succeeded);
+    CHECK (filesOf (phone.folder) == filesOf (mac.folder));
+    CHECK (! settings.containsKey ("syncStart-127-0-0-1"));
+}
+
 // --- Controller ------------------------------------------------------------------------------
 
 TEST_CASE ("Controller: starts on the first song with the player's usual tones")

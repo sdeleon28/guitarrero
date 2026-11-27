@@ -385,7 +385,10 @@ internet* below).
 - `DELETE /files/<path>` removes one (the server moves it to `.guitarrero/trash`).
 
 A device syncs by itself every twenty seconds or so and a few seconds after
-anything is saved on it, as long as no song is playing. It remembers the hash
+anything is saved on it, as long as no song is playing. When the app opens, and
+when it comes back to the front on the phone, it first catches up with the
+server before the player starts; that wait shows only if it takes a moment, and
+can be skipped, the sync carrying on behind. It remembers the hash
 of every file as of its last successful sync with the server (the *base*) and
 compares three states per file:
 

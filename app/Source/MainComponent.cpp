@@ -15,6 +15,60 @@ namespace
     constexpr int railWidth = 76;
 }
 
+/// Covers the app while the library catches up with the server, so the player
+/// starts from the latest of everything. It shows only if that takes a moment,
+/// and can be skipped: the sync carries on behind.
+class MainComponent::CatchUpOverlay final : public juce::Component
+{
+public:
+    explicit CatchUpOverlay (SyncService& syncToUse) : sync (syncToUse)
+    {
+        skipButton.onClick = [this] { sync.skipCatchUp(); };
+        addAndMakeVisible (skipButton);
+        setWantsKeyboardFocus (true);
+    }
+
+    void update()
+    {
+        const auto line = sync.catchUpProgress();
+        if (line != progress)
+        {
+            progress = line;
+            repaint();
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (theme::background.withAlpha (0.92f));
+        g.setColour (theme::surface);
+        g.fillRoundedRectangle (card.toFloat(), theme::corner);
+
+        auto text = card.reduced (20, 18);
+        g.setColour (theme::text);
+        g.setFont (theme::font (18.0f, true));
+        g.drawText ("Syncing with the server", text.removeFromTop (26), juce::Justification::centredLeft);
+        g.setColour (theme::dim);
+        g.setFont (theme::font (14.0f));
+        g.drawFittedText (progress, text.removeFromTop (40), juce::Justification::centredLeft, 2);
+    }
+
+    void resized() override
+    {
+        card = getLocalBounds().withSizeKeepingCentre (juce::jmin (420, getWidth() - 40), 150);
+        skipButton.setBounds (card.reduced (20, 18).removeFromBottom (36).removeFromRight (96));
+    }
+
+    // Nothing reaches the app underneath, the space bar's play included.
+    bool keyPressed (const juce::KeyPress&) override { return true; }
+
+private:
+    SyncService& sync;
+    juce::TextButton skipButton { "Skip" };
+    juce::Rectangle<int> card;
+    juce::String progress;
+};
+
 MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUse, const juce::String& startupError)
     : controller (controllerToUse), sync (syncToUse), notice (startupError)
 {
@@ -60,6 +114,9 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
     };
     addAndMakeVisible (saveButton);
     showSaveState();
+
+    catchUpOverlay = std::make_unique<CatchUpOverlay> (sync);
+    addChildComponent (*catchUpOverlay);
 
     setSize (980, 452);
     showScreen (play);
@@ -109,6 +166,35 @@ void MainComponent::timerCallback()
         showMuteState();
     if (saveButton.getToggleState() != controller.hasUnsavedChanges())
         showSaveState();
+    showCatchUp();
+}
+
+void MainComponent::showCatchUp()
+{
+    // A quick look at the server that finds nothing to do does not flash past.
+    const bool show = sync.isCatchingUp() && sync.catchUpSeconds() > 0.4;
+    if (show != catchUpOverlay->isVisible())
+    {
+        catchUpOverlay->setVisible (show);
+        if (show)
+        {
+            catchUpOverlay->toFront (true);
+            catchUpOverlay->grabKeyboardFocus();
+        }
+    }
+    if (show)
+        catchUpOverlay->update();
+
+    // The first time with a server whose library differs, ask how to start.
+    if (const auto outcome = sync.takeCatchUpOutcome(); outcome.has_value() && outcome->needsStartChoice)
+    {
+        juce::Component::SafePointer<MainComponent> safe (this);
+        askHowToStartSyncing (*outcome, [safe] (guitarrero::SyncStart start)
+        {
+            if (safe != nullptr)
+                safe->sync.catchUp (start);
+        });
+    }
 }
 
 void MainComponent::showSaveState()
@@ -169,6 +255,9 @@ void MainComponent::resized()
     for (auto& screen : screens)
         if (screen != nullptr)
             screen->setBounds (area);
+
+    if (catchUpOverlay != nullptr)
+        catchUpOverlay->setBounds (getLocalBounds());
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)

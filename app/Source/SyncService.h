@@ -71,6 +71,22 @@ public:
     /// Asks for a sync in a few seconds, after something was saved here.
     void syncSoon();
 
+    /// Brings this library up to date with the saved server before the player
+    /// starts: the app calls it when it opens and when it comes back to the
+    /// front. Does nothing without a saved server, while held, while a sync is
+    /// already running, or while syncing must wait (see setAutoSync).
+    /// isCatchingUp() is true from then until that sync ends or the player
+    /// skips the wait; the sync itself carries on either way.
+    void catchUp (std::optional<guitarrero::SyncStart> start = std::nullopt);
+    bool isCatchingUp() const noexcept { return catchingUp; }
+    void skipCatchUp() noexcept { catchingUp = false; }
+    /// How long the catch-up has been running, and the step it is on.
+    double catchUpSeconds() const;
+    juce::String catchUpProgress() const { return catchUpLine; }
+    /// How the last catch-up ended, handed over once, so the app can ask how a
+    /// first sync with a server should start.
+    std::optional<Outcome> takeCatchUpOutcome();
+
     /// Holds all syncing while shouldHold says so; the app holds it in live mode,
     /// where nothing may touch the disk, the network or the loaded tones. No sync
     /// starts, by itself or when asked; one under way stops at once and the rest
@@ -107,6 +123,10 @@ private:
     int quarterSeconds = 0;
 
     std::map<std::string, guitarrero::SyncStart> chosenStarts;     // by host, for when there are no settings
+    bool catchingUp = false;
+    double catchUpStarted = 0.0;
+    juce::String catchUpLine;
+    std::optional<Outcome> catchUpResult;
 
     void timerCallback() override;
     void updateHold();

@@ -140,6 +140,10 @@ public:
         // The window appears straight away; audio starts once microphone access is granted.
         window = std::make_unique<MainWindow> (*controller, *sync, juce::String());
 
+        // Before anything else, the library catches up with the server, if there is one.
+        if (! smokeTest)
+            sync->catchUp();
+
         juce::RuntimePermissions::request (juce::RuntimePermissions::recordAudio, [this, smokeTest] (bool granted)
         {
             if (host == nullptr)
@@ -219,6 +223,14 @@ public:
     }
 
     void suspended() override { properties.saveIfNeeded(); }
+
+    // Back at the front (iOS), the library catches up again: the other devices
+    // may have changed things meanwhile.
+    void resumed() override
+    {
+        if (sync != nullptr && ! getCommandLineParameters().contains ("--smoke-test"))
+            sync->catchUp();
+    }
 
 private:
     class MainWindow final : public juce::DocumentWindow

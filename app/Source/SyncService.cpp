@@ -598,6 +598,50 @@ void SyncService::setAutoSync (bool shouldSync, std::function<bool()> mayRun)
     runTimerIfNeeded();
 }
 
+void SyncService::catchUp (std::optional<guitarrero::SyncStart> start)
+{
+    updateHold();
+    if (savedHost().isEmpty() || savedCode().isEmpty() || isHeld() || isSyncing())
+        return;
+    if (autoSyncAllowed && ! autoSyncAllowed())
+        return;
+
+    catchingUp = true;
+    catchUpStarted = juce::Time::getMillisecondCounterHiRes();
+    catchUpLine = "Connecting";
+    catchUpResult.reset();
+
+    juce::WeakReference<SyncService> weak (this);
+    syncWith (savedHost(), savedCode(),
+              [weak] (const juce::String& line)
+              {
+                  if (auto* service = weak.get())
+                      service->catchUpLine = line;
+              },
+              [weak] (Outcome outcome)
+              {
+                  auto* service = weak.get();
+                  if (service == nullptr)
+                      return;
+                  service->catchingUp = false;
+                  service->catchUpResult = outcome;
+                  service->ticksUntilSync = 20;     // just synced: the next one in the usual while
+              },
+              start);
+}
+
+double SyncService::catchUpSeconds() const
+{
+    return catchingUp ? (juce::Time::getMillisecondCounterHiRes() - catchUpStarted) / 1000.0 : 0.0;
+}
+
+std::optional<SyncService::Outcome> SyncService::takeCatchUpOutcome()
+{
+    auto outcome = std::move (catchUpResult);
+    catchUpResult.reset();
+    return outcome;
+}
+
 void SyncService::holdWhile (std::function<bool()> shouldHold)
 {
     holdCondition = std::move (shouldHold);

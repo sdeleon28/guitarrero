@@ -42,4 +42,8 @@ private:
     juce::TextButton saveButton;    // beside it, lit while there are edits not saved
     juce::String notice;            // a startup problem shown along the top
     juce::Rectangle<int> noticeArea;
+
+    class CatchUpOverlay;
+    std::unique_ptr<CatchUpOverlay> catchUpOverlay;     // over everything while the library catches up with the server
+    void showCatchUp();
 };
