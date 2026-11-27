@@ -226,7 +226,43 @@ SyncPlan reconcile (const SyncIndex& here, const SyncIndex& host, const SyncBase
     return plan;
 }
 
-SyncResult runSync (SyncStorage& here, SyncStorage& host, SyncBase& base, const SyncProgress& progress)
+SyncDifference compareLibraries (const SyncIndex& here, const SyncIndex& host)
+{
+    SyncDifference difference;
+    for (const auto& file : here.files)
+    {
+        if (const auto* theirs = host.find (file.path); theirs == nullptr)
+            ++difference.onlyHere;
+        else if (theirs->hash != file.hash)
+            ++difference.different;
+    }
+    for (const auto& file : host.files)
+        if (here.find (file.path) == nullptr)
+            ++difference.onlyOnHost;
+    return difference;
+}
+
+SyncPlan reconcileFirst (const SyncIndex& here, const SyncIndex& host, SyncStart start)
+{
+    if (start == SyncStart::merge)
+        return reconcile (here, host, {});
+
+    // Pretend the side that is to be replaced has not changed since a last sync
+    // that left it as it is: then everything about the other side is an edit to
+    // be copied over, deletions included, and nothing on it is a conflict.
+    const SyncIndex& kept = start == SyncStart::sendThisLibrary ? host : here;
+    SyncBase base;
+    for (const auto& file : kept.files)
+        base[file.path] = file.hash;
+
+    SyncPlan plan = reconcile (here, host, base);
+    for (auto& step : plan.steps)
+        if (step.action == SyncAction::upload || step.action == SyncAction::download)
+            step.conflict = here.find (step.path) != nullptr && host.find (step.path) != nullptr;
+    return plan;
+}
+
+SyncResult runSync (SyncStorage& here, SyncStorage& host, SyncBase& base, const SyncProgress& progress, SyncStart start)
 {
     SyncResult result;
     SyncIndex hostIndex, hereIndex;
@@ -246,7 +282,8 @@ SyncResult runSync (SyncStorage& here, SyncStorage& host, SyncBase& base, const 
         return result;
     }
 
-    const SyncPlan plan = reconcile (hereIndex, hostIndex, base);
+    const SyncPlan plan = start == SyncStart::merge ? reconcile (hereIndex, hostIndex, base)
+                                                    : reconcileFirst (hereIndex, hostIndex, start);
 
     // Start from what is already known to match, keeping the old record of
     // anything still to be done so that a failed step is retried next time.

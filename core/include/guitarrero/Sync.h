@@ -80,6 +80,28 @@ struct SyncPlan
 /// song structure arrives before audio.
 SyncPlan reconcile (const SyncIndex& here, const SyncIndex& host, const SyncBase& base);
 
+/// How a device's first sync with a server starts when both already hold
+/// libraries that differ: put the two together, make the server a copy of this
+/// device, or make this device a copy of the server.
+enum class SyncStart { merge, sendThisLibrary, takeServers };
+
+/// How two libraries differ, file by file.
+struct SyncDifference
+{
+    int onlyHere = 0, onlyOnHost = 0, different = 0;
+
+    bool same() const noexcept { return onlyHere + onlyOnHost + different == 0; }
+};
+
+SyncDifference compareLibraries (const SyncIndex& here, const SyncIndex& host);
+
+/// The plan for a first sync that starts as chosen. With sendThisLibrary the host
+/// ends up holding exactly this library: what only it has is deleted there and
+/// what differs is sent. takeServers is the other way round. A file replaced
+/// either way counts as a conflict, so the copy it replaces is kept aside.
+/// merge is reconcile with no history.
+SyncPlan reconcileFirst (const SyncIndex& here, const SyncIndex& host, SyncStart start);
+
 /// A library as sync sees it.
 class SyncStorage
 {
@@ -114,7 +136,10 @@ using SyncProgress = std::function<bool (const SyncStep& step, int index, int to
 /// Syncs this device's library with a host's. base is the state remembered
 /// from the last sync with that host and is brought up to date step by step,
 /// so an interrupted sync simply carries on next time.
-SyncResult runSync (SyncStorage& here, SyncStorage& host, SyncBase& base, const SyncProgress& progress = {});
+///
+/// start is for a first sync with a host (see reconcileFirst); later syncs leave it as merge.
+SyncResult runSync (SyncStorage& here, SyncStorage& host, SyncBase& base, const SyncProgress& progress = {},
+                    SyncStart start = SyncStart::merge);
 
 // --- HTTP ----------------------------------------------------------------------
 

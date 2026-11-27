@@ -4,6 +4,11 @@
 #include "../SyncService.h"
 #include "Widgets.h"
 
+/// Asks how the first sync with a server starts, after a sync ended with
+/// needsStartChoice: send this library, take the server's, or keep both.
+/// chosen is not called when the player cancels.
+void askHowToStartSyncing (const SyncService::Outcome& outcome, std::function<void (guitarrero::SyncStart)> chosen);
+
 /// Device settings: the audio input, program changes, sync and the library.
 class SettingsScreen final : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
@@ -35,7 +40,7 @@ private:
     void chooseBuffer();
     void chooseProgramChannels();
     void chooseClickChannel();
-    void startSync();
+    void startSync (std::optional<guitarrero::SyncStart> start = std::nullopt);
     Row& row (const juce::String& name);
 
     Controller& controller;

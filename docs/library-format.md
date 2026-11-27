@@ -403,6 +403,22 @@ compares three states per file:
 A file that is new on one side counts as changed there. After a sync both
 libraries hold the same files.
 
+A device's first sync with a server has no base. When both already hold
+libraries and they differ, the app asks once how to start: *send this library*
+(the server becomes a copy of the device: what only the server has is deleted
+there and what differs is sent), *take the server's* (the other way round), or
+*keep both* (the table above with no base: everything from both sides, the newer
+edit winning where a file differs). Replaced copies are kept under
+`.guitarrero/conflicts` on the device and removed files in the trash. The choice
+is kept, as `syncStart-<host>` in the app's settings, until a first sync
+completes; the base is only written then, so a first sync that is stopped part
+way carries on as chosen. When one side is empty, or both match, nothing is
+asked, and a side is never made a copy of an empty library.
+
+No sync runs in live mode, not even one asked for: one under way stops, a
+computer hosting the library answers `503`, and changes that already arrived
+are loaded only after leaving live mode.
+
 The transport is plain HTTP with a six-digit code, which suits a home network.
 
 ### Over the internet

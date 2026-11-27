@@ -327,7 +327,42 @@ void SettingsScreen::refresh()
     content->repaint();
 }
 
-void SettingsScreen::startSync()
+void askHowToStartSyncing (const SyncService::Outcome& outcome, std::function<void (guitarrero::SyncStart)> chosen)
+{
+    const auto count = [] (int n) { return juce::String (n) + (n == 1 ? " file" : " files"); };
+    const auto& difference = outcome.difference;
+    juce::StringArray differs;
+    if (difference.onlyHere > 0)    differs.add (count (difference.onlyHere) + " only on this device");
+    if (difference.onlyOnHost > 0)  differs.add (count (difference.onlyOnHost) + " only on the server");
+    if (difference.different > 0)   differs.add (count (difference.different) + " different on each");
+
+    const auto message = "This device and the server each have a library, and they differ: " + differs.joinIntoString (", ") + ".\n\n"
+                         "Send this library: the server becomes a copy of this device.\n"
+                         "Take the server's: this device becomes a copy of the server.\n"
+                         "Keep both: the two are put together; where a file differs, the newer edit wins.\n\n"
+                         "Nothing is lost: removed files wait in the trash and replaced ones under .guitarrero/conflicts. "
+                         "You are asked only this once for this server.";
+
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::NoIcon)
+                             .withTitle ("First sync with this server")
+                             .withMessage (message)
+                             .withButton ("Send this library", 1)
+                             .withButton ("Take the server's", 2)
+                             .withButton ("Keep both", 3)
+                             .withButton ("Cancel", 0);
+
+    juce::AlertWindow::showAsync (options, [chosen = std::move (chosen)] (int result)
+    {
+        if (! chosen || result == 0)
+            return;
+        chosen (result == 1 ? guitarrero::SyncStart::sendThisLibrary
+              : result == 2 ? guitarrero::SyncStart::takeServers
+                            : guitarrero::SyncStart::merge);
+    });
+}
+
+void SettingsScreen::startSync (std::optional<guitarrero::SyncStart> start)
 {
     syncStatus = "Connecting";
     juce::Component::SafePointer<SettingsScreen> safe (this);
@@ -342,12 +377,18 @@ void SettingsScreen::startSync()
                    },
                    [safe] (SyncService::Outcome outcome)
                    {
-                       if (safe != nullptr)
-                       {
-                           safe->syncStatus = outcome.message;
-                           safe->refresh();
-                       }
-                   });
+                       if (safe == nullptr)
+                           return;
+                       safe->syncStatus = outcome.message;
+                       safe->refresh();
+                       if (outcome.needsStartChoice)
+                           askHowToStartSyncing (outcome, [safe] (guitarrero::SyncStart chosen)
+                           {
+                               if (safe != nullptr)
+                                   safe->startSync (chosen);
+                           });
+                   },
+                   start);
     refresh();
 }
 

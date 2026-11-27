@@ -310,6 +310,109 @@ TEST_CASE ("Sync: a first sync with no history merges the two libraries and dele
     CHECK (plan.settled.count ("tones/shared.json") == 1);
 }
 
+namespace
+{
+    /// A phone and a server that each hold something the other does not.
+    void fillDiffering (MemoryLibrary& here, MemoryLibrary& host)
+    {
+        here.put ("tones/mine.json", "a");
+        here.put ("tones/shared.json", "same");
+        here.put ("tones/differs.json", "phone version", 4000);     // older than the server's
+        host.put ("tones/theirs.json", "b");
+        host.put ("tones/shared.json", "same");
+        host.put ("tones/differs.json", "server version", 5000);
+    }
+}
+
+TEST_CASE ("Sync: two libraries are compared file by file")
+{
+    MemoryLibrary here, host;
+    CHECK (compareLibraries (indexOf (here), indexOf (host)).same());
+
+    fillDiffering (here, host);
+    const auto difference = compareLibraries (indexOf (here), indexOf (host));
+    CHECK (difference.onlyHere == 1);
+    CHECK (difference.onlyOnHost == 1);
+    CHECK (difference.different == 1);
+    CHECK (! difference.same());
+
+    CHECK (compareLibraries (indexOf (host), indexOf (host)).same());
+}
+
+TEST_CASE ("Sync: a first sync that sends this library makes the server a copy of it")
+{
+    MemoryLibrary here, host;
+    fillDiffering (here, host);
+    const MemoryLibrary before = here;
+
+    SyncBase base;
+    const auto result = runSync (here, host, base, {}, SyncStart::sendThisLibrary);
+    CHECK (result.succeeded());
+    CHECK (sameContent (here, before));        // this device is left as it was
+    CHECK (sameContent (host, here));
+    CHECK (host.get ("tones/differs.json") == "phone version");     // even though the server's was newer
+    CHECK (result.deletedOnHost == 1);
+    CHECK (result.deletedHere == 0);
+
+    // What the server's copy replaced is kept aside on this device.
+    CHECK (here.conflicts.at ("tones/differs.json") == "server version");
+
+    // After it, syncs carry on as usual.
+    CHECK (base.size() == 3);
+    CHECK (runSync (here, host, base).changes() == 0);
+}
+
+TEST_CASE ("Sync: a first sync that takes the server's makes this device a copy of it")
+{
+    MemoryLibrary here, host;
+    fillDiffering (here, host);
+    here.files["tones/differs.json"].modified = 9000;     // even though this device's is newer
+    const MemoryLibrary before = host;
+
+    SyncBase base;
+    const auto result = runSync (here, host, base, {}, SyncStart::takeServers);
+    CHECK (result.succeeded());
+    CHECK (sameContent (host, before));
+    CHECK (sameContent (here, host));
+    CHECK (result.deletedHere == 1);
+    CHECK (result.deletedOnHost == 0);
+    CHECK (here.conflicts.at ("tones/differs.json") == "phone version");
+    CHECK (runSync (here, host, base).changes() == 0);
+}
+
+TEST_CASE ("Sync: a first sync that merges keeps everything from both sides")
+{
+    MemoryLibrary here, host;
+    fillDiffering (here, host);
+
+    SyncBase base;
+    const auto result = runSync (here, host, base, {}, SyncStart::merge);
+    CHECK (result.succeeded());
+    CHECK (sameContent (here, host));
+    CHECK (here.has ("tones/mine.json"));
+    CHECK (here.has ("tones/theirs.json"));
+    CHECK (here.get ("tones/differs.json") == "server version");     // the newer edit
+    CHECK (result.deletedHere + result.deletedOnHost == 0);
+}
+
+TEST_CASE ("Sync: a first sync started over after being stopped still ends as chosen")
+{
+    MemoryLibrary here, host;
+    fillDiffering (here, host);
+    for (int i = 0; i < 5; ++i)
+        here.put ("songs/s/stem-" + std::to_string (i) + ".flac", std::string (1000 + (size_t) i, 'x'));
+
+    SyncBase base;
+    const auto stopped = runSync (here, host, base, [] (const SyncStep&, int index, int) { return index < 2; },
+                                  SyncStart::sendThisLibrary);
+    CHECK (! stopped.succeeded());
+    CHECK (! sameContent (host, here));
+
+    const auto again = runSync (here, host, base, {}, SyncStart::sendThisLibrary);
+    CHECK (again.succeeded());
+    CHECK (sameContent (host, here));
+}
+
 TEST_CASE ("Sync: deletions come first, then transfers from small to large")
 {
     MemoryLibrary here, host;

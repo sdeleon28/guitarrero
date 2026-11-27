@@ -289,7 +289,8 @@ namespace
     constexpr int testPort = 17355;
 
     /// Runs a sync from one service to a host and waits for it to finish.
-    SyncService::Outcome syncAndWait (SyncService& from, const juce::String& host, const juce::String& code)
+    SyncService::Outcome syncAndWait (SyncService& from, const juce::String& host, const juce::String& code,
+                                      std::optional<guitarrero::SyncStart> start = std::nullopt)
     {
         SyncService::Outcome outcome;
         bool finished = false;
@@ -297,7 +298,7 @@ namespace
         {
             outcome = result;
             finished = true;
-        });
+        }, start);
         if (! pumpUntil ([&] { return finished; }, 30000))
             outcome.message = "timed out";
         return outcome;
@@ -335,7 +336,7 @@ TEST_CASE ("SyncService: a phone and a computer end up with the same library ove
     CHECK (! host.addresses().isEmpty());
 
     const juce::String address = "127.0.0.1:" + juce::String (testPort);
-    auto outcome = syncAndWait (client, address, host.pairingCode());
+    auto outcome = syncAndWait (client, address, host.pairingCode(), guitarrero::SyncStart::merge);
     std::printf ("    %s\n", outcome.message.toRawUTF8());
     CHECK (outcome.succeeded);
     CHECK (! client.isSyncing());
@@ -581,6 +582,145 @@ TEST_CASE ("SyncService: a computer in live mode turns syncing devices away and 
     CHECK (outcome.message.containsIgnoreCase ("live mode"));
     CHECK (! mac.folder.getChildFile ("tones/mine.json").exists());
     CHECK (hostReloads == 0);
+}
+
+namespace
+{
+    int songFiles (const juce::File& root, const char* songId)
+    {
+        return root.getChildFile ("songs").getChildFile (songId).findChildFiles (juce::File::findFiles, true, "*",
+                                                                                 juce::File::FollowSymlinks::no).size();
+    }
+
+    /// A computer and a phone that each hold something the other does not.
+    void fillDiffering (const juce::File& mac, const juce::File& phone)
+    {
+        addSong (mac, "on-the-mac", "On The Mac", 32.0, false);
+        addSong (phone, "on-the-phone", "On The Phone", 32.0, false);
+        for (const auto& root : { mac, phone })
+            root.getChildFile ("tones/lead.json").create();
+        mac.getChildFile ("tones/lead.json").replaceWithText (R"json({ "id": "lead", "name": "Lead (mac)" })json");
+        phone.getChildFile ("tones/lead.json").replaceWithText (R"json({ "id": "lead", "name": "Lead (phone)" })json");
+    }
+}
+
+TEST_CASE ("SyncService: a first sync between libraries that differ waits for the player to choose how it starts")
+{
+    TempFolder mac, phone;
+    fillDiffering (mac.folder, phone.folder);
+    const auto macBefore = filesOf (mac.folder), phoneBefore = filesOf (phone.folder);
+    const int macSongFiles = songFiles (mac.folder, "on-the-mac");
+    REQUIRE (macSongFiles > 0);
+
+    SyncService host (mac.folder, nullptr, {});
+    host.setHosting (true, testPort + 9);
+    REQUIRE (host.isHosting());
+    SyncService client (phone.folder, nullptr, {});
+    const juce::String address = "127.0.0.1:" + juce::String (testPort + 9);
+
+    // Asked, again and again, until the player chooses; nothing moves meanwhile.
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto outcome = syncAndWait (client, address, host.pairingCode());
+        CHECK (outcome.needsStartChoice);
+        CHECK (! outcome.succeeded);
+        CHECK (outcome.difference.onlyHere == songFiles (phone.folder, "on-the-phone"));
+        CHECK (outcome.difference.onlyOnHost == songFiles (mac.folder, "on-the-mac"));
+        CHECK (outcome.difference.different == 1);
+        CHECK (filesOf (mac.folder) == macBefore);
+        CHECK (filesOf (phone.folder) == phoneBefore);
+    }
+
+    // Sending this library makes the server a copy of the phone.
+    auto outcome = syncAndWait (client, address, host.pairingCode(), guitarrero::SyncStart::sendThisLibrary);
+    CHECK (outcome.succeeded);
+    CHECK (filesOf (mac.folder) == phoneBefore);
+    CHECK (filesOf (phone.folder) == phoneBefore);
+    CHECK (mac.folder.getChildFile (".guitarrero/trash").findChildFiles (juce::File::findFiles, true).size() == macSongFiles);
+    CHECK (phone.folder.getChildFile (".guitarrero/conflicts").findChildFiles (juce::File::findFiles, true).size() == 1);
+
+    // From then on it syncs as usual, without asking.
+    mac.folder.getChildFile ("tones/new.json").create();
+    mac.folder.getChildFile ("tones/new.json").replaceWithText (R"({ "id": "new", "name": "New" })");
+    outcome = syncAndWait (client, address, host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (! outcome.needsStartChoice);
+    CHECK (phone.folder.getChildFile ("tones/new.json").existsAsFile());
+}
+
+TEST_CASE ("SyncService: taking the server's makes this device a copy of it, even when stopped part way")
+{
+    TempFolder mac, phone;
+    fillDiffering (mac.folder, phone.folder);
+    for (int i = 0; i < 6; ++i)
+        addSong (mac.folder, "more-" + juce::String (i).toStdString(), "More", 32.0, true);
+    const auto macBefore = filesOf (mac.folder);
+
+    SyncService host (mac.folder, nullptr, {});
+    host.setHosting (true, testPort + 10);
+    REQUIRE (host.isHosting());
+    const juce::String address = "127.0.0.1:" + juce::String (testPort + 10);
+
+    // The player chooses, and goes live once a few files have arrived.
+    bool live = false;
+    SyncService client (phone.folder, nullptr, {});
+    client.holdWhile ([&] { return live; });
+    SyncService::Outcome outcome;
+    bool finished = false;
+    int steps = 0;
+    client.syncWith (address, host.pairingCode(), [&] (const juce::String&) { live = ++steps >= 3; },
+                     [&] (SyncService::Outcome result) { outcome = result; finished = true; },
+                     guitarrero::SyncStart::takeServers);
+    REQUIRE (pumpUntil ([&] { return finished; }, 30000));
+    CHECK (! outcome.succeeded);
+    CHECK (filesOf (phone.folder) != macBefore);
+
+    // Later, a sync that was not asked how to start carries on as chosen: the
+    // phone's own song is not sent to the server.
+    live = false;
+    pump (600);
+    outcome = syncAndWait (client, address, host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (filesOf (phone.folder) == macBefore);
+    CHECK (filesOf (mac.folder) == macBefore);
+    CHECK (! phone.folder.getChildFile ("songs/on-the-phone").exists());
+}
+
+TEST_CASE ("SyncService: a first sync asks nothing when one side is empty or both match")
+{
+    TempFolder mac, phone, copy;
+    addSong (mac.folder, "a", "A", 32.0, false);
+
+    SyncService host (mac.folder, nullptr, {});
+    host.setHosting (true, testPort + 11);
+    REQUIRE (host.isHosting());
+    const juce::String address = "127.0.0.1:" + juce::String (testPort + 11);
+
+    // An empty phone simply receives the library.
+    SyncService empty (phone.folder, nullptr, {});
+    auto outcome = syncAndWait (empty, address, host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (filesOf (phone.folder) == filesOf (mac.folder));
+
+    // A device that already holds the same library moves nothing.
+    addSong (copy.folder, "a", "A", 32.0, false);
+    SyncService same (copy.folder, nullptr, {});
+    outcome = syncAndWait (same, address, host.pairingCode());
+    CHECK (outcome.succeeded);
+    CHECK (outcome.message.startsWith ("Already up to date"));
+
+    // Even when told to take the server's, an empty server never empties a device.
+    TempFolder bare, full;
+    addSong (full.folder, "mine", "Mine", 32.0, false);
+    SyncService bareHost (bare.folder, nullptr, {});
+    bareHost.setHosting (true, testPort + 12);
+    REQUIRE (bareHost.isHosting());
+    SyncService fullClient (full.folder, nullptr, {});
+    outcome = syncAndWait (fullClient, "127.0.0.1:" + juce::String (testPort + 12), bareHost.pairingCode(),
+                           guitarrero::SyncStart::takeServers);
+    CHECK (outcome.succeeded);
+    CHECK (full.folder.getChildFile ("songs/mine").exists());
+    CHECK (bare.folder.getChildFile ("songs/mine").exists());
 }
 
 // --- Controller ------------------------------------------------------------------------------

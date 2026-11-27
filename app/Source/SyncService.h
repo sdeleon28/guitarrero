@@ -1,5 +1,8 @@
 #pragma once
 
+#include <map>
+#include <optional>
+
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
@@ -40,13 +43,24 @@ public:
     {
         bool succeeded = false;
         juce::String message;
+
+        /// A first sync with a server whose library differs from this one's
+        /// waits for the player to choose how it starts (see syncWith).
+        bool needsStartChoice = false;
+        guitarrero::SyncDifference difference;
     };
 
     /// Starts a sync with a host: "studio.local" or "192.168.1.20", optionally
     /// with ":port", with the pairing code; or "https://203.0.113.7" with the
     /// server's access key. progress and done are called on the message thread.
+    ///
+    /// The first sync with a server, when both sides already hold libraries that
+    /// differ, does nothing until asked how to start: it ends with needsStartChoice,
+    /// and is then started again with start set. That choice is kept until a first
+    /// sync completes, so one that is stopped part way carries on as chosen.
     void syncWith (const juce::String& hostAddress, const juce::String& code,
-                   std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done);
+                   std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done,
+                   std::optional<guitarrero::SyncStart> start = std::nullopt);
     bool isSyncing() const noexcept { return syncing.load(); }
 
     /// Keeps the library in step with the saved server without being asked:
@@ -92,8 +106,12 @@ private:
     bool reloadWaiting = false;
     int quarterSeconds = 0;
 
+    std::map<std::string, guitarrero::SyncStart> chosenStarts;     // by host, for when there are no settings
+
     void timerCallback() override;
     void updateHold();
+    std::optional<guitarrero::SyncStart> chosenStart (const std::string& hostKey) const;
+    void setChosenStart (const std::string& hostKey, std::optional<guitarrero::SyncStart> start);
     void runTimerIfNeeded();
     /// Tells the app its library changed on disk, or, while held, remembers to.
     void notifyLibraryChanged();

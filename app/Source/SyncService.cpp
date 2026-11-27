@@ -240,10 +240,12 @@ class SyncService::Client final : private juce::Thread
 {
 public:
     Client (SyncService& ownerToUse, guitarrero::SyncAddress addressToUse, juce::String codeToUse,
+            std::optional<guitarrero::SyncStart> startToUse,
             std::function<void (const juce::String&)> progressToUse, std::function<void (Outcome)> doneToUse)
         : Thread ("Guitarrero sync"), owner (ownerToUse), address (std::move (addressToUse)),
           hostName (juce::String::fromUTF8 (address.host.c_str())), port (address.port),
-          code (std::move (codeToUse)), progress (std::move (progressToUse)), done (std::move (doneToUse))
+          code (std::move (codeToUse)), chosen (startToUse),
+          progress (std::move (progressToUse)), done (std::move (doneToUse))
     {
         startThread();
     }
@@ -292,9 +294,10 @@ private:
                                      { return send (request, response); },
                                      code.toStdString());
 
-        // What the two libraries shared after the last sync with this host.
-        const auto baseFile = owner.root.getChildFile (".guitarrero")
-                                  .getChildFile ("sync-" + juce::String (guitarrero::slugify (hostName.toStdString())) + ".json");
+        // What the two libraries shared after the last sync with this host. There
+        // is none before the first sync with it.
+        const auto baseFile = owner.root.getChildFile (".guitarrero").getChildFile ("sync-" + hostKey() + ".json");
+        const bool first = ! baseFile.existsAsFile();
         guitarrero::SyncBase base;
         guitarrero::parseSyncBase (baseFile.loadFileAsString().toStdString(), base);
 
@@ -303,7 +306,8 @@ private:
         // On the server's own machine the app and the server share one folder:
         // there is nothing to sync, and the app picks changes up from the folder itself.
         guitarrero::SyncIndex theirs;
-        if (host.index (theirs) && theirs.device == owner.deviceName.toStdString()
+        const bool listed = host.index (theirs);
+        if (listed && theirs.device == owner.deviceName.toStdString()
             && theirs.library == owner.root.getFullPathName().toStdString())
         {
             const auto finished = done;
@@ -318,6 +322,30 @@ private:
                     finished ({ true, service->outcomeText });
             });
             return;
+        }
+
+        // A first sync between two libraries that differ starts as the player chose.
+        auto start = guitarrero::SyncStart::merge;
+        guitarrero::SyncIndex mine;
+        if (first && listed && here.index (mine))
+        {
+            const auto difference = guitarrero::compareLibraries (mine, theirs);
+            if (chosen.has_value())
+                start = *chosen;
+            else if (! difference.same() && ! mine.files.empty() && ! theirs.files.empty())
+            {
+                Outcome outcome;
+                outcome.needsStartChoice = true;
+                outcome.difference = difference;
+                outcome.message = "This device and the server hold different libraries. Choose how to start syncing.";
+                finish (outcome, false);
+                return;
+            }
+
+            // Never make one side a copy of nothing.
+            if ((start == guitarrero::SyncStart::sendThisLibrary && mine.files.empty())
+                || (start == guitarrero::SyncStart::takeServers && theirs.files.empty()))
+                start = guitarrero::SyncStart::merge;
         }
 
         const auto report = progress;
@@ -336,9 +364,12 @@ private:
                     service->updateHold();
             });
             return ! threadShouldExit();
-        });
+        }, start);
 
-        if (result.reachedHost)
+        // A first sync that makes one side a copy of the other is only remembered
+        // once it is complete: until then the next sync starts it over, as chosen.
+        const bool remember = result.reachedHost && (start == guitarrero::SyncStart::merge || result.succeeded());
+        if (remember)
         {
             baseFile.getParentDirectory().createDirectory();
             baseFile.replaceWithText (juce::String (guitarrero::toJson (base)));
@@ -358,15 +389,27 @@ private:
         else if (! result.reachedHost && address.secure)
             outcome.message = "Could not reach the server securely. Check the address, and that the server has a valid certificate.";
 
-        const bool changedHere = result.downloaded + result.deletedHere > 0;
+        finish (outcome, result.downloaded + result.deletedHere > 0, first && remember);
+    }
+
+    /// The name the base and the chosen start are kept under for this host.
+    std::string hostKey() const { return guitarrero::slugify (hostName.toStdString()); }
+
+    /// Reports the outcome on the message thread.
+    void finish (Outcome outcome, bool changedHere, bool startSettled = false)
+    {
+        juce::WeakReference<SyncService> weak (&owner);
         const auto finished = done;
-        juce::MessageManager::callAsync ([weak, finished, outcome, changedHere]
+        const auto key = hostKey();
+        juce::MessageManager::callAsync ([weak, finished, outcome, changedHere, startSettled, key]
         {
             auto* service = weak.get();
             if (service == nullptr)
                 return;
             service->syncing.store (false);
             service->outcomeText = outcome.message;
+            if (startSettled)
+                service->setChosenStart (key, std::nullopt);
             if (changedHere)
                 service->notifyLibraryChanged();
             if (finished)
@@ -379,6 +422,7 @@ private:
     const juce::String hostName;
     const int port;
     const juce::String code;
+    const std::optional<guitarrero::SyncStart> chosen;
     std::function<void (const juce::String&)> progress;
     std::function<void (Outcome)> done;
 };
@@ -449,7 +493,8 @@ juce::String SyncService::hostActivity() const
 }
 
 void SyncService::syncWith (const juce::String& hostAddress, const juce::String& code,
-                            std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done)
+                            std::function<void (const juce::String&)> progress, std::function<void (Outcome)> done,
+                            std::optional<guitarrero::SyncStart> start)
 {
     if (syncing.exchange (true))
         return;
@@ -489,8 +534,57 @@ void SyncService::syncWith (const juce::String& hostAddress, const juce::String&
         return;
     }
 
+    const auto key = guitarrero::slugify (address.host);
+    if (start.has_value())
+        setChosenStart (key, start);
+
     client.reset();
-    client = std::make_unique<Client> (*this, std::move (address), code.trim(), std::move (progress), std::move (done));
+    client = std::make_unique<Client> (*this, std::move (address), code.trim(), chosenStart (key),
+                                       std::move (progress), std::move (done));
+}
+
+namespace
+{
+    const char* nameOf (guitarrero::SyncStart start)
+    {
+        switch (start)
+        {
+            case guitarrero::SyncStart::sendThisLibrary: return "send";
+            case guitarrero::SyncStart::takeServers:     return "take";
+            case guitarrero::SyncStart::merge:           break;
+        }
+        return "merge";
+    }
+}
+
+std::optional<guitarrero::SyncStart> SyncService::chosenStart (const std::string& key) const
+{
+    if (props == nullptr)
+    {
+        const auto it = chosenStarts.find (key);
+        return it != chosenStarts.end() ? std::optional (it->second) : std::nullopt;
+    }
+    const auto value = props->getValue ("syncStart-" + juce::String (key));
+    for (const auto start : { guitarrero::SyncStart::merge, guitarrero::SyncStart::sendThisLibrary, guitarrero::SyncStart::takeServers })
+        if (value == nameOf (start))
+            return start;
+    return std::nullopt;
+}
+
+void SyncService::setChosenStart (const std::string& key, std::optional<guitarrero::SyncStart> start)
+{
+    if (props == nullptr)
+    {
+        if (start.has_value())
+            chosenStarts[key] = *start;
+        else
+            chosenStarts.erase (key);
+        return;
+    }
+    if (start.has_value())
+        props->setValue ("syncStart-" + juce::String (key), nameOf (*start));
+    else
+        props->removeValue ("syncStart-" + juce::String (key));
 }
 
 juce::String SyncService::savedHost() const { return props != nullptr ? props->getValue ("syncHost") : juce::String(); }
