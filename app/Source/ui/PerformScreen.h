@@ -2,6 +2,7 @@
 
 #include "../Controller.h"
 #include "CurveEditor.h"
+#include "HeaderLayout.h"
 #include "ToneBuilder.h"
 #include "ToneHosts.h"
 #include "Widgets.h"

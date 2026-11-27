@@ -43,7 +43,8 @@ library of songs, setlists and tones in sync.
   carry the range by it. The copy takes the tones, the automation, the
   fades and the reference take, crossfaded at its ends, in place of what
   the bars had; loops with takes there are committed first. On a phone the
-  zoom buttons step aside while a range is picked. The zoom goes from 32 bars a pad
+  zoom buttons step aside while a range is picked, and < and > and the modes
+  sit on the title's line, below the rest, so none of them is left out. The zoom goes from 32 bars a pad
   down inside the bar, to half bars, beats and on to a sixteenth of a bar;
   once the rows no longer fit they scroll, by the bar on their right, and
   follow the playhead. The space bar plays

@@ -1820,11 +1820,14 @@ void PerformScreen::paint (juce::Graphics& g)
     const auto heading = juce::String::fromUTF8 (guitarrero::headedTitle (title.toStdString(), controller.programFor (index)).c_str());
 
     // The title over the status, or, on a line of its own, the title with the status after it.
+    // On one line, a short title leaves the status the rest of the line.
     const bool oneLine = header.getHeight() < 40;
-    auto titleRow = oneLine ? header.removeFromLeft (header.getWidth() * 3 / 5) : header.removeFromTop (header.getHeight() * 3 / 5);
+    auto size = juce::jmin (24.0f, (float) (oneLine ? header.getHeight() : header.getHeight() * 3 / 5) * 0.8f);
+    const int titleWidth = (int) juce::GlyphArrangement::getStringWidth (theme::font (size, true), heading) + 16;
+    auto titleRow = oneLine ? header.removeFromLeft (juce::jmin (titleWidth, header.getWidth() * 3 / 5))
+                            : header.removeFromTop (header.getHeight() * 3 / 5);
 
     // Short of room, the title gets smaller before it gets cut.
-    auto size = juce::jmin (24.0f, (float) titleRow.getHeight() * 0.8f);
     while (size > 14.0f && juce::GlyphArrangement::getStringWidth (theme::font (size, true), heading) > (float) titleRow.getWidth())
         size -= 1.0f;
     g.setColour (theme::text);
@@ -1840,73 +1843,39 @@ void PerformScreen::resized()
 {
     auto area = getLocalBounds();
 
-    // Header: previous/next, title and status, then mode and meters.
-    auto top = area.removeFromTop (52);
-    const int controlHeight = ui::muteHeight;
-
-    top.removeFromRight (ui::cornerWidth);      // the mute button's corner
-    auto meters = top.removeFromRight (56).withHeight (controlHeight).reduced (0, 9);
-    inputMeter.setBounds (meters.removeFromTop (6));
-    outputMeter.setBounds (meters.removeFromBottom (6));
-    top.removeFromRight (12);
-    modeSwitch.setBounds (top.removeFromRight (234).withHeight (controlHeight));
-    top.removeFromRight (12);
-
-    // On a phone, the range's buttons need the room the zoom has: it steps aside while they are up,
-    // and so do previous and next while the range has its copy and curves to offer. Drawing, they
-    // step through the song a phrase at a time, and stay.
-    const int rangeWidth = 70 + 12 + (sectionButton.isVisible() ? 74 : 0) + (copyButton.isVisible() ? 68 : 0) + (curvesButton.isVisible() ? 80 : 0);
-    constexpr int stepWidth = 38 + 4 + 38 + 12;
-    const bool stepFits = drawing || top.getWidth() - rangeWidth >= stepWidth;
-    previousButton.setVisible (stepFits);
-    nextButton.setVisible (stepFits);
-    if (stepFits)
-    {
-        previousButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
-        top.removeFromLeft (4);
-        nextButton.setBounds (top.removeFromLeft (38).withHeight (controlHeight));
-        top.removeFromLeft (12);
-    }
-    const bool zoomFits = ! drawing && top.getWidth() - rangeWidth >= 34 + 4 + 34 + 12;
-    zoomInButton.setVisible (zoomFits);
-    zoomOutButton.setVisible (zoomFits);
-    if (zoomFits)
-    {
-        zoomInButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
-        top.removeFromRight (4);
-        zoomOutButton.setBounds (top.removeFromRight (34).withHeight (controlHeight));
-        top.removeFromRight (12);
-    }
-    if (curvesButton.isVisible())
-    {
-        curvesButton.setBounds (top.removeFromRight (76).withHeight (controlHeight));
-        top.removeFromRight (4);
-    }
-    if (copyButton.isVisible())
-    {
-        copyButton.setBounds (top.removeFromRight (64).withHeight (controlHeight));
-        top.removeFromRight (4);
-    }
-    rangeButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
-    if (sectionButton.isVisible())
-    {
-        top.removeFromRight (4);
-        sectionButton.setBounds (top.removeFromRight (70).withHeight (controlHeight));
-    }
-    top.removeFromRight (12);
+    // Header: previous/next, title and status, the range's buttons and the zoom, then mode and meters.
+    ui::HeaderNeeds needs;
+    needs.cornerWidth = ui::cornerWidth;        // the save and mute buttons' corner
+    needs.controlHeight = ui::muteHeight;
+    needs.section = sectionButton.isVisible();
+    needs.rangeTools = copyButton.isVisible();
+    needs.drawing = drawing;
     if (sectionNameButton.isVisible())
     {
         const auto text = sectionNameButton.getButtonText();
-        const int width = juce::jlimit (60, 160, (int) juce::GlyphArrangement::getStringWidth (theme::font (15.0f, true), text) + 24);
-        sectionNameButton.setBounds (top.removeFromLeft (width).withHeight (controlHeight));
-        top.removeFromLeft (8);
+        needs.sectionNameWidth = juce::jlimit (60, 160, (int) juce::GlyphArrangement::getStringWidth (theme::font (15.0f, true), text) + 24);
     }
-    headerArea = top;
+    const auto header = ui::layoutHeader (area, needs);
+    area.removeFromTop (header.height);
 
-    // On a phone the controls leave the title no room: it takes a line of its own below them.
-    constexpr int narrowestTitle = 240;
-    if (headerArea.getWidth() < narrowestTitle)
-        headerArea = area.removeFromTop (26).withTrimmedLeft (4);
+    const auto place = [] (juce::Component& component, juce::Rectangle<int> bounds)
+    {
+        component.setVisible (! bounds.isEmpty());
+        component.setBounds (bounds);
+    };
+    place (previousButton, header.previous);
+    place (nextButton, header.next);
+    place (zoomOutButton, header.zoomOut);
+    place (zoomInButton, header.zoomIn);
+    modeSwitch.setBounds (header.mode);
+    inputMeter.setBounds (header.inputMeter);
+    outputMeter.setBounds (header.outputMeter);
+    rangeButton.setBounds (header.range);
+    sectionButton.setBounds (header.section);
+    copyButton.setBounds (header.copy);
+    curvesButton.setBounds (header.curves);
+    sectionNameButton.setBounds (header.sectionName);
+    headerArea = header.title;
 
     area.removeFromTop (theme::gap);
 

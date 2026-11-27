@@ -1,6 +1,7 @@
 #include "AppTestHelpers.h"
 
 #include "guitarrero/Presets.h"
+#include "../../app/Source/ui/HeaderLayout.h"
 
 #include <thread>
 
@@ -3017,4 +3018,89 @@ TEST_CASE ("Controller: a song is bounced to a file, as the full mix or the guit
     CHECK (full.level (0.2, 0.9) > 0.001);
     CHECK (full.level (1.4, 1.9) > 4.0 * guitar.level (1.4, 1.9));
     CHECK (full.level (1.4, 1.9) > 0.01);
+}
+
+// --- Play screen header ---------------------------------------------------------------
+
+namespace
+{
+    // Every control the header shows, within it and apart from every other.
+    void checkFitsApart (const ui::HeaderLayout& layout, juce::Rectangle<int> area, int cornerWidth)
+    {
+        // The save and mute buttons' corner is clear on the first row; any line below is the header's to the edge.
+        const auto room = area.withHeight (layout.height);
+        const auto corner = area.withHeight (52).removeFromRight (cornerWidth);
+        std::vector<juce::Rectangle<int>> shown;
+        for (auto r : { layout.previous, layout.next, layout.zoomOut, layout.zoomIn, layout.section, layout.range,
+                        layout.copy, layout.curves, layout.sectionName, layout.mode })
+            if (! r.isEmpty())
+                shown.push_back (r);
+        for (size_t i = 0; i < shown.size(); ++i)
+        {
+            CHECK (room.contains (shown[i]));
+            CHECK (! corner.intersects (shown[i]));
+            for (size_t j = i + 1; j < shown.size(); ++j)
+                CHECK (! shown[i].intersects (shown[j]));
+        }
+        CHECK (layout.title.getWidth() > 0);
+    }
+}
+
+TEST_CASE ("Header: on a phone, previous and next and the modes go down with the title and none is left out")
+{
+    // An iPhone on its side, beside the sidebar.
+    const juce::Rectangle<int> area (0, 0, 720, 400);
+    ui::HeaderNeeds needs;
+    needs.cornerWidth = 170;
+    needs.section = true;
+
+    const auto idle = ui::layoutHeader (area, needs);
+    CHECK (! idle.previous.isEmpty());
+    CHECK (! idle.next.isEmpty());
+    CHECK (! idle.zoomIn.isEmpty());
+    CHECK (idle.previous.getY() >= 52);              // on the title's line
+    CHECK (idle.mode.getY() >= 52);
+    CHECK (idle.title.getY() >= 52);
+    CHECK (idle.range.getY() < 52);
+    checkFitsApart (idle, area, needs.cornerWidth);
+
+    needs.rangeTools = true;
+    needs.sectionNameWidth = 90;
+    const auto picked = ui::layoutHeader (area, needs);
+    CHECK (! picked.previous.isEmpty());
+    CHECK (! picked.copy.isEmpty());
+    CHECK (! picked.curves.isEmpty());
+    CHECK (! picked.section.isEmpty());
+    CHECK (picked.height == idle.height);            // the pads stay put
+    checkFitsApart (picked, area, needs.cornerWidth);
+
+    needs.drawing = true;
+    const auto drawing = ui::layoutHeader (area, needs);
+    CHECK (drawing.zoomIn.isEmpty());
+    CHECK (! drawing.previous.isEmpty());
+    checkFitsApart (drawing, area, needs.cornerWidth);
+}
+
+TEST_CASE ("Header: wide, it is one row, and a little narrower the title takes a line of its own")
+{
+    ui::HeaderNeeds needs;
+    needs.cornerWidth = 170;
+
+    const juce::Rectangle<int> wide (0, 0, 1400, 800);
+    const auto one = ui::layoutHeader (wide, needs);
+    CHECK (one.height == 52);
+    CHECK (one.title.getY() == 0);
+    CHECK (! one.previous.isEmpty());
+    checkFitsApart (one, wide, needs.cornerWidth);
+
+    const juce::Rectangle<int> narrower (0, 0, 1000, 800);
+    const auto two = ui::layoutHeader (narrower, needs);
+    CHECK (two.height > 52);
+    CHECK (two.previous.getY() < 52);                 // the controls keep the first row
+    CHECK (two.mode.getY() < 52);
+    CHECK (two.title.getY() >= 52);
+    checkFitsApart (two, narrower, needs.cornerWidth);
+
+    needs.rangeTools = true;
+    checkFitsApart (ui::layoutHeader (narrower, needs), narrower, needs.cornerWidth);
 }

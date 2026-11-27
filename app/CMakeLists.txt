@@ -103,6 +103,7 @@ if(GUITARRERO_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
             juce::juce_audio_formats
             juce::juce_data_structures
             juce::juce_events
+            juce::juce_graphics
         PUBLIC
             juce::juce_recommended_config_flags)
 endif()
