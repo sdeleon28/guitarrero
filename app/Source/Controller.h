@@ -5,6 +5,8 @@
 
 #include <set>
 
+#include "guitarrero/ChainCache.h"
+
 #include "AudioHost.h"
 #include "Library.h"
 
@@ -466,16 +468,10 @@ private:
     void timerCallback() override;
     void handleAsyncUpdate() override;
 
-    struct CachedChain
-    {
-        std::string shape;                  // the tone's blocks: ids, kinds and variants, in order
-        std::shared_ptr<guitarrero::Chain> chain;
-    };
-
     void loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession);
     std::shared_ptr<const guitarrero::PreparedSong> prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data);
     std::shared_ptr<guitarrero::Chain> chainFor (const guitarrero::Tone& tone, const std::string& use);
-    void dropChains();
+    guitarrero::ChainCache::Target chainTarget() const;
     void refreshModTargets();
     void pushSongToSession (bool reload);
     void rebuildLaunchList();
@@ -592,11 +588,7 @@ private:
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;
 
-    // One chain per tone and use ("0" for its first slot in a song, "1" for a
-    // second slot with the same tone, "audition"), shared by every song.
-    std::map<std::string, CachedChain> chains;
-    double chainRate = 0.0;
-    bool chainAssets = false;       // whether the chains were built with the amps' captures and the cabinets
+    guitarrero::ChainCache chains;
 
     // One thread, so files are read and written in the order asked for: a song's take
     // is never read back before the save of it that was asked for first.

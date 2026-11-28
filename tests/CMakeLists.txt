@@ -3,6 +3,7 @@ add_executable(guitarrero_tests
     BasicDspTests.cpp
     BlockTests.cpp
     BounceTests.cpp
+    ChainCacheTests.cpp
     LfoTests.cpp
     TransposeTests.cpp
     PresetTests.cpp

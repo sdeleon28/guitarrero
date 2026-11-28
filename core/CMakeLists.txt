@@ -29,6 +29,7 @@ add_library(guitarrero_core STATIC
     src/Bounce.cpp
     src/Boost.cpp
     src/CabConvolver.cpp
+    src/ChainCache.cpp
     src/Chain.cpp
     src/Compressor.cpp
     src/Delay.cpp

@@ -146,7 +146,7 @@ void Controller::reloadLibrary()
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
     loadLevels();
-    dropChains();       // tones may have changed on disk
+    chains.clear();     // tones may have changed on disk
     rebuildLaunchList();
 
     currentIndex = -1;
@@ -307,48 +307,14 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
     sendChangeMessage();
 }
 
-namespace
+guitarrero::ChainCache::Target Controller::chainTarget() const
 {
-    /// What decides whether a tone needs a new chain: its blocks and what its LFOs move, not their settings.
-    std::string shapeOf (const guitarrero::Tone& tone)
-    {
-        std::string shape;
-        for (const auto& block : tone.chain)
-        {
-            shape += block.id + ":" + block.type + ":" + block.choice;
-            for (const auto& target : block.targets)
-                shape += ">" + target;      // what an LFO moves is wired into the chain
-            shape += "|";
-        }
-        return shape;
-    }
+    return { host.getSampleRate(), host.hasAssets() };
 }
 
 std::shared_ptr<guitarrero::Chain> Controller::chainFor (const guitarrero::Tone& tone, const std::string& use)
 {
-    const double rate = host.getSampleRate();
-    const bool assets = host.hasAssets();
-    if (std::abs (rate - chainRate) > 0.5 || assets != chainAssets)
-    {
-        chains.clear();     // chains are built for a sample rate, and with the captures and cabinets once they are there
-        chainRate = rate;
-        chainAssets = assets;
-    }
-
-    auto& cached = chains[tone.id + "#" + use];
-    const std::string shape = shapeOf (tone);
-    if (cached.chain == nullptr || cached.shape != shape)
-    {
-        // Blocks that are the same as before carry over, tails and all.
-        cached.chain = guitarrero::Chain::build (tone, host.resources(), rate, cached.chain);
-        cached.shape = shape;
-    }
-    return cached.chain;
-}
-
-void Controller::dropChains()
-{
-    chains.clear();
+    return chains.chainFor (tone, use, host.resources(), chainTarget());
 }
 
 std::shared_ptr<const guitarrero::PreparedSong> Controller::prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data)
@@ -839,32 +805,14 @@ void Controller::editTone (const std::string& toneId, const std::function<void (
     after.id = before.id;
     lib.saveTone (after, false);
 
-    const bool reshaped = shapeOf (before) != shapeOf (after);
+    // Blocks added, removed, moved or given another variant need new chains wherever the
+    // tone plays, here and in the songs a program change can launch; settings alone are
+    // taken up by the chains there are.
+    const bool reshaped = chains.toneEdited (before, after, host.resources());
     if (reshaped)
     {
-        // Blocks were added, removed, moved or changed variant: the tone needs
-        // new chains wherever it plays, here and in the songs a program change
-        // can launch.
-        for (auto& [key, cached] : chains)
-            if (key.rfind (toneId + "#", 0) == 0)
-                chainFor (after, key.substr (toneId.size() + 1));
         pushSongToSession (false);
         rebuildLaunchList();
-    }
-    else
-    {
-        // Only settings changed: every chain of this tone takes them up as they are.
-        for (auto& [key, cached] : chains)
-        {
-            if (key.rfind (toneId + "#", 0) != 0 || cached.chain == nullptr)
-                continue;
-            for (const auto& block : after.chain)
-            {
-                cached.chain->set (guitarrero::makeKey (block.id, "on"), block.on ? 1.0f : 0.0f);
-                for (const auto& [param, value] : block.params)
-                    cached.chain->set (guitarrero::makeKey (block.id, param), value);
-            }
-        }
     }
 
     refreshModTargets();
@@ -881,8 +829,7 @@ void Controller::deleteTone (const std::string& toneId)
         endAudition();
     lib.deleteTone (toneId);
     editedTones.erase (toneId);
-    for (auto it = chains.begin(); it != chains.end();)
-        it = it->first.rfind (toneId + "#", 0) == 0 ? chains.erase (it) : std::next (it);
+    chains.forget (toneId);
     pushSongToSession (false);
     rebuildLaunchList();
     sendChangeMessage();
@@ -906,8 +853,7 @@ void Controller::auditionTone (const std::string& toneId)
 
 std::shared_ptr<guitarrero::Chain> Controller::auditionChain() const
 {
-    const auto it = chains.find (auditionId + "#audition");
-    return ! auditionId.empty() && it != chains.end() ? it->second.chain : nullptr;
+    return auditionId.empty() ? nullptr : chains.find (auditionId, "audition");
 }
 
 void Controller::endAudition()
@@ -1950,9 +1896,9 @@ void Controller::audioStarted()
 
     // The device may run at another sample rate than the chains were built for, and the
     // chains built before it started have no amp captures or cabinets: they only load now.
-    if (std::abs (host.getSampleRate() - chainRate) > 0.5 || host.hasAssets() != chainAssets)
+    if (chains.isStale (chainTarget()))
     {
-        dropChains();
+        chains.clear();
         pushSongToSession (false);
         rebuildLaunchList();
     }
