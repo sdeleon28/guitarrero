@@ -5,8 +5,6 @@ using guitarrero::ToneRack;
 namespace
 {
     constexpr int ticksPerSecond = 30;
-    constexpr int maxLoopTakes = 16;                   // takes kept from one recording round a loop
-    constexpr double loopTakeSeconds = 6.0 * 60.0;     // and at most this much audio among them
 
     std::string toStd (const juce::String& s) { return s.toStdString(); }
 }
@@ -37,6 +35,18 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
     bouncer.onFinished = [this] { sendChangeMessage(); };
+
+    // The takes' own files are written as soon as they are recorded, under names of their own.
+    recorder.onNewClips = [this] (const guitarrero::TakeRecorder::NewClips& fresh)
+    {
+        const std::string songId = currentSong.id;
+        Library* library = &lib;
+        background.addJob ([fresh, songId, library]
+        {
+            for (const auto& [file, clip] : fresh)
+                library->saveTakeClip (songId, file, *clip);
+        });
+    };
 
     rebuildLaunchList();
     const auto songs = songList();
@@ -412,7 +422,7 @@ void Controller::togglePlay()
         stop();
     else if (! hasSong())
         return;
-    else if (takeArmed)
+    else if (recorder.isArmed())
     {
         // A recording starts at the range, or at the bar the playhead is in.
         const double bar = currentSong.beatsPerBar();
@@ -429,7 +439,7 @@ void Controller::play (double fromBeat)
 {
     if (! hasSong())
         return;
-    if (takeArmed)
+    if (recorder.isArmed())
         startTakeFrom (fromBeat);
     else
         host.session().transport().play (fromBeat);
@@ -437,17 +447,7 @@ void Controller::play (double fromBeat)
 
 void Controller::startTakeFrom (double beat)
 {
-    beat = juce::jlimit (0.0, currentSong.lengthBeats, beat);
-    setRecordWindow (hasRange() ? currentRange : guitarrero::BeatRange { beat, std::numeric_limits<double>::infinity() });
-    host.session().setCountInClick (true);
-    host.session().transport().play (beat - countInBars * currentSong.beatsPerBar());
-}
-
-void Controller::setRecordWindow (guitarrero::BeatRange window)
-{
-    recordWindow = window;
-    recordReach = window.start;
-    host.session().setTakeWindow (window);
+    host.session().transport().play (recorder.startFrom (beat, currentSong, currentRange));
 }
 
 void Controller::stop()
@@ -466,8 +466,7 @@ void Controller::padTapped (double beat)
     }
 
     // Recording the song from a point on, jumping back records from there too.
-    if (takeArmed && ! hasRange() && beat < recordWindow.start)
-        setRecordWindow ({ beat, recordWindow.end });
+    recorder.jumpedBackTo (beat);
     host.session().transport().seek (beat);
 }
 
@@ -572,7 +571,7 @@ float Controller::volumeAt (guitarrero::BeatRange range) const noexcept
 guitarrero::BeatRange Controller::copyRangeTo (double beat)
 {
     const auto range = currentRange;
-    if (! hasSong() || range.isEmpty() || takeArmed || beat < 0.0 || std::abs (beat - range.start) < 1.0e-9)
+    if (! hasSong() || range.isEmpty() || recorder.isArmed() || beat < 0.0 || std::abs (beat - range.start) < 1.0e-9)
         return {};
     const guitarrero::BeatRange target { beat, std::min (beat + (range.end - range.start), currentSong.lengthBeats) };
     if (target.isEmpty())
@@ -615,7 +614,7 @@ bool Controller::clearTakeInRange()
 {
     const auto range = currentRange;
     const auto playingTake = host.session().take();
-    if (! hasSong() || range.isEmpty() || takeArmed || playingTake == nullptr)
+    if (! hasSong() || range.isEmpty() || recorder.isArmed() || playingTake == nullptr)
         return false;
 
     auto next = std::make_shared<guitarrero::AudioClip> (*playingTake);
@@ -977,7 +976,7 @@ juce::String Controller::laneReading (const Lane& lane, float value) const
 
 bool Controller::drawLane (const Lane& lane, guitarrero::BeatRange stretch, const std::vector<guitarrero::AutomationPoint>& points)
 {
-    if (! hasSong() || takeArmed || stretch.isEmpty() || points.empty() || ! laneExists (lane))
+    if (! hasSong() || recorder.isArmed() || stretch.isEmpty() || points.empty() || ! laneExists (lane))
         return false;
     stretch.end = std::min (stretch.end, currentSong.lengthBeats);
     if (stretch.isEmpty())
@@ -989,7 +988,7 @@ bool Controller::drawLane (const Lane& lane, guitarrero::BeatRange stretch, cons
 
 bool Controller::resetLane (const Lane& lane, guitarrero::BeatRange stretch)
 {
-    if (! hasSong() || takeArmed || stretch.isEmpty() || ! laneExists (lane))
+    if (! hasSong() || recorder.isArmed() || stretch.isEmpty() || ! laneExists (lane))
         return false;
     const auto reset = guitarrero::resetStretch (lanePoints (lane), stretch, laneBase (lane), laneSteps (lane) > 0);
     editSongData ([&] (guitarrero::SongUserData& data) { guitarrero::putLanePoints (data, lane, reset); });
@@ -998,7 +997,7 @@ bool Controller::resetLane (const Lane& lane, guitarrero::BeatRange stretch)
 
 bool Controller::setLanePoints (const Lane& lane, std::vector<guitarrero::AutomationPoint> points)
 {
-    if (! hasSong() || takeArmed || ! laneExists (lane))
+    if (! hasSong() || recorder.isArmed() || ! laneExists (lane))
         return false;
     guitarrero::tidy (points);
     editSongData ([&] (guitarrero::SongUserData& data) { guitarrero::putLanePoints (data, lane, std::move (points)); });
@@ -1022,7 +1021,7 @@ bool Controller::stepRange (int direction)
 
 bool Controller::setSongLength (double lengthBeats)
 {
-    if (! hasSong() || takeArmed || lengthBeats < 1.0 - 1.0e-9
+    if (! hasSong() || recorder.isArmed() || lengthBeats < 1.0 - 1.0e-9
         || std::abs (lengthBeats - currentSong.lengthBeats) < 1.0e-9)
         return false;
     editSongData ([&] (guitarrero::SongUserData& data)
@@ -1065,7 +1064,7 @@ std::uint32_t Controller::rangeColour() const
 
 void Controller::setTakeRecording (bool shouldRecord)
 {
-    if (shouldRecord == takeArmed)
+    if (shouldRecord == recorder.isArmed())
         return;
 
     if (! shouldRecord)
@@ -1077,46 +1076,7 @@ void Controller::setTakeRecording (bool shouldRecord)
 
     if (! hasSong() || currentMode != Mode::playback)
         return;
-
-    auto& session = host.session();
-    const double rate = host.getSampleRate();
-    const auto needed = (size_t) ((currentSong.secondsAt (currentSong.lengthBeats) + 2.0) * rate);
-
-    // Record over a copy of the existing take where it can be reused, so a section can be
-    // redone, and the take as it was is still there to undo to.
-    stateBeforeTake = currentState();
-    auto take = session.take();
-    if (take == nullptr || ! take->isFloat() || take->channels != 1 || std::abs (take->sampleRate - rate) > 0.5)
-    {
-        take = std::make_shared<guitarrero::AudioClip>();
-        take->sampleRate = rate;
-        take->pcmFloat.assign (needed, 0.0f);
-    }
-    else
-    {
-        take = std::make_shared<guitarrero::AudioClip> (*take);
-        if (take->pcmFloat.size() < needed)
-            take->pcmFloat.resize (needed, 0.0f);
-    }
-
-    // With the loop on, the passes go into takes of their own, as many as there is room for.
-    if (loopOn && hasRange())
-    {
-        const double framesPerBeat = rate * 60.0 / currentSong.bpm;
-        const auto startFrame = std::llround (currentRange.start * framesPerBeat);
-        const auto frames = juce::jmax<std::int64_t> (1, std::llround (currentRange.end * framesPerBeat) - startFrame);
-        const int room = juce::jlimit (1, maxLoopTakes, (int) (loopTakeSeconds * rate / (double) frames));
-        loopTakes = std::make_shared<guitarrero::LoopRecording> (currentRange, startFrame, frames, rate, room);
-        session.setLoopRecording (loopTakes);
-    }
-
-    // Armed while playing it punches in now, or at the range; from stopped, Play sets where.
-    const double here = juce::jmax (0.0, position());
-    setRecordWindow (hasRange() ? currentRange : guitarrero::BeatRange { here, std::numeric_limits<double>::infinity() });
-    session.setTake (take);
-    session.takeWasWritten();
-    session.setTakeRecording (true);
-    takeArmed = true;
+    recorder.arm (currentSong, host.getSampleRate(), currentRange, loopOn, position());
     applyGuitarSource();
     sendChangeMessage();
 }
@@ -1125,7 +1085,7 @@ void Controller::rearmTake()
 {
     // The range or the loop changed under an armed recording. While playing, what was
     // recorded is kept and recording stops; stopped, it is armed again for the new set-up.
-    if (! takeArmed)
+    if (! recorder.isArmed())
         return;
     const bool playing = isPlaying();
     setTakeRecording (false);
@@ -1135,39 +1095,10 @@ void Controller::rearmTake()
 
 void Controller::finishTake()
 {
-    if (! takeArmed)
+    if (! recorder.isArmed())
         return;
-    takeArmed = false;
-
-    auto& session = host.session();
-    session.setTakeRecording (false);
-    session.setCountInClick (false);
+    recorder.finish();
     applyGuitarSource();
-    const bool written = session.takeWasWritten();
-
-    if (loopTakes != nullptr)
-    {
-        // Once the session lets go of it (after the block it is in), the passes are ours to read.
-        const auto loop = loopTakes;
-        session.setLoopRecording (nullptr);
-        loopTakes.reset();
-        keepLoopTakes (*loop);
-        return;
-    }
-
-    if (! written)
-    {
-        host.session().setTake (stateBeforeTake.take);      // nothing was recorded into the copy
-        stateBeforeTake = {};
-        return;
-    }
-
-    // Groups the recording went over are settled as they sound now, the new playing in them.
-    current.history.push (std::move (stateBeforeTake));
-    stateBeforeTake = {};
-    commitGroupsOverlapping ({ recordWindow.start, juce::jmin (recordWindow.end, recordReach) });
-    current.takeAvailable = true;
-    current.takeDirty = true;
 }
 
 void Controller::saveTakeOf (const std::string& songId, std::shared_ptr<guitarrero::AudioClip> take)
@@ -1185,82 +1116,9 @@ void Controller::saveTakeOf (const std::string& songId, std::shared_ptr<guitarre
     });
 }
 
-void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
-{
-    const auto passes = loop.completePasses();
-    if (passes.empty())
-    {
-        host.session().setTake (stateBeforeTake.take);
-        stateBeforeTake = {};
-        return;
-    }
-    current.history.push (std::move (stateBeforeTake));
-    stateBeforeTake = {};
-
-    // A group over another stretch that this loop overlaps is settled first.
-    const auto range = loop.loop();
-    commitGroupsOverlapping (range, range);
-
-    const int index = current.takes.addTakes (range, (int) passes.size());
-    const auto& group = current.takes.groups[(size_t) index];
-    const size_t firstNew = group.takes.size() - passes.size();
-
-    std::vector<std::pair<std::string, std::shared_ptr<const guitarrero::AudioClip>>> fresh;
-    for (size_t i = 0; i < passes.size(); ++i)
-    {
-        const auto& file = group.takes[firstNew + i];
-        const std::shared_ptr<const guitarrero::AudioClip> clip = loop.takeOf (passes[i]);
-        current.clips[file] = clip;
-        current.peaks[file] = guitarrero::TakePeaks::of (*clip);
-        current.knownClips.insert (file);
-        fresh.emplace_back (file, clip);
-    }
-
-    renderGroup (index);
-    current.takeAvailable = true;
-    current.takeDirty = current.takesDirty = true;
-
-    // The takes' own files are written now, under names of their own; the groups that
-    // point at them and the reference take wait for the save.
-
-    const std::string songId = currentSong.id;
-    Library* library = &lib;
-    background.addJob ([fresh, songId, library]
-    {
-        for (const auto& [file, clip] : fresh)
-            library->saveTakeClip (songId, file, *clip);
-    });
-}
-
 bool Controller::renderGroup (int index)
 {
-    if (index < 0 || index >= (int) current.takes.groups.size() || ! hasSong())
-        return false;
-    const auto& group = current.takes.groups[(size_t) index];
-
-    // Into a copy, which then takes the place of the take being played.
-    const auto playingTake = host.session().take();
-    auto next = std::make_shared<guitarrero::AudioClip>();
-    if (playingTake != nullptr && playingTake->isFloat() && playingTake->channels == 1)
-    {
-        *next = *playingTake;
-    }
-    else
-    {
-        next->sampleRate = host.getSampleRate();
-        next->pcmFloat.assign ((size_t) ((currentSong.secondsAt (currentSong.lengthBeats) + 2.0) * next->sampleRate), 0.0f);
-    }
-
-    std::vector<std::shared_ptr<const guitarrero::AudioClip>> clips;
-    for (const auto& file : group.takes)
-    {
-        const auto found = current.clips.find (file);
-        clips.push_back (found != current.clips.end() ? found->second : nullptr);
-    }
-    if (! guitarrero::renderComp (*next, group, clips, next->sampleRate * 60.0 / currentSong.bpm))
-        return false;
-    host.session().setTake (next);
-    return true;
+    return hasSong() && recorder.renderGroup (index, currentSong, host.getSampleRate());
 }
 
 std::shared_ptr<const guitarrero::TakePeaks> Controller::peaksOfTake (const std::string& file) const
@@ -1271,7 +1129,7 @@ std::shared_ptr<const guitarrero::TakePeaks> Controller::peaksOfTake (const std:
 
 bool Controller::chooseTake (int group, guitarrero::BeatRange stretch, int take)
 {
-    if (takeArmed || group < 0 || group >= (int) current.takes.groups.size())
+    if (recorder.isArmed() || group < 0 || group >= (int) current.takes.groups.size())
         return false;
     auto& chosen = current.takes.groups[(size_t) group];
     if (take < 0 || take >= (int) chosen.takes.size())
@@ -1291,7 +1149,7 @@ bool Controller::hasTakesIn (guitarrero::BeatRange stretch) const
 
 int Controller::commitTakes (guitarrero::BeatRange stretch)
 {
-    if (takeArmed)
+    if (recorder.isArmed())
         return 0;
     const auto groups = current.takes.groupsOverlapping (stretch);
     if (groups.empty())
@@ -1300,32 +1158,9 @@ int Controller::commitTakes (guitarrero::BeatRange stretch)
     // The reference take has every choice in it already; the takes go when it is saved.
     const UndoStep step (*this);
     for (const int index : groups)
-        commitGroup (index);
+        recorder.commitGroup (index);
     sendChangeMessage();
     return (int) groups.size();
-}
-
-void Controller::commitGroup (int index)
-{
-    if (index < 0 || index >= (int) current.takes.groups.size())
-        return;
-
-    // The reference take already has the chosen takes in it; the rest go when the song is
-    // saved, unless the commit is undone first.
-    current.takes.groups.erase (current.takes.groups.begin() + index);
-    current.takesDirty = true;
-}
-
-void Controller::commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarrero::BeatRange keepingRange)
-{
-    // From last to first, so the indexes still hold as groups go.
-    for (const int index : current.takes.groupsOverlapping (stretch))
-    {
-        const auto& range = current.takes.groups[(size_t) index].range;
-        const bool same = std::abs (range.start - keepingRange.start) < 1.0e-6 && std::abs (range.end - keepingRange.end) < 1.0e-6;
-        if (! same)
-            commitGroup (index);
-    }
 }
 
 void Controller::applyGuitarSource()
@@ -1351,7 +1186,7 @@ juce::String Controller::bounce (BounceKind kind)
         return "Choose a song to bounce";
     if (isBouncing())
         return "A bounce is already running";
-    if (takeArmed)
+    if (recorder.isArmed())
         return "Stop recording to bounce";
 
     // What is in memory is newer than what is on disk; what is not loaded yet is read on the bounce's thread.
@@ -1494,7 +1329,7 @@ void Controller::loadBackingAndTake()
 
             if (wantStems)
                 self->host.session().stems().setStems (stems);
-            if (take != nullptr && ! self->takeArmed && self->host.session().take() == nullptr)
+            if (take != nullptr && ! self->recorder.isArmed() && self->host.session().take() == nullptr)
                 self->host.session().setTake (take);
             for (const auto& [file, clip] : *clips)
                 if (self->current.clips.find (file) == self->current.clips.end())
@@ -1785,7 +1620,7 @@ void Controller::save()
 
     // A take being recorded is left out until it is finished.
     auto edits = takeCurrentEdits();
-    const bool takeWaits = takeArmed && edits.takeDirty;
+    const bool takeWaits = recorder.isArmed() && edits.takeDirty;
     edits.takeDirty = edits.takeDirty && ! takeWaits;
     writeSong (currentSong.id, edits);
     edits.takeDirty = edits.takeDirty || takeWaits;
@@ -1809,11 +1644,11 @@ void Controller::timerCallback()
     const bool playing = isPlaying();
     const double beat = position();
 
-    if (takeArmed && playing)
-        recordReach = juce::jmax (recordReach, beat);
+    if (playing)
+        recorder.reached (beat);
 
     // A take is finished and saved when the song stops.
-    if (takeArmed && wasPlaying && ! playing)
+    if (recorder.isArmed() && wasPlaying && ! playing)
     {
         finishTake();
         sendChangeMessage();
@@ -1831,7 +1666,7 @@ void Controller::timerCallback()
     if (++ticksUntilFolderCheck >= 2 * ticksPerSecond)
     {
         ticksUntilFolderCheck = 0;
-        if (! hasUnsavedChanges() && ! takeArmed && lib.changedOutside())
+        if (! hasUnsavedChanges() && ! recorder.isArmed() && lib.changedOutside())
             reloadLibrary();
     }
 }

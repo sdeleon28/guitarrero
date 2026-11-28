@@ -10,6 +10,7 @@
 #include "guitarrero/MidiRemote.h"
 #include "guitarrero/SongEdits.h"
 #include "guitarrero/SongLanes.h"
+#include "guitarrero/TakeRecorder.h"
 
 #include "AudioHost.h"
 #include "Bouncer.h"
@@ -94,7 +95,7 @@ public:
     void play (double fromBeat);
     void stop();
 
-    static constexpr int countInBars = 2;
+    static constexpr int countInBars = guitarrero::TakeRecorder::countInBars;
 
     /// A pad was tapped: starts playing from there, or while playing jumps there at the next bar line.
     void padTapped (double beat);
@@ -330,12 +331,12 @@ public:
     /// or recording is turned off. Only in playback mode. Turned on while the
     /// song plays, it punches in at once (or at the range); see play() for
     /// starting from stopped.
-    bool isTakeRecording() const noexcept { return takeArmed; }
+    bool isTakeRecording() const noexcept { return recorder.isArmed(); }
     void setTakeRecording (bool shouldRecord);
 
     /// Where the take is being written: the range punched into, or the song
     /// from where recording started. Only meaningful while recording.
-    guitarrero::BeatRange takeWindow() const noexcept { return recordWindow; }
+    guitarrero::BeatRange takeWindow() const noexcept { return recorder.window(); }
 
     // --- takes recorded round a loop ------------------------------------------------
 
@@ -352,7 +353,7 @@ public:
     std::shared_ptr<const guitarrero::TakePeaks> peaksOfTake (const std::string& file) const;
 
     /// The loop being recorded now, to draw its passes as they come; null when none is.
-    std::shared_ptr<const guitarrero::LoopRecording> loopBeingRecorded() const noexcept { return loopTakes; }
+    std::shared_ptr<const guitarrero::LoopRecording> loopBeingRecorded() const noexcept { return recorder.loopBeingRecorded(); }
 
     /// Plays a take of a group across a stretch of its range, and puts it into the
     /// reference take there now. Not while recording.
@@ -436,8 +437,8 @@ public:
     /// Edits to a song (its tones, faders, fades, levels, automation, the reference take
     /// and the takes round a loop) are steps that can be undone and redone, song by song.
     /// Not while a take records.
-    bool canUndo() const noexcept { return ! takeArmed && current.history.canUndo(); }
-    bool canRedo() const noexcept { return ! takeArmed && current.history.canRedo(); }
+    bool canUndo() const noexcept { return ! recorder.isArmed() && current.history.canUndo(); }
+    bool canRedo() const noexcept { return ! recorder.isArmed() && current.history.canRedo(); }
     bool undo();
     bool redo();
 
@@ -471,11 +472,7 @@ private:
     void applyGuitarSource();
     void finishTake();
     void startTakeFrom (double beat);
-    void setRecordWindow (guitarrero::BeatRange window);
     void rearmTake();
-    void keepLoopTakes (const guitarrero::LoopRecording& loop);
-    void commitGroup (int index);
-    void commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarrero::BeatRange keepingRange = {});
     bool renderGroup (int index);
     void saveTakeOf (const std::string& songId, std::shared_ptr<guitarrero::AudioClip> take);
     guitarrero::SongUserData loadJamData() const;
@@ -493,6 +490,9 @@ private:
     /// What the player changed in the current song, and the steps to undo it. Its take is
     /// the session's: see guitarrero::SongEdits.
     guitarrero::SongEdits current;
+
+    /// Records the reference take and the takes round a loop, into the current song's edits.
+    guitarrero::TakeRecorder recorder { host.session(), current };
 
     /// Lays the current song out from its data's structure, keeping the range within it.
     void layOutSong();
@@ -518,7 +518,6 @@ private:
     void writeSong (const std::string& songId, SongEdits& edits);
 
     int stepDepth = 0;
-    SongState stateBeforeTake;
     std::map<std::string, SongEdits> parked;    // the songs switched away from with edits, until saved
     std::set<std::string> editedTones;
 
@@ -535,13 +534,10 @@ private:
     bool tuning = false;
     int slotBeforeTuning = 0;
 
-    bool takeArmed = false;
     bool stemsLoading = false;
     int loadGeneration = 0;
-    guitarrero::BeatRange currentRange, recordWindow;
-    double recordReach = 0.0;           // the furthest the playhead got while recording
+    guitarrero::BeatRange currentRange;
 
-    std::shared_ptr<guitarrero::LoopRecording> loopTakes;
     bool loopOn = false;
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;
