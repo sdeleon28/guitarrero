@@ -14,6 +14,7 @@
 
 #include "AudioHost.h"
 #include "Bouncer.h"
+#include "RigSettings.h"
 #include "Library.h"
 
 /// What the app is doing: which setlist and song are current, what is playing,
@@ -252,9 +253,6 @@ public:
     /// control. Called on the MIDI thread.
     void handleController (int channel, int controller, int value);
 
-    int expressionController() const noexcept { return remote.expressionController(); }
-    void setExpressionController (int controllerNumber);
-    juce::String lastControllerReceived() const;
 
     /// While tuning the guitar is silent, as a tuner pedal would make it; the
     /// live tone returns when tuning ends.
@@ -408,26 +406,13 @@ public:
     /// Called on the MIDI thread; does no file access and waits for nothing.
     void handleProgramChange (int channel, int program);
 
-    std::uint32_t programChannels() const noexcept { return remote.channels(); }
-    void setProgramChannels (std::uint32_t mask);
+    // --- the rig ----------------------------------------------------------------------
 
-    /// How long after a program change the band's first beat falls, in milliseconds.
-    /// Negative when the program change arrives after the beat: the song then starts that far in.
-    double launchDelayMs() const noexcept { return remote.launchDelayMs(); }
-    void setLaunchDelayMs (double ms);
+    /// The audio interface, MIDI and tuner settings, which belong to no song.
+    RigSettings& rigSettings() noexcept { return rig; }
 
-    /// The last program change received, as "channel:program", for the settings screen.
-    juce::String lastProgramChange() const;
-
-    // --- device settings ------------------------------------------------------------
-    float inputTrim() const noexcept { return trim; }
-    void setInputTrim (float value);
-    void setGuitarChannel (int index);
-    void setClickChannel (int index);
-    void setBufferSize (int samples);
-    void setInputDevice (const juce::String& id);
-
-    /// Applies the saved device settings once the audio device is running.
+    /// Applies the saved device settings once the audio device is running, and builds the
+    /// tones again for its sample rate and with the amps' captures and cabinets.
     void audioStarted();
 
     juce::PropertiesFile* settings() noexcept { return props; }
@@ -528,7 +513,6 @@ private:
     void saveLevels();
 
     Mode currentMode = Mode::practice;
-    float trim = 0.5f;
     std::string auditionId;
     int auditionSlot = 0;
     bool tuning = false;
@@ -551,6 +535,7 @@ private:
     // Program changes and the expression pedal, on the MIDI thread.
     guitarrero::MidiRemote remote { host.session() };
     std::atomic<int> launchedIndex { -1 };      // a song a program change launched, for the interface to catch up with
+    RigSettings rig { host, remote, props };
 
     // Last, so it is the first to go: a bounce still running is stopped and waited for
     // while everything it reads is still there.

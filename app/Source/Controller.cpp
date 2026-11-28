@@ -20,17 +20,12 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
         // Saved as 0 practice, 1 live and 2 playback: live kept its number from before playback was added.
         const int saved = props->getIntValue ("mode", 0);
         currentMode = saved == 1 ? Mode::live : saved == 2 ? Mode::playback : Mode::practice;
-        trim = (float) props->getDoubleValue ("inputTrim", 0.5);
-        remote.setChannels ((std::uint32_t) props->getIntValue ("programChannels", 0));
-        remote.setLaunchDelayMs (props->getDoubleValue ("launchDelayMs", 0.0));
         setlistId = toStd (props->getValue ("setlist"));
-        remote.setExpressionController (props->getIntValue ("expressionController", 11));
     }
 
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
 
-    host.session().rack().setInputTrim (trim);
     loadLevels();
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
@@ -903,21 +898,6 @@ void Controller::handleController (int /*channel*/, int controller, int value)
     remote.controller (controller, value);
 }
 
-void Controller::setExpressionController (int controllerNumber)
-{
-    remote.setExpressionController (controllerNumber);
-    if (props != nullptr)
-        props->setValue ("expressionController", remote.expressionController());
-    sendChangeMessage();
-}
-
-juce::String Controller::lastControllerReceived() const
-{
-    const int controller = remote.lastController();
-    return controller < 0 ? juce::String ("none yet")
-                          : "controller " + juce::String (controller) + " at " + juce::String (remote.lastControllerValue());
-}
-
 void Controller::setTuning (bool shouldTune)
 {
     if (shouldTune == tuning)
@@ -1369,86 +1349,9 @@ void Controller::handleAsyncUpdate()
     loadSong (songs[(size_t) index], true);
 }
 
-void Controller::setProgramChannels (std::uint32_t mask)
-{
-    remote.setChannels (mask);
-    if (props != nullptr)
-        props->setValue ("programChannels", (int) remote.channels());
-    sendChangeMessage();
-}
-
-void Controller::setLaunchDelayMs (double ms)
-{
-    remote.setLaunchDelayMs (ms);
-    if (props != nullptr)
-        props->setValue ("launchDelayMs", remote.launchDelayMs());
-    sendChangeMessage();
-}
-
-juce::String Controller::lastProgramChange() const
-{
-    const int program = remote.lastProgram();
-    if (program < 0)
-        return "none yet";
-    return "program " + juce::String (program) + " on channel " + juce::String (remote.lastChannel());
-}
-
-// --- device settings -----------------------------------------------------------------------------------
-
-void Controller::setInputTrim (float value)
-{
-    trim = juce::jlimit (0.0f, 1.0f, value);
-    host.session().rack().setInputTrim (trim);
-    if (props != nullptr)
-        props->setValue ("inputTrim", trim);
-}
-
-void Controller::setGuitarChannel (int index)
-{
-    // Whatever is on the newly chosen input is unknown: stay silent until the player unmutes.
-    if (juce::jmax (0, index) != host.getInputChannel())
-        host.setMuted (true);
-    host.setInputChannel (juce::jmax (0, index));
-    if (props != nullptr)
-        props->setValue ("guitarChannel", juce::jmax (0, index));
-    sendChangeMessage();
-}
-
-void Controller::setClickChannel (int index)
-{
-    host.setClickChannel (index);
-    if (props != nullptr)
-        props->setValue ("clickChannel", index);
-    sendChangeMessage();
-}
-
-void Controller::setBufferSize (int samples)
-{
-    host.setBufferSize (samples);
-    if (props != nullptr)
-        props->setValue ("bufferSize", samples);
-    sendChangeMessage();
-}
-
-void Controller::setInputDevice (const juce::String& id)
-{
-    host.selectInputDevice (id);
-    if (props != nullptr)
-        props->setValue ("inputDevice", id);
-    sendChangeMessage();
-}
-
 void Controller::audioStarted()
 {
-    if (props != nullptr)
-    {
-        host.setInputChannel (props->getIntValue ("guitarChannel", 0));
-        host.setClickChannel (props->getIntValue ("clickChannel", -1));
-        const int buffer = props->getIntValue ("bufferSize", AudioHost::preferredBufferSize);
-        if (buffer != host.getBufferSize())
-            host.setBufferSize (buffer);
-    }
-    host.session().rack().setInputTrim (trim);
+    rig.applyToDevice();
 
     // The device may run at another sample rate than the chains were built for, and the
     // chains built before it started have no amp captures or cabinets: they only load now.

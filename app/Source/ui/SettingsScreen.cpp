@@ -84,8 +84,8 @@ private:
     SettingsScreen& owner;
 };
 
-SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncToUse)
-    : controller (controllerToUse), sync (syncToUse)
+SettingsScreen::SettingsScreen (RigSettings& rigToUse, const Library& libraryToShow, std::function<void()> reload, SyncService& syncToUse)
+    : rig (rigToUse), library (libraryToShow), reloadLibrary (std::move (reload)), sync (syncToUse)
 {
     content = std::make_unique<Content> (*this);
 
@@ -134,12 +134,12 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
 
     trimBar.format = [] (float v) { return juce::String (guitarrero::readings::decibels (-18.0f + 36.0f * v)); };
     trimBar.setDefaultValue (0.5f);
-    trimBar.onChange = [this] (float v) { controller.setInputTrim (v); };
+    trimBar.onChange = [this] (float v) { rig.setInputTrim (v); };
 
     for (auto* button : { &delayDown, &delayUp })
         button->getProperties().set (buttonStyle::quiet, true);
-    delayDown.onClick = [this] { controller.setLaunchDelayMs (controller.launchDelayMs() - 1.0); };
-    delayUp.onClick = [this] { controller.setLaunchDelayMs (controller.launchDelayMs() + 1.0); };
+    delayDown.onClick = [this] { rig.setLaunchDelayMs (rig.launchDelayMs() - 1.0); };
+    delayUp.onClick = [this] { rig.setLaunchDelayMs (rig.launchDelayMs() + 1.0); };
     delayDown.setRepeatSpeed (400, 40);
     delayUp.setRepeatSpeed (400, 40);
 
@@ -148,15 +148,15 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
         button->getProperties().set (buttonStyle::quiet, true);
         button->setRepeatSpeed (400, 60);
     }
-    pedalDown.onClick = [this] { controller.setExpressionController (controller.expressionController() - 1); };
-    pedalUp.onClick = [this] { controller.setExpressionController (controller.expressionController() + 1); };
+    pedalDown.onClick = [this] { rig.setExpressionController (rig.expressionController() - 1); };
+    pedalUp.onClick = [this] { rig.setExpressionController (rig.expressionController() + 1); };
 
     useMeasuredButton.onClick = [this]
     {
         // A program change that arrives late is made up for by starting the song that far in.
-        const auto measured = controller.audio().clickMeter().last();
+        const auto measured = rig.audio().clickMeter().last();
         if (measured.valid)
-            controller.setLaunchDelayMs (-std::round (measured.lateMs));
+            rig.setLaunchDelayMs (-std::round (measured.lateMs));
     };
 
     hostButton.onClick = [this]
@@ -164,7 +164,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
         ui::askForText ("Address of the Guitarrero server, e.g. studio.local, or https://203.0.113.7 on the internet",
                         sync.savedHost(), [this] (juce::String host)
         {
-            controller.settings()->setValue ("syncHost", host);
+            rig.file()->setValue ("syncHost", host);
             refresh();
         });
     };
@@ -173,7 +173,7 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     {
         ui::askForText ("Pairing code printed by the server, or its access key", sync.savedCode(), [this] (juce::String code)
         {
-            controller.settings()->setValue ("syncCode", code);
+            rig.file()->setValue ("syncCode", code);
             refresh();
         });
     };
@@ -181,21 +181,21 @@ SettingsScreen::SettingsScreen (Controller& controllerToUse, SyncService& syncTo
     syncButton.onClick = [this] { startSync(); };
 
     reloadButton.getProperties().set (buttonStyle::quiet, true);
-    reloadButton.onClick = [this] { controller.reloadLibrary(); };
+    reloadButton.onClick = [this] { reloadLibrary(); };
 
     viewport.setViewedComponent (content.get(), false);
     viewport.setScrollBarsShown (true, false);
     viewport.setScrollBarThickness (8);
     addAndMakeVisible (viewport);
 
-    controller.addChangeListener (this);
+    rig.addChangeListener (this);
     refresh();
 }
 
 SettingsScreen::~SettingsScreen()
 {
     stopTimer();
-    controller.removeChangeListener (this);
+    rig.removeChangeListener (this);
 }
 
 SettingsScreen::Row& SettingsScreen::row (const juce::String& name)
@@ -233,14 +233,14 @@ void SettingsScreen::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void SettingsScreen::refresh()
 {
-    auto& audio = controller.audio();
+    auto& audio = rig.audio();
     const auto status = audio.getStatus();
 
     inputButton.setButtonText (audio.getInputDeviceName());
     channelButton.setButtonText ("Input " + juce::String (audio.getInputChannel() + 1));
     bufferButton.setButtonText (juce::String (status.bufferSize) + " samples");
     if (! trimBar.isBeingDragged())
-        trimBar.setValue (controller.inputTrim());
+        trimBar.setValue (rig.inputTrim());
 
     row ("Audio").reading = status.running
         ? juce::String (status.sampleRate / 1000.0, 1) + " kHz   " + juce::String (status.latencyMs, 1) + " ms round trip   "
@@ -251,15 +251,15 @@ void SettingsScreen::refresh()
     const auto midi = audio.getMidiInputNames();
     row ("MIDI inputs").reading = midi.isEmpty() ? juce::String ("None connected") : midi.joinIntoString (", ");
 
-    const auto mask = controller.programChannels();
+    const auto mask = rig.programChannels();
     juce::StringArray channels;
     for (int channel = 1; channel <= 16; ++channel)
         if ((mask & (1u << (channel - 1))) != 0)
             channels.add (juce::String (channel));
     programChannelsButton.setButtonText (channels.isEmpty() ? juce::String ("Every channel") : "Channel " + channels.joinIntoString (", "));
-    row ("Last received").reading = controller.lastProgramChange();
+    row ("Last received").reading = rig.lastProgramChange();
 
-    const int firstBeat = juce::roundToInt (controller.launchDelayMs());
+    const int firstBeat = juce::roundToInt (rig.launchDelayMs());
     row ("Start").reading = firstBeat > 0 ? "after " + juce::String (firstBeat) + " ms"
                           : firstBeat < 0 ? juce::String (-firstBeat) + " ms into the song"
                           : juce::String ("at once");
@@ -306,8 +306,8 @@ void SettingsScreen::refresh()
     row ("To fix it").reading = advice;
     useMeasuredButton.setEnabled (click >= 0 && ! meter.isWaiting() && measured.valid);
 
-    row ("Pedal sends").reading = "controller " + juce::String (controller.expressionController()) + ", which moves the live tone's mod control";
-    row ("Last controller").reading = controller.lastControllerReceived();
+    row ("Pedal sends").reading = "controller " + juce::String (rig.expressionController()) + ", which moves the live tone's mod control";
+    row ("Last controller").reading = rig.lastControllerReceived();
 
     hostButton.setButtonText (sync.savedHost().isEmpty() ? juce::String ("Set address") : sync.savedHost());
     // An access key is a password: show only enough of it to tell which one it is.
@@ -322,7 +322,7 @@ void SettingsScreen::refresh()
                            : sync.lastOutcome().isNotEmpty() ? sync.lastOutcome() + ". Syncs by itself while nothing is playing"
                            : juce::String ("Syncs by itself while nothing is playing");
 
-    row ("Folder").reading = controller.library().root().getFullPathName();
+    row ("Folder").reading = library.root().getFullPathName();
 
     content->repaint();
 }
@@ -395,7 +395,7 @@ void SettingsScreen::startSync (std::optional<guitarrero::SyncStart> start)
 void SettingsScreen::chooseInput()
 {
     juce::PopupMenu menu;
-    const auto devices = controller.audio().getInputDevices();
+    const auto devices = rig.audio().getInputDevices();
     for (int i = 0; i < (int) devices.size(); ++i)
         menu.addItem (i + 1, devices[(size_t) i].name, true, devices[(size_t) i].selected);
     if (devices.empty())
@@ -405,22 +405,22 @@ void SettingsScreen::chooseInput()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputButton), [safe, devices] (int result)
     {
         if (safe != nullptr && result > 0)
-            safe->controller.setInputDevice (devices[(size_t) result - 1].id);
+            safe->rig.setInputDevice (devices[(size_t) result - 1].id);
     });
 }
 
 void SettingsScreen::chooseGuitarChannel()
 {
     juce::PopupMenu menu;
-    const int count = juce::jmax (1, controller.audio().getStatus().numInputs);
+    const int count = juce::jmax (1, rig.audio().getStatus().numInputs);
     for (int i = 0; i < count; ++i)
-        menu.addItem (i + 1, "Input " + juce::String (i + 1), true, i == controller.audio().getInputChannel());
+        menu.addItem (i + 1, "Input " + juce::String (i + 1), true, i == rig.audio().getInputChannel());
 
     juce::Component::SafePointer<SettingsScreen> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (channelButton), [safe] (int result)
     {
         if (safe != nullptr && result > 0)
-            safe->controller.setGuitarChannel (result - 1);
+            safe->rig.setGuitarChannel (result - 1);
     });
 }
 
@@ -428,20 +428,20 @@ void SettingsScreen::chooseBuffer()
 {
     juce::PopupMenu menu;
     for (int size : { 32, 64, 128, 256, 512 })
-        menu.addItem (size, juce::String (size) + " samples", true, size == controller.audio().getBufferSize());
+        menu.addItem (size, juce::String (size) + " samples", true, size == rig.audio().getBufferSize());
 
     juce::Component::SafePointer<SettingsScreen> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bufferButton), [safe] (int result)
     {
         if (safe != nullptr && result > 0)
-            safe->controller.setBufferSize (result);
+            safe->rig.setBufferSize (result);
     });
 }
 
 void SettingsScreen::chooseProgramChannels()
 {
     juce::PopupMenu menu;
-    const auto mask = controller.programChannels();
+    const auto mask = rig.programChannels();
     menu.addItem (100, "Every channel", true, mask == 0);
     menu.addSeparator();
     for (int channel = 1; channel <= 16; ++channel)
@@ -453,25 +453,25 @@ void SettingsScreen::chooseProgramChannels()
         if (safe == nullptr || result <= 0)
             return;
         // Picking a channel adds it to, or takes it out of, the ones listened to.
-        const auto current = safe->controller.programChannels();
-        safe->controller.setProgramChannels (result == 100 ? 0u : current ^ (1u << (result - 1)));
+        const auto current = safe->rig.programChannels();
+        safe->rig.setProgramChannels (result == 100 ? 0u : current ^ (1u << (result - 1)));
     });
 }
 
 void SettingsScreen::chooseClickChannel()
 {
     juce::PopupMenu menu;
-    const int current = controller.audio().getClickChannel();
-    const int count = juce::jmax (1, controller.audio().getStatus().numInputs);
+    const int current = rig.audio().getClickChannel();
+    const int count = juce::jmax (1, rig.audio().getStatus().numInputs);
     menu.addItem (1, "Not connected", true, current < 0);
     for (int i = 0; i < count; ++i)
-        menu.addItem (i + 2, "Input " + juce::String (i + 1), i != controller.audio().getInputChannel(), i == current);
+        menu.addItem (i + 2, "Input " + juce::String (i + 1), i != rig.audio().getInputChannel(), i == current);
 
     juce::Component::SafePointer<SettingsScreen> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (clickButton), [safe] (int result)
     {
         if (safe != nullptr && result > 0)
-            safe->controller.setClickChannel (result - 2);
+            safe->rig.setClickChannel (result - 2);
     });
 }
 

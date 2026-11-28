@@ -1651,7 +1651,7 @@ TEST_CASE ("Controller: a program change launches its song from the MIDI thread"
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.setLaunchDelayMs (500.0);
+    controller.rigSettings().setLaunchDelayMs (500.0);
 
     std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
     midi.join();
@@ -1662,7 +1662,7 @@ TEST_CASE ("Controller: a program change launches its song from the MIDI thread"
     CHECK (controller.position() < 0.0);             // counting in to the band's first beat
     CHECK (controller.songIndex() == 1);
     CHECK (controller.song().id == "song-2");
-    CHECK (controller.lastProgramChange().contains ("program 2"));
+    CHECK (controller.rigSettings().lastProgramChange().contains ("program 2"));
 
     runAudio (*rig.host, 0.6);
     CHECK (controller.position() > 0.0);
@@ -1705,7 +1705,7 @@ TEST_CASE ("Controller: a program change is timed against the click once the cli
     CHECK (meter.attemptCount() == 0);
 
     // The click starts a second in at 150 bpm; the program change sent with it arrives 163 ms later.
-    controller.setClickChannel (1);
+    controller.rigSettings().setClickChannel (1);
     std::vector<float> click (48000 * 6, 0.0f);
     for (int beat = 0; 48000 + beat * 19200 < (int) click.size(); ++beat)
         for (int i = 0; i < 48; ++i)
@@ -1730,8 +1730,8 @@ TEST_CASE ("Controller: a program change that arrives late starts its song that 
     auto& controller = *rig.controller;
 
     // The program change takes 250 ms to get here: the band is already half a beat into the song.
-    controller.setLaunchDelayMs (-250.0);
-    CHECK_NEAR (controller.launchDelayMs(), -250.0, 1e-9);
+    controller.rigSettings().setLaunchDelayMs (-250.0);
+    CHECK_NEAR (controller.rigSettings().launchDelayMs(), -250.0, 1e-9);
 
     std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
     midi.join();
@@ -1741,17 +1741,17 @@ TEST_CASE ("Controller: a program change that arrives late starts its song that 
     CHECK_NEAR (controller.position(), 0.7, 0.1);    // 0.25 s ahead and 0.1 s played, at 2 beats a second
 
     // The offset has its limits.
-    controller.setLaunchDelayMs (-60000.0);
-    CHECK_NEAR (controller.launchDelayMs(), -5000.0, 1e-9);
-    controller.setLaunchDelayMs (60000.0);
-    CHECK_NEAR (controller.launchDelayMs(), 10000.0, 1e-9);
+    controller.rigSettings().setLaunchDelayMs (-60000.0);
+    CHECK_NEAR (controller.rigSettings().launchDelayMs(), -5000.0, 1e-9);
+    controller.rigSettings().setLaunchDelayMs (60000.0);
+    CHECK_NEAR (controller.rigSettings().launchDelayMs(), 10000.0, 1e-9);
 }
 
 TEST_CASE ("Controller: program changes on channels it is not listening to are ignored")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.setProgramChannels (1u << 4);         // channel 5 only
+    controller.rigSettings().setProgramChannels (1u << 4);         // channel 5 only
 
     controller.handleProgramChange (1, 3);
     runAudio (*rig.host, 0.1);
@@ -2357,9 +2357,9 @@ TEST_CASE ("AudioHost: the guitar is muted until the player unmutes, and again w
     CHECK (! rig.host->isMuted());
 
     // Choosing the same input again changes nothing; choosing another one mutes.
-    controller.setGuitarChannel (rig.host->getInputChannel());
+    controller.rigSettings().setGuitarChannel (rig.host->getInputChannel());
     CHECK (! rig.host->isMuted());
-    controller.setGuitarChannel (rig.host->getInputChannel() + 1);
+    controller.rigSettings().setGuitarChannel (rig.host->getInputChannel() + 1);
     CHECK (rig.host->isMuted());
 
     rig.host->setMuted (false);
@@ -2747,14 +2747,14 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     auto& controller = *rig.controller;
     controller.assignTone (0, "metalcore-lead");        // delay mix, 5% to 50%
     controller.assignTone (1, "glass-clean");           // reverb mix, 0% to 60%
-    CHECK (controller.expressionController() == 11);
-    CHECK (controller.lastControllerReceived() == "none yet");
+    CHECK (controller.rigSettings().expressionController() == 11);
+    CHECK (controller.rigSettings().lastControllerReceived() == "none yet");
 
     std::thread pedal ([&controller] { controller.handleController (1, 11, 127); });
     pedal.join();
     CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.5, 1e-6);
     CHECK_NEAR (controller.mod (0).position, 1.0, 1e-6);
-    CHECK (controller.lastControllerReceived() == "controller 11 at 127");
+    CHECK (controller.rigSettings().lastControllerReceived() == "controller 11 at 127");
 
     controller.handleController (1, 11, 0);
     CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
@@ -2770,13 +2770,13 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
 
     // The pedal's controller number can be changed to suit the pedal.
-    controller.setExpressionController (4);
+    controller.rigSettings().setExpressionController (4);
     controller.handleController (1, 11, 0);
     CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.6, 1e-6);
     controller.handleController (1, 4, 0);
     CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.0, 1e-6);
-    controller.setExpressionController (900);
-    CHECK (controller.expressionController() == 127);
+    controller.rigSettings().setExpressionController (900);
+    CHECK (controller.rigSettings().expressionController() == 127);
 
     // While tuning there is no live tone, and nothing to move.
     controller.setTuning (true);
@@ -2784,7 +2784,7 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     controller.setTuning (false);
 
     // Moved while the song plays, the pedal is a performance too: the song gets no lane.
-    controller.setExpressionController (11);
+    controller.rigSettings().setExpressionController (11);
     controller.selectSlot (0);
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
@@ -3074,6 +3074,63 @@ TEST_CASE ("Controller: a song is bounced to a file, as the full mix or the guit
     CHECK (full.level (0.2, 0.9) > 0.001);
     CHECK (full.level (1.4, 1.9) > 4.0 * guitar.level (1.4, 1.9));
     CHECK (full.level (1.4, 1.9) > 0.01);
+}
+
+// --- Rig settings ------------------------------------------------------------------------
+
+TEST_CASE ("RigSettings: what the player sets is kept, within bounds, and is there again next time")
+{
+    TempFolder temp;
+    juce::PropertiesFile::Options options;
+    options.storageFormat = juce::PropertiesFile::storeAsXML;
+    juce::PropertiesFile file (temp.folder.getChildFile ("settings.xml"), options);
+
+    AudioHost host;
+    REQUIRE (host.prepareOffline (48000.0, 512).isEmpty());
+    {
+        guitarrero::MidiRemote remote (host.session());
+        RigSettings rig (host, remote, &file);
+        CHECK (rig.expressionController() == 11);
+        CHECK (rig.tunerReference() == 440.0);
+
+        int changes = 0;
+        struct Counter final : juce::ChangeListener
+        {
+            explicit Counter (int& n) : count (n) {}
+            void changeListenerCallback (juce::ChangeBroadcaster*) override { ++count; }
+            int& count;
+        } counter (changes);
+        rig.addChangeListener (&counter);
+
+        rig.setInputTrim (2.0f);
+        rig.setLaunchDelayMs (-60000.0);
+        rig.setExpressionController (900);
+        rig.setProgramChannels (1u << 4);
+        rig.setTunerReference (500.0);
+        rig.setClickChannel (1);
+        pump (50);
+        rig.removeChangeListener (&counter);
+
+        CHECK (rig.inputTrim() == 1.0f);
+        CHECK (rig.launchDelayMs() == -5000.0);
+        CHECK (remote.launchDelayMs() == -5000.0);
+        CHECK (rig.expressionController() == 127);
+        CHECK (rig.programChannels() == (1u << 4));
+        CHECK (rig.tunerReference() == 466.0);
+        CHECK (changes > 0);
+    }
+
+    // A new start reads them back, into the MIDI remote and the tuner too.
+    guitarrero::MidiRemote remote (host.session());
+    host.tuner().setReference (440.0);
+    RigSettings again (host, remote, &file);
+    CHECK (again.inputTrim() == 1.0f);
+    CHECK (remote.launchDelayMs() == -5000.0);
+    CHECK (remote.expressionController() == 127);
+    CHECK (remote.channels() == (1u << 4));
+    CHECK (again.tunerReference() == 466.0);
+    again.applyToDevice();
+    CHECK (host.getClickChannel() == 1);
 }
 
 // --- Bouncer ------------------------------------------------------------------------------

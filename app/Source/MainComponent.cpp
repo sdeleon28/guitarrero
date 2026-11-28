@@ -82,8 +82,9 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
     screens[song] = std::make_unique<SongScreen> (controller);
     screens[setlists] = std::make_unique<SetlistsScreen> (controller, [this] { showScreen (play); });
     screens[tones] = std::make_unique<TonesScreen> (controller);
-    screens[tuner] = std::make_unique<TunerScreen> (controller);
-    screens[settings] = std::make_unique<SettingsScreen> (controller, sync);
+    screens[tuner] = std::make_unique<TunerScreen> (controller.rigSettings());
+    screens[settings] = std::make_unique<SettingsScreen> (controller.rigSettings(), controller.library(),
+                                                          [this] { controller.reloadLibrary(); }, sync);
 
     for (int i = 0; i < numScreens; ++i)
     {

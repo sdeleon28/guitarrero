@@ -1,6 +1,7 @@
 #pragma once
 
-#include "../Controller.h"
+#include "../Library.h"
+#include "../RigSettings.h"
 #include "../SyncService.h"
 #include "Widgets.h"
 
@@ -13,7 +14,8 @@ void askHowToStartSyncing (const SyncService::Outcome& outcome, std::function<vo
 class SettingsScreen final : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
 public:
-    SettingsScreen (Controller& controllerToUse, SyncService& syncToUse);
+    /// reload reads the library from disk again.
+    SettingsScreen (RigSettings& rigToUse, const Library& libraryToShow, std::function<void()> reload, SyncService& syncToUse);
     ~SettingsScreen() override;
 
     void resized() override;
@@ -43,7 +45,9 @@ private:
     void startSync (std::optional<guitarrero::SyncStart> start = std::nullopt);
     Row& row (const juce::String& name);
 
-    Controller& controller;
+    RigSettings& rig;
+    const Library& library;
+    std::function<void()> reloadLibrary;
     SyncService& sync;
 
     juce::Viewport viewport;

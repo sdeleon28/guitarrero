@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Controller.h"
+#include "../RigSettings.h"
 #include "Widgets.h"
 
 /// A tuner: the note being played, large, and how far off it is. The guitar is
@@ -8,7 +8,7 @@
 class TunerScreen final : public juce::Component, private juce::Timer
 {
 public:
-    explicit TunerScreen (Controller& controllerToUse);
+    explicit TunerScreen (RigSettings& rigToUse);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -17,7 +17,7 @@ public:
 private:
     void timerCallback() override;
 
-    Controller& controller;
+    RigSettings& rig;
     juce::TextButton referenceDown { "-" }, referenceUp { "+" };
     juce::Rectangle<int> referenceArea;
 

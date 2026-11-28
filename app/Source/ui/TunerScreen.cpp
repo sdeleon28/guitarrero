@@ -5,7 +5,7 @@ namespace
     constexpr double inTuneCents = 3.0;
 }
 
-TunerScreen::TunerScreen (Controller& controllerToUse) : controller (controllerToUse)
+TunerScreen::TunerScreen (RigSettings& rigToUse) : rig (rigToUse)
 {
     for (auto* button : { &referenceDown, &referenceUp })
     {
@@ -16,18 +16,11 @@ TunerScreen::TunerScreen (Controller& controllerToUse) : controller (controllerT
 
     const auto step = [this] (double hz)
     {
-        auto& tuner = controller.audio().tuner();
-        const double reference = juce::jlimit (415.0, 466.0, tuner.getReference() + hz);
-        tuner.setReference (reference);
-        if (auto* settings = controller.settings())
-            settings->setValue ("tunerReference", reference);
+        rig.setTunerReference (rig.tunerReference() + hz);
         repaint();
     };
     referenceDown.onClick = [step] { step (-1.0); };
     referenceUp.onClick = [step] { step (1.0); };
-
-    if (auto* settings = controller.settings())
-        controller.audio().tuner().setReference (settings->getDoubleValue ("tunerReference", 440.0));
 }
 
 void TunerScreen::visibilityChanged()
@@ -40,7 +33,7 @@ void TunerScreen::visibilityChanged()
 
 void TunerScreen::timerCallback()
 {
-    const auto reading = controller.audio().tuner().read();
+    const auto reading = rig.audio().tuner().read();
 
     if (reading.valid)
     {
@@ -115,7 +108,7 @@ void TunerScreen::paint (juce::Graphics& g)
     g.drawText ("The guitar is silent while tuning", area.removeFromTop (24), juce::Justification::centred);
 
     g.setColour (theme::dim);
-    g.drawText ("A = " + juce::String (juce::roundToInt (controller.audio().tuner().getReference())) + " Hz", referenceArea, juce::Justification::centred);
+    g.drawText ("A = " + juce::String (juce::roundToInt (rig.tunerReference())) + " Hz", referenceArea, juce::Justification::centred);
 }
 
 void TunerScreen::resized()
