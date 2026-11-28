@@ -10,6 +10,7 @@
 #include "guitarrero/MidiRemote.h"
 
 #include "AudioHost.h"
+#include "Bouncer.h"
 #include "Library.h"
 
 /// What the app is doing: which setlist and song are current, what is playing,
@@ -383,15 +384,15 @@ public:
     /// Not while a take records or another bounce runs. Returns why it could not start,
     /// or an empty string. The screens hear when it ends with a change message.
     juce::String bounce (BounceKind kind);
-    bool isBouncing() const noexcept { return bouncing; }
-    void cancelBounce() noexcept { bounceCancelled.store (true); }
+    bool isBouncing() const noexcept { return bouncer.isRunning(); }
+    void cancelBounce() noexcept { bouncer.cancel(); }
 
     /// How far along the bounce is, 0..1.
-    float bounceProgress() const noexcept { return bounceDone.load(); }
+    float bounceProgress() const noexcept { return bouncer.progress(); }
 
     /// The file the last bounce wrote, or, when it wrote none, why: empty with neither.
-    const juce::File& lastBounce() const noexcept { return bouncedFile; }
-    const juce::String& lastBounceError() const noexcept { return bounceError; }
+    const juce::File& lastBounce() const noexcept { return bouncer.lastFile(); }
+    const juce::String& lastBounceError() const noexcept { return bouncer.lastError(); }
 
     /// Where bounces are written: beside the library, where sync leaves them alone.
     juce::File bounceFile (BounceKind kind) const;
@@ -577,15 +578,9 @@ private:
     guitarrero::MidiRemote remote { host.session() };
     std::atomic<int> launchedIndex { -1 };      // a song a program change launched, for the interface to catch up with
 
-    bool bouncing = false;
-    juce::File bouncedFile;
-    juce::String bounceError;
-    std::atomic<float> bounceDone { 0.0f };
-    std::atomic<bool> bounceCancelled { false };
-
     // Last, so it is the first to go: a bounce still running is stopped and waited for
     // while everything it reads is still there.
-    juce::ThreadPool bouncer { 1 };
+    Bouncer bouncer { lib, host.resources() };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Controller)
 };

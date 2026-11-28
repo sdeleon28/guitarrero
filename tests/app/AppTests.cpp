@@ -3076,6 +3076,62 @@ TEST_CASE ("Controller: a song is bounced to a file, as the full mix or the guit
     CHECK (full.level (1.4, 1.9) > 0.01);
 }
 
+// --- Bouncer ------------------------------------------------------------------------------
+
+namespace
+{
+    /// A bounce of a second of guitar through the library's first tone, over a song of a given length.
+    Bouncer::Request guitarBounce (const Library& library, const juce::File& target, double lengthBeats)
+    {
+        Bouncer::Request request;
+        auto take = std::make_shared<guitarrero::AudioClip>();
+        take->sampleRate = 48000.0;
+        take->pcmFloat.resize (48000);
+        for (size_t i = 0; i < take->pcmFloat.size(); ++i)
+            take->pcmFloat[i] = 0.2f * (float) std::sin (2.0 * 3.14159265358979323846 * 220.0 * (double) i / 48000.0);
+        request.source.take = take;
+
+        const auto& tone = library.tones().front();
+        request.tones[tone.id] = tone;
+        request.data.slots.push_back ({ tone.id, 1.0f });
+        request.song.id = "bounced";
+        request.song.bpm = 120.0;
+        request.song.lengthBeats = lengthBeats;
+        request.song.sections.push_back ({ "All", 0.0, 0x808080 });
+        request.target = target;
+        return request;
+    }
+}
+
+TEST_CASE ("Bouncer: one bounce at a time is written to its file, and a stopped one writes none")
+{
+    Rig rig (1);
+    Bouncer bouncer (*rig.library, rig.host->resources());
+    int finished = 0;
+    bouncer.onFinished = [&finished] { ++finished; };
+
+    const auto target = rig.temp.folder.getChildFile ("bounces/short.wav");
+    REQUIRE (bouncer.start (guitarBounce (*rig.library, target, 4.0)));
+    CHECK (bouncer.isRunning());
+    CHECK (! bouncer.start (guitarBounce (*rig.library, target, 4.0)));
+    REQUIRE (pumpUntil ([&] { return ! bouncer.isRunning(); }, 60000));
+    CHECK (finished == 1);
+    CHECK (bouncer.lastError().isEmpty());
+    CHECK (bouncer.lastFile() == target);
+    CHECK (target.existsAsFile());
+    CHECK (bouncer.progress() > 0.99f);
+
+    // An hour of song, stopped straight away.
+    const auto stopped = rig.temp.folder.getChildFile ("bounces/long.wav");
+    REQUIRE (bouncer.start (guitarBounce (*rig.library, stopped, 7200.0)));
+    bouncer.cancel();
+    REQUIRE (pumpUntil ([&] { return ! bouncer.isRunning(); }, 60000));
+    CHECK (finished == 2);
+    CHECK (bouncer.lastError() == "Bounce stopped");
+    CHECK (bouncer.lastFile() == juce::File());
+    CHECK (! stopped.existsAsFile());
+}
+
 // --- Play screen header ---------------------------------------------------------------
 
 namespace
