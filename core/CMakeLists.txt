@@ -33,6 +33,7 @@ add_library(guitarrero_core STATIC
     src/Chain.cpp
     src/Compressor.cpp
     src/Delay.cpp
+    src/EditHistory.cpp
     src/NoiseGate.cpp
     src/PitchShifter.cpp
     src/Pedalboard.cpp

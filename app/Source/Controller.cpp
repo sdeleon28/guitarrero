@@ -8,9 +8,6 @@ using guitarrero::ToneRack;
 namespace
 {
     constexpr int ticksPerSecond = 30;
-    constexpr size_t maxUndoSteps = 200;
-    constexpr size_t maxTakesInHistory = 8;            // reference takes the steps hold, each a whole song of audio
-    constexpr juce::uint32 stepMergeMs = 1500;         // a fader moved again within this is still the same step
     constexpr int maxLoopTakes = 16;                   // takes kept from one recording round a loop
     constexpr double loopTakeSeconds = 6.0 * 60.0;     // and at most this much audio among them
 
@@ -1366,7 +1363,7 @@ void Controller::finishTake()
     }
 
     // Groups the recording went over are settled as they sound now, the new playing in them.
-    pushUndo (std::move (stateBeforeTake));
+    history.push (std::move (stateBeforeTake));
     stateBeforeTake = {};
     commitGroupsOverlapping ({ recordWindow.start, juce::jmin (recordWindow.end, recordReach) });
     takeAvailable = true;
@@ -1397,7 +1394,7 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
         stateBeforeTake = {};
         return;
     }
-    pushUndo (std::move (stateBeforeTake));
+    history.push (std::move (stateBeforeTake));
     stateBeforeTake = {};
 
     // A group over another stretch that this loop overlaps is settled first.
@@ -1907,7 +1904,7 @@ void Controller::audioStarted()
 
 // --- undo and save -------------------------------------------------------------------------------------
 
-Controller::SongState Controller::currentState() const
+guitarrero::SongState Controller::currentState() const
 {
     return { currentData, host.session().take(), takeAvailable, songTakes };
 }
@@ -1916,45 +1913,14 @@ void Controller::checkpoint (const std::string& key)
 {
     if (stepDepth > 0)
         return;     // inside a step that is already kept
-
-    // A fader moved again straight away goes on with the same step.
-    const auto now = juce::Time::getMillisecondCounter();
-    const bool same = ! key.empty() && key == history.lastKey && now - history.lastAt < stepMergeMs && ! history.undo.empty();
-    history.lastAt = now;
-    if (same)
-        return;
-    pushUndo (currentState());
-    history.lastKey = key;
-}
-
-void Controller::pushUndo (SongState before)
-{
-    history.undo.push_back (std::move (before));
-    history.redo.clear();
-    history.lastKey.clear();
-
-    // The oldest steps go first, past so many or once they hold too many takes.
-    const auto takesHeld = [this]
-    {
-        std::set<const guitarrero::AudioClip*> takes;
-        for (const auto& state : history.undo)
-            if (state.take != nullptr)
-                takes.insert (state.take.get());
-        return takes.size();
-    };
-    while (history.undo.size() > maxUndoSteps || (history.undo.size() > 1 && takesHeld() > maxTakesInHistory))
-        history.undo.erase (history.undo.begin());
+    history.checkpoint ([this] { return currentState(); }, key, juce::Time::getMillisecondCounter());
 }
 
 bool Controller::undo()
 {
     if (! canUndo())
         return false;
-    auto state = std::move (history.undo.back());
-    history.undo.pop_back();
-    history.redo.push_back (currentState());
-    history.lastKey.clear();
-    restoreState (std::move (state));
+    restoreState (history.undo (currentState()));
     return true;
 }
 
@@ -1962,11 +1928,7 @@ bool Controller::redo()
 {
     if (! canRedo())
         return false;
-    auto state = std::move (history.redo.back());
-    history.redo.pop_back();
-    history.undo.push_back (currentState());
-    history.lastKey.clear();
-    restoreState (std::move (state));
+    restoreState (history.redo (currentState()));
     return true;
 }
 
@@ -2033,7 +1995,7 @@ void Controller::putCurrentEdits (SongEdits edits)
 void Controller::parkCurrentSong()
 {
     auto edits = takeCurrentEdits();
-    if (edits.dirty() || ! edits.history.undo.empty() || ! edits.history.redo.empty())
+    if (edits.dirty() || ! edits.history.isEmpty())
         parked[currentSong.id] = std::move (edits);
 }
 
@@ -2102,10 +2064,7 @@ void Controller::writeSong (const std::string& songId, SongEdits& edits)
             wanted.insert (group.takes.begin(), group.takes.end());
     };
     want (edits.state.takes);
-    for (const auto& state : edits.history.undo)
-        want (state.takes);
-    for (const auto& state : edits.history.redo)
-        want (state.takes);
+    edits.history.forEachState ([&want] (const SongState& state) { want (state.takes); });
 
     std::vector<std::string> gone;
     for (const auto& file : edits.knownClips)

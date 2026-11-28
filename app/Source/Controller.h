@@ -6,6 +6,7 @@
 #include <set>
 
 #include "guitarrero/ChainCache.h"
+#include "guitarrero/EditHistory.h"
 
 #include "AudioHost.h"
 #include "Library.h"
@@ -440,8 +441,8 @@ public:
     /// Edits to a song (its tones, faders, fades, levels, automation, the reference take
     /// and the takes round a loop) are steps that can be undone and redone, song by song.
     /// Not while a take records.
-    bool canUndo() const noexcept { return ! takeArmed && ! history.undo.empty(); }
-    bool canRedo() const noexcept { return ! takeArmed && ! history.redo.empty(); }
+    bool canUndo() const noexcept { return ! takeArmed && history.canUndo(); }
+    bool canRedo() const noexcept { return ! takeArmed && history.canRedo(); }
     bool undo();
     bool redo();
 
@@ -505,28 +506,13 @@ private:
     void layOutSong();
     bool dataDirty = false;
 
-    /// A song's state as an undo step keeps it. The reference take is never written in
-    /// place once set (edits and recordings go into a copy), so steps share it.
-    struct SongState
-    {
-        guitarrero::SongUserData data;
-        std::shared_ptr<guitarrero::AudioClip> take;
-        bool takeAvailable = false;     // with no take in memory: whether one is still to load
-        guitarrero::SongTakes takes;
-    };
-
-    struct History
-    {
-        std::vector<SongState> undo, redo;
-        std::string lastKey;            // what the last step was, to make one step of a fader's move
-        juce::uint32 lastAt = 0;
-    };
+    using SongState = guitarrero::SongState;
 
     /// What a song switched away from keeps until saved: its edits and their history.
     struct SongEdits
     {
         SongState state;
-        History history;
+        guitarrero::EditHistory history;
         bool dataDirty = false, takeDirty = false, takesDirty = false;
         std::map<std::string, std::shared_ptr<const guitarrero::AudioClip>> clips;
         std::map<std::string, std::shared_ptr<const guitarrero::TakePeaks>> peaks;
@@ -545,7 +531,6 @@ private:
 
     SongState currentState() const;
     void checkpoint (const std::string& key = {});
-    void pushUndo (SongState before);
     void restoreState (SongState state);
     SongEdits takeCurrentEdits();
     void putCurrentEdits (SongEdits edits);
@@ -553,7 +538,7 @@ private:
     bool unparkSong (const std::string& songId);
     void writeSong (const std::string& songId, SongEdits& edits);
 
-    History history;
+    guitarrero::EditHistory history;
     int stepDepth = 0;
     SongState stateBeforeTake;
     std::map<std::string, SongEdits> parked;
