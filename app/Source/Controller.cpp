@@ -128,8 +128,8 @@ void Controller::reloadLibrary()
         // Keep playing: take up whatever changed without restarting the song.
         importedSong = *songs[(size_t) currentIndex];
         currentSong = importedSong;
-        if (! dataDirty)
-            currentData = lib.loadUserData (currentSong.id);
+        if (! current.dataDirty)
+            current.data = lib.loadUserData (currentSong.id);
         pushSongToSession (false);
         applyStemMix();
         sendChangeMessage();
@@ -241,28 +241,28 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
     }
     else if (songToLoad != nullptr)
     {
-        currentData = lib.loadUserData (currentSong.id);
+        current.data = lib.loadUserData (currentSong.id);
 
         // A song that has never been set up starts with the player's usual tones.
-        if (currentData.slots.empty())
-            currentData.slots = loadJamData().slots;
-        songTakes = lib.loadTakeGroups (currentSong.id);
+        if (current.data.slots.empty())
+            current.data.slots = loadJamData().slots;
+        current.takes = lib.loadTakeGroups (currentSong.id);
         for (const auto& file : lib.takeClipFiles (currentSong.id))
-            knownClips.insert (file);       // takes a save could not delete then go with the next one
-        takeAvailable = lib.hasTake (currentSong.id);
+            current.knownClips.insert (file);       // takes a save could not delete then go with the next one
+        current.takeAvailable = lib.hasTake (currentSong.id);
     }
     else
     {
-        currentData = loadJamData();
-        takeAvailable = false;
+        current.data = loadJamData();
+        current.takeAvailable = false;
     }
 
     if (props != nullptr)
         props->setValue ("song", juce::String (currentSong.id));
 
-    currentSong = guitarrero::withStructure (importedSong, currentData);
+    currentSong = guitarrero::withStructure (importedSong, current.data);
     if (! alreadyInSession)
-        host.session().loadSong (prepare (currentSong, currentData));
+        host.session().loadSong (prepare (currentSong, current.data));
     if (keptTake != nullptr)
         host.session().setTake (keptTake);     // loading the song took it out
     currentRange = {};      // loading a song into the session clears the transport's loop
@@ -295,7 +295,7 @@ std::shared_ptr<const guitarrero::PreparedSong> Controller::prepare (const guita
 
 void Controller::layOutSong()
 {
-    currentSong = guitarrero::withStructure (importedSong, currentData);
+    currentSong = guitarrero::withStructure (importedSong, current.data);
     if (hasRange() && currentRange.end > currentSong.lengthBeats)
     {
         currentRange.end = currentSong.lengthBeats;
@@ -313,7 +313,7 @@ void Controller::layOutSong()
 void Controller::pushSongToSession (bool reload)
 {
     layOutSong();
-    const auto prepared = prepare (currentSong, currentData);
+    const auto prepared = prepare (currentSong, current.data);
     if (reload)
         host.session().loadSong (prepared);
     else
@@ -329,8 +329,8 @@ void Controller::pushSongToSession (bool reload)
 void Controller::editSongData (const std::function<void (guitarrero::SongUserData&)>& edit)
 {
     checkpoint();
-    edit (currentData);
-    dataDirty = true;
+    edit (current.data);
+    current.dataDirty = true;
     pushSongToSession (false);
     applyStemMix();
     sendChangeMessage();
@@ -388,8 +388,8 @@ void Controller::rebuildLaunchList()
     for (const auto* song : songList())
     {
         const auto kept = parked.find (song->id);
-        guitarrero::SongUserData data = song->id == currentSong.id ? currentData
-                                      : kept != parked.end() ? kept->second.state.data
+        guitarrero::SongUserData data = song->id == currentSong.id ? current.data
+                                      : kept != parked.end() ? kept->second.data
                                                              : lib.loadUserData (song->id);
         if (data.slots.empty())
             data.slots = jamSlots;
@@ -513,14 +513,14 @@ bool Controller::giveRangeTo (int slot)
     editSongData ([&] (guitarrero::SongUserData& data) { data.switches = guitarrero::giveStretchTo (data.switches, range, slot); });
 
     // Standing inside the loop, the tone (or the silence) is heard at once rather than at the next play.
-    if (range.contains (position()) && ! currentData.switches.empty())
-        host.session().selectSlot (guitarrero::slotAt (currentData.switches, position()));
+    if (range.contains (position()) && ! current.data.switches.empty())
+        host.session().selectSlot (guitarrero::slotAt (current.data.switches, position()));
     return true;
 }
 
 bool Controller::rangePlays (int slot) const
 {
-    return hasRange() && guitarrero::slotsIn (currentData.switches, currentRange) == std::vector<int> { slot };
+    return hasRange() && guitarrero::slotsIn (current.data.switches, currentRange) == std::vector<int> { slot };
 }
 
 namespace
@@ -552,7 +552,7 @@ bool Controller::fadeRange (Fade fade)
 bool Controller::rangeFades (Fade fade) const
 {
     const auto [from, to] = fadeEnds (fade);
-    return hasRange() && guitarrero::fadesAcross (currentData.volume, currentRange, from, to);
+    return hasRange() && guitarrero::fadesAcross (current.data.volume, currentRange, from, to);
 }
 
 guitarrero::BeatRange Controller::levelStretchFor (guitarrero::BeatRange pad) const noexcept
@@ -566,7 +566,7 @@ guitarrero::BeatRange Controller::levelStretchFor (guitarrero::BeatRange pad) co
 
 float Controller::volumeAt (guitarrero::BeatRange range) const noexcept
 {
-    return guitarrero::valueAt (currentData.volume, range.start, guitarrero::fullVolume, false);
+    return guitarrero::valueAt (current.data.volume, range.start, guitarrero::fullVolume, false);
 }
 
 guitarrero::BeatRange Controller::copyRangeTo (double beat)
@@ -593,20 +593,20 @@ guitarrero::BeatRange Controller::copyRangeTo (double beat)
     });
 
     // The take is copied into a copy of it, which then takes the place of the one being played.
-    const auto current = host.session().take();
-    if (current != nullptr && current->isFloat() && current->channels == 1)
+    const auto playingTake = host.session().take();
+    if (playingTake != nullptr && playingTake->isFloat() && playingTake->channels == 1)
     {
-        auto next = std::make_shared<guitarrero::AudioClip> (*current);
+        auto next = std::make_shared<guitarrero::AudioClip> (*playingTake);
         if (guitarrero::copyTakeStretch (*next, from, target.start, next->sampleRate * 60.0 / currentSong.bpm))
         {
             host.session().setTake (next);
-            takeDirty = true;
+            current.takeDirty = true;
         }
     }
 
     // Standing in the copy, its tone is heard at once rather than at the next play.
-    if (target.contains (position()) && ! currentData.switches.empty())
-        host.session().selectSlot (guitarrero::slotAt (currentData.switches, position()));
+    if (target.contains (position()) && ! current.data.switches.empty())
+        host.session().selectSlot (guitarrero::slotAt (current.data.switches, position()));
     sendChangeMessage();
     return target;
 }
@@ -614,17 +614,17 @@ guitarrero::BeatRange Controller::copyRangeTo (double beat)
 bool Controller::clearTakeInRange()
 {
     const auto range = currentRange;
-    const auto current = host.session().take();
-    if (! hasSong() || range.isEmpty() || takeArmed || current == nullptr)
+    const auto playingTake = host.session().take();
+    if (! hasSong() || range.isEmpty() || takeArmed || playingTake == nullptr)
         return false;
 
-    auto next = std::make_shared<guitarrero::AudioClip> (*current);
+    auto next = std::make_shared<guitarrero::AudioClip> (*playingTake);
     if (! guitarrero::clearTakeStretch (*next, range, next->sampleRate * 60.0 / currentSong.bpm))
         return false;
     const UndoStep step (*this);
     commitTakes (range);
     host.session().setTake (next);
-    takeDirty = true;
+    current.takeDirty = true;
     sendChangeMessage();
     return true;
 }
@@ -653,9 +653,9 @@ void Controller::selectSlot (int slot)
 
 const guitarrero::Tone* Controller::slotTone (int slot) const
 {
-    if (slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
+    if (slot < 0 || slot >= (int) current.data.slots.size() || current.data.slots[(size_t) slot].tone.empty())
         return nullptr;
-    return lib.findTone (currentData.slots[(size_t) slot].tone);
+    return lib.findTone (current.data.slots[(size_t) slot].tone);
 }
 
 bool Controller::moveSlot (int from, int to)
@@ -685,7 +685,7 @@ bool Controller::duplicateSlot (int from, int to)
 
 bool Controller::removeSlot (int slot)
 {
-    if (slot < 0 || slot >= (int) currentData.slots.size() || currentData.slots[(size_t) slot].tone.empty())
+    if (slot < 0 || slot >= (int) current.data.slots.size() || current.data.slots[(size_t) slot].tone.empty())
         return false;
 
     // The session puts what the song now plays where it is live as the slot empties: silence, inside its bars.
@@ -711,18 +711,18 @@ void Controller::assignTone (int slot, const std::string& toneId)
 
 float Controller::slotFader (int slot) const
 {
-    return slot >= 0 && slot < (int) currentData.slots.size() ? currentData.slots[(size_t) slot].fader : 1.0f;
+    return slot >= 0 && slot < (int) current.data.slots.size() ? current.data.slots[(size_t) slot].fader : 1.0f;
 }
 
 void Controller::setSlotFader (int slot, float gain)
 {
-    if (slot < 0 || slot >= (int) currentData.slots.size())
+    if (slot < 0 || slot >= (int) current.data.slots.size())
         return;
     // Straight to the rack for a smooth move; one move of the fader is one step to undo.
     checkpoint ("fader " + std::to_string (slot));
-    currentData.slots[(size_t) slot].fader = gain;
+    current.data.slots[(size_t) slot].fader = gain;
     host.session().rack().setFader (slot, gain);
-    dataDirty = true;
+    current.dataDirty = true;
 }
 
 void Controller::setGuitarFader (float gain)
@@ -830,7 +830,7 @@ void Controller::endAudition()
 
 std::string Controller::saveBoard (const juce::String& name)
 {
-    const auto id = lib.createBoard (name.toStdString(), currentData.slots);
+    const auto id = lib.createBoard (name.toStdString(), current.data.slots);
     if (onSaved)
         onSaved();
     sendChangeMessage();
@@ -955,7 +955,7 @@ void Controller::clearAutomation()
 
 guitarrero::SongLanes Controller::lanes() const
 {
-    return { currentData, [this] (int slot) { return slotTone (slot); }, [this] (int slot) { return slotChain (slot); } };
+    return { current.data, [this] (int slot) { return slotTone (slot); }, [this] (int slot) { return slotChain (slot); } };
 }
 
 std::vector<Controller::Lane> Controller::lanesIn (guitarrero::BeatRange stretch) const { return lanes().lanesIn (stretch); }
@@ -1163,11 +1163,11 @@ void Controller::finishTake()
     }
 
     // Groups the recording went over are settled as they sound now, the new playing in them.
-    history.push (std::move (stateBeforeTake));
+    current.history.push (std::move (stateBeforeTake));
     stateBeforeTake = {};
     commitGroupsOverlapping ({ recordWindow.start, juce::jmin (recordWindow.end, recordReach) });
-    takeAvailable = true;
-    takeDirty = true;
+    current.takeAvailable = true;
+    current.takeDirty = true;
 }
 
 void Controller::saveTakeOf (const std::string& songId, std::shared_ptr<guitarrero::AudioClip> take)
@@ -1194,15 +1194,15 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
         stateBeforeTake = {};
         return;
     }
-    history.push (std::move (stateBeforeTake));
+    current.history.push (std::move (stateBeforeTake));
     stateBeforeTake = {};
 
     // A group over another stretch that this loop overlaps is settled first.
     const auto range = loop.loop();
     commitGroupsOverlapping (range, range);
 
-    const int index = songTakes.addTakes (range, (int) passes.size());
-    const auto& group = songTakes.groups[(size_t) index];
+    const int index = current.takes.addTakes (range, (int) passes.size());
+    const auto& group = current.takes.groups[(size_t) index];
     const size_t firstNew = group.takes.size() - passes.size();
 
     std::vector<std::pair<std::string, std::shared_ptr<const guitarrero::AudioClip>>> fresh;
@@ -1210,15 +1210,15 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
     {
         const auto& file = group.takes[firstNew + i];
         const std::shared_ptr<const guitarrero::AudioClip> clip = loop.takeOf (passes[i]);
-        takeClips[file] = clip;
-        takeClipPeaks[file] = guitarrero::TakePeaks::of (*clip);
-        knownClips.insert (file);
+        current.clips[file] = clip;
+        current.peaks[file] = guitarrero::TakePeaks::of (*clip);
+        current.knownClips.insert (file);
         fresh.emplace_back (file, clip);
     }
 
     renderGroup (index);
-    takeAvailable = true;
-    takeDirty = takesDirty = true;
+    current.takeAvailable = true;
+    current.takeDirty = current.takesDirty = true;
 
     // The takes' own files are written now, under names of their own; the groups that
     // point at them and the reference take wait for the save.
@@ -1234,16 +1234,16 @@ void Controller::keepLoopTakes (const guitarrero::LoopRecording& loop)
 
 bool Controller::renderGroup (int index)
 {
-    if (index < 0 || index >= (int) songTakes.groups.size() || ! hasSong())
+    if (index < 0 || index >= (int) current.takes.groups.size() || ! hasSong())
         return false;
-    const auto& group = songTakes.groups[(size_t) index];
+    const auto& group = current.takes.groups[(size_t) index];
 
     // Into a copy, which then takes the place of the take being played.
-    const auto current = host.session().take();
+    const auto playingTake = host.session().take();
     auto next = std::make_shared<guitarrero::AudioClip>();
-    if (current != nullptr && current->isFloat() && current->channels == 1)
+    if (playingTake != nullptr && playingTake->isFloat() && playingTake->channels == 1)
     {
-        *next = *current;
+        *next = *playingTake;
     }
     else
     {
@@ -1254,8 +1254,8 @@ bool Controller::renderGroup (int index)
     std::vector<std::shared_ptr<const guitarrero::AudioClip>> clips;
     for (const auto& file : group.takes)
     {
-        const auto found = takeClips.find (file);
-        clips.push_back (found != takeClips.end() ? found->second : nullptr);
+        const auto found = current.clips.find (file);
+        clips.push_back (found != current.clips.end() ? found->second : nullptr);
     }
     if (! guitarrero::renderComp (*next, group, clips, next->sampleRate * 60.0 / currentSong.bpm))
         return false;
@@ -1265,35 +1265,35 @@ bool Controller::renderGroup (int index)
 
 std::shared_ptr<const guitarrero::TakePeaks> Controller::peaksOfTake (const std::string& file) const
 {
-    const auto found = takeClipPeaks.find (file);
-    return found != takeClipPeaks.end() ? found->second : nullptr;
+    const auto found = current.peaks.find (file);
+    return found != current.peaks.end() ? found->second : nullptr;
 }
 
 bool Controller::chooseTake (int group, guitarrero::BeatRange stretch, int take)
 {
-    if (takeArmed || group < 0 || group >= (int) songTakes.groups.size())
+    if (takeArmed || group < 0 || group >= (int) current.takes.groups.size())
         return false;
-    auto& chosen = songTakes.groups[(size_t) group];
+    auto& chosen = current.takes.groups[(size_t) group];
     if (take < 0 || take >= (int) chosen.takes.size())
         return false;
     checkpoint();
     chosen.choose (stretch, take);
     renderGroup (group);
-    takeDirty = takesDirty = true;
+    current.takeDirty = current.takesDirty = true;
     sendChangeMessage();
     return true;
 }
 
 bool Controller::hasTakesIn (guitarrero::BeatRange stretch) const
 {
-    return ! songTakes.groupsOverlapping (stretch).empty();
+    return ! current.takes.groupsOverlapping (stretch).empty();
 }
 
 int Controller::commitTakes (guitarrero::BeatRange stretch)
 {
     if (takeArmed)
         return 0;
-    const auto groups = songTakes.groupsOverlapping (stretch);
+    const auto groups = current.takes.groupsOverlapping (stretch);
     if (groups.empty())
         return 0;
 
@@ -1307,21 +1307,21 @@ int Controller::commitTakes (guitarrero::BeatRange stretch)
 
 void Controller::commitGroup (int index)
 {
-    if (index < 0 || index >= (int) songTakes.groups.size())
+    if (index < 0 || index >= (int) current.takes.groups.size())
         return;
 
     // The reference take already has the chosen takes in it; the rest go when the song is
     // saved, unless the commit is undone first.
-    songTakes.groups.erase (songTakes.groups.begin() + index);
-    takesDirty = true;
+    current.takes.groups.erase (current.takes.groups.begin() + index);
+    current.takesDirty = true;
 }
 
 void Controller::commitGroupsOverlapping (guitarrero::BeatRange stretch, guitarrero::BeatRange keepingRange)
 {
     // From last to first, so the indexes still hold as groups go.
-    for (const int index : songTakes.groupsOverlapping (stretch))
+    for (const int index : current.takes.groupsOverlapping (stretch))
     {
-        const auto& range = songTakes.groups[(size_t) index].range;
+        const auto& range = current.takes.groups[(size_t) index].range;
         const bool same = std::abs (range.start - keepingRange.start) < 1.0e-6 && std::abs (range.end - keepingRange.end) < 1.0e-6;
         if (! same)
             commitGroup (index);
@@ -1359,7 +1359,7 @@ juce::String Controller::bounce (BounceKind kind)
     Bouncer::Request request;
     auto& source = request.source;
     source.take = host.session().take();
-    request.takeOnDisk = source.take == nullptr && takeAvailable;
+    request.takeOnDisk = source.take == nullptr && current.takeAvailable;
     if (source.take == nullptr && ! request.takeOnDisk && (! full || currentSong.stems.empty()))
         return full ? "Nothing to bounce: the song has no backing and no take" : "Record a take to bounce the guitar";
     source.stems = full ? host.session().stems().stems() : nullptr;
@@ -1372,12 +1372,12 @@ juce::String Controller::bounce (BounceKind kind)
         const auto mix = stemMix (i);
         source.stemGains.push_back (mix.mute ? 0.0f : mix.gain);
     }
-    for (const auto& slot : currentData.slots)
+    for (const auto& slot : current.data.slots)
         if (const auto* tone = slot.tone.empty() ? nullptr : lib.findTone (slot.tone))
             request.tones[slot.tone] = *tone;
 
     request.song = currentSong;
-    request.data = currentData;
+    request.data = current.data;
     request.deviceRate = host.getSampleRate();
     request.target = bounceFile (kind);
     bouncer.start (std::move (request));
@@ -1409,7 +1409,7 @@ guitarrero::StemMix Controller::stemMix (int stemIndex) const
 {
     if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
         return {};
-    return currentData.stemMix (currentSong.stems[(size_t) stemIndex].file);
+    return current.data.stemMix (currentSong.stems[(size_t) stemIndex].file);
 }
 
 void Controller::setStemMix (int stemIndex, guitarrero::StemMix mix)
@@ -1417,9 +1417,9 @@ void Controller::setStemMix (int stemIndex, guitarrero::StemMix mix)
     if (stemIndex < 0 || stemIndex >= (int) currentSong.stems.size())
         return;
     checkpoint ("stem " + std::to_string (stemIndex));
-    currentData.stems[currentSong.stems[(size_t) stemIndex].file] = mix;
+    current.data.stems[currentSong.stems[(size_t) stemIndex].file] = mix;
     host.session().stems().setStemGain (stemIndex, mix.mute ? 0.0f : mix.gain);
-    dataDirty = true;
+    current.dataDirty = true;
 }
 
 std::uint32_t Controller::stemColour (int stemIndex) const
@@ -1460,11 +1460,11 @@ void Controller::loadBackingAndTake()
 
     // What is already in memory is newer than what is on disk, which may still be being written.
     const bool wantStems = currentMode != Mode::live && ! currentSong.stems.empty();
-    const bool wantTake = takeAvailable && host.session().take() == nullptr;
+    const bool wantTake = current.takeAvailable && host.session().take() == nullptr;
     std::vector<std::string> wantClips;
-    for (const auto& group : songTakes.groups)
+    for (const auto& group : current.takes.groups)
         for (const auto& file : group.takes)
-            if (takeClips.find (file) == takeClips.end())
+            if (current.clips.find (file) == current.clips.end())
                 wantClips.push_back (file);
 
     stemsLoading = wantStems;
@@ -1497,10 +1497,10 @@ void Controller::loadBackingAndTake()
             if (take != nullptr && ! self->takeArmed && self->host.session().take() == nullptr)
                 self->host.session().setTake (take);
             for (const auto& [file, clip] : *clips)
-                if (self->takeClips.find (file) == self->takeClips.end())
+                if (self->current.clips.find (file) == self->current.clips.end())
                 {
-                    self->takeClips[file] = clip.first;
-                    self->takeClipPeaks[file] = clip.second;
+                    self->current.clips[file] = clip.first;
+                    self->current.peaks[file] = clip.second;
                 }
             self->stemsLoading = false;
             self->sendChangeMessage();
@@ -1630,21 +1630,21 @@ void Controller::audioStarted()
 
 guitarrero::SongState Controller::currentState() const
 {
-    return { currentData, host.session().take(), takeAvailable, songTakes };
+    return { current.data, host.session().take(), current.takeAvailable, current.takes };
 }
 
 void Controller::checkpoint (const std::string& key)
 {
     if (stepDepth > 0)
         return;     // inside a step that is already kept
-    history.checkpoint ([this] { return currentState(); }, key, juce::Time::getMillisecondCounter());
+    current.history.checkpoint ([this] { return currentState(); }, key, juce::Time::getMillisecondCounter());
 }
 
 bool Controller::undo()
 {
     if (! canUndo())
         return false;
-    restoreState (history.undo (currentState()));
+    restoreState (current.history.undo (currentState()));
     return true;
 }
 
@@ -1652,74 +1652,55 @@ bool Controller::redo()
 {
     if (! canRedo())
         return false;
-    restoreState (history.redo (currentState()));
+    restoreState (current.history.redo (currentState()));
     return true;
 }
 
 void Controller::restoreState (SongState state)
 {
-    currentData = std::move (state.data);
-    state.takes.nextGroup = juce::jmax (state.takes.nextGroup, songTakes.nextGroup);     // names are never given twice
-    songTakes = std::move (state.takes);
-    dataDirty = takesDirty = true;
+    current.data = std::move (state.data);
+    state.takes.nextGroup = juce::jmax (state.takes.nextGroup, current.takes.nextGroup);     // names are never given twice
+    current.takes = std::move (state.takes);
+    current.dataDirty = current.takesDirty = true;
 
     // A step taken before the take had loaded from disk leaves it alone.
     const bool notLoadedYet = state.take == nullptr && state.takeAvailable;
-    if (! notLoadedYet && (state.take != host.session().take() || state.takeAvailable != takeAvailable))
+    if (! notLoadedYet && (state.take != host.session().take() || state.takeAvailable != current.takeAvailable))
     {
         host.session().setTake (state.take);
-        takeAvailable = state.takeAvailable;
-        takeDirty = true;
+        current.takeAvailable = state.takeAvailable;
+        current.takeDirty = true;
     }
 
     pushSongToSession (false);
     applyStemMix();
-    if (! currentData.switches.empty())
-        host.session().selectSlot (guitarrero::slotAt (currentData.switches, juce::jmax (0.0, position())));
+    if (! current.data.switches.empty())
+        host.session().selectSlot (guitarrero::slotAt (current.data.switches, juce::jmax (0.0, position())));
     rebuildLaunchList();
     sendChangeMessage();
 }
 
 Controller::SongEdits Controller::takeCurrentEdits()
 {
-    SongEdits edits;
-    edits.state = currentState();
-    edits.history = std::move (history);
-    edits.dataDirty = dataDirty;
-    edits.takeDirty = takeDirty;
-    edits.takesDirty = takesDirty;
-    edits.clips = std::move (takeClips);
-    edits.peaks = std::move (takeClipPeaks);
-    edits.knownClips = std::move (knownClips);
-    history = {};
-    dataDirty = takeDirty = takesDirty = false;
-    takeClips.clear();
-    takeClipPeaks.clear();
-    knownClips.clear();
-    songTakes = {};
+    SongEdits edits = std::move (current);
+    edits.take = host.session().take();
+    current = {};
     return edits;
 }
 
 void Controller::putCurrentEdits (SongEdits edits)
 {
-    currentData = std::move (edits.state.data);
-    songTakes = std::move (edits.state.takes);
-    takeAvailable = edits.state.takeAvailable;
-    if (edits.state.take != host.session().take())
-        host.session().setTake (edits.state.take);
-    history = std::move (edits.history);
-    dataDirty = edits.dataDirty;
-    takeDirty = edits.takeDirty;
-    takesDirty = edits.takesDirty;
-    takeClips = std::move (edits.clips);
-    takeClipPeaks = std::move (edits.peaks);
-    knownClips = std::move (edits.knownClips);
+    // The session holds the current song's take.
+    if (edits.take != host.session().take())
+        host.session().setTake (edits.take);
+    edits.take.reset();
+    current = std::move (edits);
 }
 
 void Controller::parkCurrentSong()
 {
     auto edits = takeCurrentEdits();
-    if (edits.dirty() || ! edits.history.isEmpty())
+    if (edits.isWorthKeeping())
         parked[currentSong.id] = std::move (edits);
 }
 
@@ -1733,14 +1714,14 @@ bool Controller::unparkSong (const std::string& songId)
 
     // What was saved may have been changed by a sync since.
     if (! edits.dataDirty && ! songId.empty())
-        edits.state.data = lib.loadUserData (songId);
+        edits.data = lib.loadUserData (songId);
     putCurrentEdits (std::move (edits));
     return true;
 }
 
 bool Controller::hasUnsavedChanges() const
 {
-    if (dataDirty || takeDirty || takesDirty || levelsDirty || ! editedTones.empty())
+    if (current.dirty() || levelsDirty || ! editedTones.empty())
         return true;
     for (const auto& [id, edits] : parked)
         if (edits.dirty())
@@ -1753,9 +1734,9 @@ void Controller::writeSong (const std::string& songId, SongEdits& edits)
     if (edits.dataDirty)
     {
         if (! songId.empty())
-            lib.saveUserData (songId, edits.state.data);
+            lib.saveUserData (songId, edits.data);
         else if (props != nullptr)
-            props->setValue ("freePlay", juce::String (guitarrero::toJson (edits.state.data)));
+            props->setValue ("freePlay", juce::String (guitarrero::toJson (edits.data)));
     }
     edits.dataDirty = false;
     if (songId.empty())
@@ -1763,9 +1744,9 @@ void Controller::writeSong (const std::string& songId, SongEdits& edits)
 
     if (edits.takeDirty)
     {
-        if (edits.state.take != nullptr)
-            saveTakeOf (songId, edits.state.take);
-        else if (! edits.state.takeAvailable)
+        if (edits.take != nullptr)
+            saveTakeOf (songId, edits.take);
+        else if (! edits.takeAvailable)
         {
             Library* library = &lib;
             background.addJob ([songId, library] { library->deleteTake (songId); });
@@ -1775,33 +1756,16 @@ void Controller::writeSong (const std::string& songId, SongEdits& edits)
 
     if (edits.takesDirty)
     {
-        lib.saveTakeGroups (songId, edits.state.takes);
+        lib.saveTakeGroups (songId, edits.takes);
         edits.takesDirty = false;
     }
 
     // The takes no group has any more, and no step can bring back, go: after the files
     // waiting to be written, as the file work is done in turn.
-    std::set<std::string> wanted;
-    const auto want = [&wanted] (const guitarrero::SongTakes& takes)
-    {
-        for (const auto& group : takes.groups)
-            wanted.insert (group.takes.begin(), group.takes.end());
-    };
-    want (edits.state.takes);
-    edits.history.forEachState ([&want] (const SongState& state) { want (state.takes); });
-
-    std::vector<std::string> gone;
-    for (const auto& file : edits.knownClips)
-        if (wanted.count (file) == 0)
-            gone.push_back (file);
+    const auto gone = edits.clipsNoLongerWanted();
     if (gone.empty())
         return;
-    for (const auto& file : gone)
-    {
-        edits.knownClips.erase (file);
-        edits.clips.erase (file);
-        edits.peaks.erase (file);
-    }
+    edits.forgetClips (gone);
     Library* library = &lib;
     background.addJob ([gone, songId, library]
     {

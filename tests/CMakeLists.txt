@@ -13,6 +13,7 @@ add_executable(guitarrero_tests
     ProgramChangeTests.cpp
     SessionTests.cpp
     SongDataTests.cpp
+    SongEditsTests.cpp
     SongGridTests.cpp
     SongLanesTests.cpp
     SongTests.cpp

@@ -8,6 +8,7 @@
 #include "guitarrero/ChainCache.h"
 #include "guitarrero/EditHistory.h"
 #include "guitarrero/MidiRemote.h"
+#include "guitarrero/SongEdits.h"
 #include "guitarrero/SongLanes.h"
 
 #include "AudioHost.h"
@@ -67,7 +68,7 @@ public:
     /// song loaded this is an empty stand-in that still has tone slots, so the app is
     /// always a playable amp.
     const guitarrero::Song& song() const noexcept { return currentSong; }
-    const guitarrero::SongUserData& songData() const noexcept { return currentData; }
+    const guitarrero::SongUserData& songData() const noexcept { return current.data; }
 
     /// Changes the current song's data, as a step that can be undone, and updates what is playing.
     void editSongData (const std::function<void (guitarrero::SongUserData&)>& edit);
@@ -322,7 +323,7 @@ public:
     std::uint32_t rangeColour() const;
 
     // --- the reference take of the dry guitar -----------------------------------
-    bool hasTake() const noexcept { return takeAvailable; }
+    bool hasTake() const noexcept { return current.takeAvailable; }
 
     /// Arms recording the take: the guitar is written into it while the song
     /// plays, inside the take window, and the take is saved when the song stops
@@ -345,7 +346,7 @@ public:
     /// reference take has whatever is chosen in it. A recording over part of a
     /// group (or a loop over another stretch that overlaps one) settles that group
     /// first, as it sounds then.
-    const guitarrero::SongTakes& takes() const noexcept { return songTakes; }
+    const guitarrero::SongTakes& takes() const noexcept { return current.takes; }
 
     /// A take's waveform, or null while it is still loading.
     std::shared_ptr<const guitarrero::TakePeaks> peaksOfTake (const std::string& file) const;
@@ -435,8 +436,8 @@ public:
     /// Edits to a song (its tones, faders, fades, levels, automation, the reference take
     /// and the takes round a loop) are steps that can be undone and redone, song by song.
     /// Not while a take records.
-    bool canUndo() const noexcept { return ! takeArmed && history.canUndo(); }
-    bool canRedo() const noexcept { return ! takeArmed && history.canRedo(); }
+    bool canUndo() const noexcept { return ! takeArmed && current.history.canUndo(); }
+    bool canRedo() const noexcept { return ! takeArmed && current.history.canRedo(); }
     bool undo();
     bool redo();
 
@@ -488,26 +489,16 @@ private:
     int currentIndex = -1;
     guitarrero::Song importedSong;      // the current song as the library has it
     guitarrero::Song currentSong;       // and as the player laid it out: see layOutSong
-    guitarrero::SongUserData currentData;
+
+    /// What the player changed in the current song, and the steps to undo it. Its take is
+    /// the session's: see guitarrero::SongEdits.
+    guitarrero::SongEdits current;
 
     /// Lays the current song out from its data's structure, keeping the range within it.
     void layOutSong();
-    bool dataDirty = false;
 
     using SongState = guitarrero::SongState;
-
-    /// What a song switched away from keeps until saved: its edits and their history.
-    struct SongEdits
-    {
-        SongState state;
-        guitarrero::EditHistory history;
-        bool dataDirty = false, takeDirty = false, takesDirty = false;
-        std::map<std::string, std::shared_ptr<const guitarrero::AudioClip>> clips;
-        std::map<std::string, std::shared_ptr<const guitarrero::TakePeaks>> peaks;
-        std::set<std::string> knownClips;
-
-        bool dirty() const noexcept { return dataDirty || takeDirty || takesDirty; }
-    };
+    using SongEdits = guitarrero::SongEdits;
 
     /// Every edit made within it is one step to undo.
     struct UndoStep
@@ -526,11 +517,9 @@ private:
     bool unparkSong (const std::string& songId);
     void writeSong (const std::string& songId, SongEdits& edits);
 
-    guitarrero::EditHistory history;
     int stepDepth = 0;
     SongState stateBeforeTake;
-    std::map<std::string, SongEdits> parked;
-    std::set<std::string> knownClips;   // the loop takes' files this song has on disk
+    std::map<std::string, SongEdits> parked;    // the songs switched away from with edits, until saved
     std::set<std::string> editedTones;
 
     // The groups' levels, as the current setlist keeps them; saved along with the song's data.
@@ -546,17 +535,13 @@ private:
     bool tuning = false;
     int slotBeforeTuning = 0;
 
-    bool takeArmed = false, takeAvailable = false, takeDirty = false;
+    bool takeArmed = false;
     bool stemsLoading = false;
     int loadGeneration = 0;
     guitarrero::BeatRange currentRange, recordWindow;
     double recordReach = 0.0;           // the furthest the playhead got while recording
 
-    guitarrero::SongTakes songTakes;
-    std::map<std::string, std::shared_ptr<const guitarrero::AudioClip>> takeClips;
-    std::map<std::string, std::shared_ptr<const guitarrero::TakePeaks>> takeClipPeaks;
     std::shared_ptr<guitarrero::LoopRecording> loopTakes;
-    bool takesDirty = false;
     bool loopOn = false;
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;
