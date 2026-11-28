@@ -327,10 +327,12 @@ namespace
 std::shared_ptr<guitarrero::Chain> Controller::chainFor (const guitarrero::Tone& tone, const std::string& use)
 {
     const double rate = host.getSampleRate();
-    if (std::abs (rate - chainRate) > 0.5)
+    const bool assets = host.hasAssets();
+    if (std::abs (rate - chainRate) > 0.5 || assets != chainAssets)
     {
-        chains.clear();     // chains are built for a sample rate
+        chains.clear();     // chains are built for a sample rate, and with the captures and cabinets once they are there
         chainRate = rate;
+        chainAssets = assets;
     }
 
     auto& cached = chains[tone.id + "#" + use];
@@ -1946,8 +1948,9 @@ void Controller::audioStarted()
     }
     host.session().rack().setInputTrim (trim);
 
-    // The device may run at another sample rate than the chains were built for.
-    if (std::abs (host.getSampleRate() - chainRate) > 0.5)
+    // The device may run at another sample rate than the chains were built for, and the
+    // chains built before it started have no amp captures or cabinets: they only load now.
+    if (std::abs (host.getSampleRate() - chainRate) > 0.5 || host.hasAssets() != chainAssets)
     {
         dropChains();
         pushSongToSession (false);

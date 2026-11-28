@@ -1922,6 +1922,62 @@ TEST_CASE ("Controller: with a range and the loop off, a recording punches in an
     CHECK (pumpUntil ([&] { return rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac").existsAsFile(); }, 5000));
 }
 
+TEST_CASE ("Controller: a song chosen before the audio starts plays through the amp captures once it does")
+{
+    // A quiet take, as a guitar straight into an interface gives, for the amp to drive.
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1", 32.0, false);
+    {
+        guitarrero::AudioClip take;
+        take.channels = 1;
+        take.sampleRate = 48000.0;
+        take.pcmFloat.resize (4 * 48000);
+        for (size_t i = 0; i < take.pcmFloat.size(); ++i)
+            take.pcmFloat[i] = 0.03f * (float) std::sin (2.0 * 3.14159265358979323846 * 110.0 * (double) i / 48000.0);
+        Library library (temp.folder);
+        REQUIRE (library.saveTake ("song-1", take));
+    }
+
+    // The take's level through the song's tones, with the controller made before or after
+    // the audio starts. The app makes it before, at the device's usual 48 kHz.
+    const auto playedLevel = [&] (bool controllerFirst)
+    {
+        AudioHost host;
+        Library library (temp.folder);
+        std::unique_ptr<Controller> controller;
+        if (controllerFirst)
+            controller = std::make_unique<Controller> (host, library, nullptr);
+        REQUIRE (host.prepareOffline (48000.0, 512).isEmpty());
+        if (! controllerFirst)
+            controller = std::make_unique<Controller> (host, library, nullptr);
+        controller->audioStarted();
+        host.setMuted (false);
+        controller->setMode (Controller::Mode::playback);
+        REQUIRE (pumpUntil ([&] { return controller->session().take() != nullptr; }, 5000));
+
+        controller->play (0.0);
+        constexpr int block = 512;
+        std::vector<float> in ((size_t) block, 0.0f), left ((size_t) block), right ((size_t) block);
+        double sum = 0.0;
+        int counted = 0;
+        for (int i = 0; i < 2 * 48000 / block; ++i)
+        {
+            host.session().process (in.data(), left.data(), right.data(), block);
+            if (i < 48000 / block / 2)
+                continue;       // past the start
+            for (float sample : left)
+                sum += (double) sample * sample;
+            counted += block;
+        }
+        controller->stop();
+        return std::sqrt (sum / std::max (1, counted));
+    };
+
+    const double before = playedLevel (true), after = playedLevel (false);
+    REQUIRE (after > 1.0e-4);
+    CHECK (std::abs (20.0 * std::log10 (before / after)) < 0.5);
+}
+
 TEST_CASE ("Controller: the range is copied onto other bars with its tones, automation and recorded guitar")
 {
     Rig rig;

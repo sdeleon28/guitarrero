@@ -596,6 +596,7 @@ private:
     // second slot with the same tone, "audition"), shared by every song.
     std::map<std::string, CachedChain> chains;
     double chainRate = 0.0;
+    bool chainAssets = false;       // whether the chains were built with the amps' captures and the cabinets
 
     // One thread, so files are read and written in the order asked for: a song's take
     // is never read back before the save of it that was asked for first.

@@ -45,6 +45,9 @@ public:
 
     /// The bundled amp captures and cabinets, which chains are built from.
     const guitarrero::Resources& resources() const noexcept { return bundled; }
+
+    /// Whether the captures and cabinets are in resources() yet: they load when audio starts.
+    bool hasAssets() const noexcept { return assetsLoaded; }
     guitarrero::ClickLatencyMeter& clickMeter() noexcept { return latencyMeter; }
     guitarrero::Tuner& tuner() noexcept { return pitchTuner; }
 
