@@ -36,6 +36,7 @@ add_library(guitarrero_core STATIC
     src/EditHistory.cpp
     src/NoiseGate.cpp
     src/PitchShifter.cpp
+    src/MidiRemote.cpp
     src/Pedalboard.cpp
     src/Presets.cpp
     src/ProgramChange.cpp

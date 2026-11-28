@@ -53,10 +53,10 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
         const int saved = props->getIntValue ("mode", 0);
         currentMode = saved == 1 ? Mode::live : saved == 2 ? Mode::playback : Mode::practice;
         trim = (float) props->getDoubleValue ("inputTrim", 0.5);
-        channelMask.store ((std::uint32_t) props->getIntValue ("programChannels", 0));
-        launchDelay.store (props->getDoubleValue ("launchDelayMs", 0.0));
+        remote.setChannels ((std::uint32_t) props->getIntValue ("programChannels", 0));
+        remote.setLaunchDelayMs (props->getDoubleValue ("launchDelayMs", 0.0));
         setlistId = toStd (props->getValue ("setlist"));
-        expressionCc.store (props->getIntValue ("expressionController", 11));
+        remote.setExpressionController (props->getIntValue ("expressionController", 11));
     }
 
     if (lib.findSetlist (setlistId) == nullptr)
@@ -407,19 +407,12 @@ void Controller::saveLevels()
 
 int Controller::programFor (int indexInList) const
 {
-    const juce::ScopedLock sl (launchLock);
-    if (launchList == nullptr || indexInList < 0 || indexInList >= (int) launchList->programs.size())
-        return 0;
-    if (launchList->programs[(size_t) indexInList] > 0)
-        return launchList->programs[(size_t) indexInList];
-
-    // Its place in the list, unless another song has claimed that number for itself.
-    return guitarrero::songForProgram (launchList->programs, indexInList + 1) == indexInList ? indexInList + 1 : 0;
+    return remote.programFor (indexInList);
 }
 
 void Controller::rebuildLaunchList()
 {
-    auto list = std::make_shared<LaunchList>();
+    auto list = std::make_shared<guitarrero::MidiRemote::LaunchList>();
     const auto jamSlots = loadJamData().slots;
 
     for (const auto* song : songList())
@@ -435,8 +428,7 @@ void Controller::rebuildLaunchList()
         list->bpms.push_back (song->bpm);
     }
 
-    const juce::ScopedLock sl (launchLock);
-    launchList = std::move (list);
+    remote.setLaunchList (std::move (list));
 }
 
 // --- transport ----------------------------------------------------------------------
@@ -913,105 +905,48 @@ void Controller::deleteBoard (const std::string& boardId)
 
 void Controller::refreshModTargets()
 {
-    auto targets = std::make_shared<ModTargets>();
+    guitarrero::MidiRemote::ModTargets targets;
     for (int slot = 0; slot < slotCount(); ++slot)
     {
         // The slot an auditioned tone borrowed answers to that tone's mod control.
         const bool auditioned = ! auditionId.empty() && slot == auditionSlot;
         const auto* tone = auditioned ? lib.findTone (auditionId) : slotTone (slot);
-        const auto chain = slotChain (slot);
-        auto& target = targets->slots[(size_t) slot];
-        if (tone == nullptr || chain == nullptr || ! tone->mod.isSet()
-            || ! chain->resolve (tone->mod.control, target.block, target.param) || target.param == guitarrero::Chain::switchIndex)
-            continue;
-        target.chain = chain;
-        target.key = tone->mod.control;
-        target.range = tone->mod;
+        targets[(size_t) slot] = guitarrero::MidiRemote::targetFor (tone, slotChain (slot));
     }
-
-    const juce::ScopedLock sl (modLock);
-    modTargets = std::move (targets);
+    remote.setModTargets (targets);
 }
 
 Controller::Mod Controller::mod (int slot) const
 {
-    Mod result;
-    if (slot < 0 || slot >= slotCount())
-        return result;
-
-    std::shared_ptr<const ModTargets> targets;
-    {
-        const juce::ScopedLock sl (modLock);
-        targets = modTargets;
-    }
-    if (targets == nullptr || targets->slots[(size_t) slot].chain == nullptr)
-        return result;
-
-    const auto& target = targets->slots[(size_t) slot];
-    const auto& type = target.chain->blockType (target.block);
-    const auto& spec = type.params[(size_t) target.param];
-    const float value = target.chain->getParam (target.block, target.param);
-
-    result.available = true;
-    result.name = juce::String (type.name) + " " + spec.name;
-    result.reading = juce::String (spec.text (value));
-    result.position = target.range.positionOf (value);
-    return result;
+    const auto reading = remote.mod (slot);
+    return { reading.available, juce::String::fromUTF8 (reading.name.c_str()),
+             juce::String::fromUTF8 (reading.reading.c_str()), reading.position };
 }
 
 void Controller::setModPosition (int slot, float position)
 {
-    if (slot < 0 || slot >= slotCount())
-        return;
-
-    std::shared_ptr<const ModTargets> targets;
-    {
-        const juce::ScopedLock sl (modLock);
-        targets = modTargets;
-    }
-    if (targets == nullptr || targets->slots[(size_t) slot].chain == nullptr)
-        return;
-
-    const auto& target = targets->slots[(size_t) slot];
-    const float value = target.range.valueAt (position);
-
     // A performance: heard now, and not written into the tone.
-    target.chain->setParam (target.block, target.param, value);
+    remote.setModPosition (slot, position);
 }
 
 void Controller::handleController (int /*channel*/, int controller, int value)
 {
-    lastCc.store (controller);
-    lastCcValue.store (value);
-    if (controller != expressionCc.load())
-        return;
-
-    std::shared_ptr<const ModTargets> targets;
-    {
-        const juce::ScopedLock sl (modLock);
-        targets = modTargets;
-    }
-    const int slot = host.session().rack().liveSlot();
-    if (targets == nullptr || slot < 0 || slot >= slotCount() || targets->slots[(size_t) slot].chain == nullptr)
-        return;
-
-    const auto& target = targets->slots[(size_t) slot];
-    const float moved = target.range.valueAt ((float) value / 127.0f);
-    target.chain->setParam (target.block, target.param, moved);
+    remote.controller (controller, value);
 }
 
 void Controller::setExpressionController (int controllerNumber)
 {
-    expressionCc.store (juce::jlimit (0, 127, controllerNumber));
+    remote.setExpressionController (controllerNumber);
     if (props != nullptr)
-        props->setValue ("expressionController", expressionCc.load());
+        props->setValue ("expressionController", remote.expressionController());
     sendChangeMessage();
 }
 
 juce::String Controller::lastControllerReceived() const
 {
-    const int controller = lastCc.load();
-    return controller < 0 ? juce::String ("none yet") : "controller " + juce::String (controller) + " at " + juce::String (lastCcValue.load());
+    const int controller = remote.lastController();
+    return controller < 0 ? juce::String ("none yet")
+                          : "controller " + juce::String (controller) + " at " + juce::String (remote.lastControllerValue());
 }
 
 void Controller::setTuning (bool shouldTune)
@@ -1766,34 +1701,12 @@ void Controller::loadBackingAndTake()
 
 void Controller::handleProgramChange (int channel, int program)
 {
-    lastChannel.store (channel);
-    lastProgram.store (program);
     if (host.getClickChannel() >= 0)
         host.clickMeter().arm();
 
-    if (! guitarrero::listensToChannel (channelMask.load(), channel))
-        return;
-
-    // Program 0 launches nothing, and stops nothing either: the song plays on.
-    auto& session = host.session();
-    std::shared_ptr<const LaunchList> list;
-    {
-        const juce::ScopedLock sl (launchLock);
-        list = launchList;
-    }
-    if (list == nullptr)
-        return;
-
-    const int index = guitarrero::songForProgram (list->programs, program);
+    const int index = remote.programChange (channel, program);
     if (index < 0)
         return;
-
-    // The band's first beat falls a known time from the program change. After it, count in for
-    // that long; before it, because the program change took a while to get here, start that far in.
-    const double bpm = list->bpms[(size_t) index];
-    session.loadSong (list->songs[(size_t) index]);
-    session.transport().play (-launchDelay.load() / 1000.0 * bpm / 60.0);
-
     launchedIndex.store (index);
     triggerAsyncUpdate();
 }
@@ -1812,26 +1725,26 @@ void Controller::handleAsyncUpdate()
 
 void Controller::setProgramChannels (std::uint32_t mask)
 {
-    channelMask.store (mask & 0xffffu);
+    remote.setChannels (mask);
     if (props != nullptr)
-        props->setValue ("programChannels", (int) (mask & 0xffffu));
+        props->setValue ("programChannels", (int) remote.channels());
     sendChangeMessage();
 }
 
 void Controller::setLaunchDelayMs (double ms)
 {
-    launchDelay.store (juce::jlimit (-5000.0, 10000.0, ms));
+    remote.setLaunchDelayMs (ms);
     if (props != nullptr)
-        props->setValue ("launchDelayMs", launchDelay.load());
+        props->setValue ("launchDelayMs", remote.launchDelayMs());
     sendChangeMessage();
 }
 
 juce::String Controller::lastProgramChange() const
 {
-    const int program = lastProgram.load();
+    const int program = remote.lastProgram();
     if (program < 0)
         return "none yet";
-    return "program " + juce::String (program) + " on channel " + juce::String (lastChannel.load());
+    return "program " + juce::String (program) + " on channel " + juce::String (remote.lastChannel());
 }
 
 // --- device settings -----------------------------------------------------------------------------------

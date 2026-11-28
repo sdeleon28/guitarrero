@@ -7,6 +7,7 @@
 
 #include "guitarrero/ChainCache.h"
 #include "guitarrero/EditHistory.h"
+#include "guitarrero/MidiRemote.h"
 
 #include "AudioHost.h"
 #include "Library.h"
@@ -247,7 +248,7 @@ public:
     /// control. Called on the MIDI thread.
     void handleController (int channel, int controller, int value);
 
-    int expressionController() const noexcept { return expressionCc.load(); }
+    int expressionController() const noexcept { return remote.expressionController(); }
     void setExpressionController (int controllerNumber);
     juce::String lastControllerReceived() const;
 
@@ -412,12 +413,12 @@ public:
     /// Called on the MIDI thread; does no file access and waits for nothing.
     void handleProgramChange (int channel, int program);
 
-    std::uint32_t programChannels() const noexcept { return channelMask.load(); }
+    std::uint32_t programChannels() const noexcept { return remote.channels(); }
     void setProgramChannels (std::uint32_t mask);
 
     /// How long after a program change the band's first beat falls, in milliseconds.
     /// Negative when the program change arrives after the beat: the song then starts that far in.
-    double launchDelayMs() const noexcept { return launchDelay.load(); }
+    double launchDelayMs() const noexcept { return remote.launchDelayMs(); }
     void setLaunchDelayMs (double ms);
 
     /// The last program change received, as "channel:program", for the settings screen.
@@ -459,13 +460,6 @@ public:
     std::function<void()> onSaved;
 
 private:
-    struct LaunchList
-    {
-        std::vector<std::shared_ptr<const guitarrero::PreparedSong>> songs;
-        std::vector<int> programs;       // each song's own program change, 0 for none
-        std::vector<double> bpms;
-    };
-
     void timerCallback() override;
     void handleAsyncUpdate() override;
 
@@ -579,29 +573,9 @@ private:
     // is never read back before the save of it that was asked for first.
     juce::ThreadPool background { 1 };
 
-    /// Where each slot's mod control lives, for the MIDI thread to move without lookups.
-    struct ModTargets
-    {
-        struct Target
-        {
-            std::shared_ptr<guitarrero::Chain> chain;
-            std::string key;
-            int block = 0, param = 0;
-            guitarrero::ModControl range;
-        };
-        std::array<Target, (size_t) guitarrero::ToneRack::numSlots> slots;
-    };
-
-    // Shared with the MIDI thread
-    juce::CriticalSection modLock;
-    std::shared_ptr<const ModTargets> modTargets;
-    std::atomic<int> expressionCc { 11 }, lastCc { -1 }, lastCcValue { 0 };
-
-    juce::CriticalSection launchLock;
-    std::shared_ptr<const LaunchList> launchList;
-    std::atomic<std::uint32_t> channelMask { 0 };
-    std::atomic<double> launchDelay { 0.0 };
-    std::atomic<int> launchedIndex { -1 }, lastChannel { 0 }, lastProgram { -1 };
+    // Program changes and the expression pedal, on the MIDI thread.
+    guitarrero::MidiRemote remote { host.session() };
+    std::atomic<int> launchedIndex { -1 };      // a song a program change launched, for the interface to catch up with
 
     bool bouncing = false;
     juce::File bouncedFile;
