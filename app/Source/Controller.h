@@ -8,6 +8,7 @@
 #include "guitarrero/ChainCache.h"
 #include "guitarrero/EditHistory.h"
 #include "guitarrero/MidiRemote.h"
+#include "guitarrero/SongLanes.h"
 
 #include "AudioHost.h"
 #include "Bouncer.h"
@@ -265,16 +266,7 @@ public:
 
     /// A lane of the song: a control of a slot's tone ("blockId.paramId", or "blockId.on"),
     /// or with volumeSlot the guitar's volume pedal.
-    struct Lane
-    {
-        static constexpr int volumeSlot = -1;
-        int slot = volumeSlot;
-        std::string key;
-
-        bool isVolume() const noexcept { return slot == volumeSlot; }
-        bool operator== (const Lane& other) const noexcept { return slot == other.slot && key == other.key; }
-        bool operator!= (const Lane& other) const noexcept { return ! (*this == other); }
-    };
+    using Lane = guitarrero::LaneRef;
 
     /// The lanes that move somewhere in a stretch: the slots' controls in slot order,
     /// then the volume.
@@ -465,6 +457,7 @@ private:
     void handleAsyncUpdate() override;
 
     void loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession);
+    guitarrero::SongLanes lanes() const;
     std::shared_ptr<const guitarrero::PreparedSong> prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data);
     std::shared_ptr<guitarrero::Chain> chainFor (const guitarrero::Tone& tone, const std::string& use);
     guitarrero::ChainCache::Target chainTarget() const;

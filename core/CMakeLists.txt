@@ -46,6 +46,7 @@ add_library(guitarrero_core STATIC
     src/Song.cpp
     src/SongData.cpp
     src/SongGrid.cpp
+    src/SongLanes.cpp
     src/StemPlayer.cpp
     src/Sync.cpp
     src/TakePeaks.cpp

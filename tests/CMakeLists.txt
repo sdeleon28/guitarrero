@@ -14,6 +14,7 @@ add_executable(guitarrero_tests
     SessionTests.cpp
     SongDataTests.cpp
     SongGridTests.cpp
+    SongLanesTests.cpp
     SongTests.cpp
     StemPlayerTests.cpp
     SyncTests.cpp
