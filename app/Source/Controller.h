@@ -23,13 +23,13 @@
 #include "SongStore.h"
 #include "Tones.h"
 
-/// What the app is doing: which setlist and song are current, what is playing,
-/// which tone is live, what is being recorded. The screens read it and call it;
-/// it keeps the audio session, the library on disk and the saved settings in
-/// step. It sends a change message whenever something other than the playhead
-/// changes.
+/// What the app is doing: which setlist and song are current and in which mode they
+/// play, kept in step with the audio session, the library on disk and the saved
+/// settings. The work on the current song is done by its parts, which the screens
+/// reach through it: the playhead, the arranger, the tones and the mixer. It sends a
+/// change message whenever something other than the playhead changes.
 ///
-/// Used from the message thread, except handleProgramChange().
+/// Used from the message thread, except handleProgramChange() and handleController().
 class Controller final : public juce::ChangeBroadcaster,
                          private juce::Timer,
                          private juce::AsyncUpdater
@@ -179,10 +179,15 @@ private:
     void handleAsyncUpdate() override;
 
     void loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession);
+
+    /// Lays the current song out from its data's structure, keeping the range within it.
+    void layOutSong();
     void pushSongToSession (bool reload);
+    void restoreState (guitarrero::SongState state);
     void rebuildLaunchList();
     void loadBackingAndTake();
     void applyGuitarSource();
+    void saveLevels();
 
     AudioHost& host;
     Library& lib;
@@ -190,35 +195,19 @@ private:
 
     std::string setlistId;
     int currentIndex = -1;
-
-    /// The current song and the player's edits of it, with the steps to undo them.
-    SongDocument doc { lib, host.session() };
-
-
-    /// The transport, the range and the loop, and recording the take.
-    Playhead head { host, doc, *this };
-
-    /// Edits over stretches of the song.
-    Arranger arrange { host, doc, head, *this };
-
-    /// Lays the current song out from its data's structure, keeping the range within it.
-    void layOutSong();
-    void restoreState (guitarrero::SongState state);
-
-
-    Mixer faders { lib, props, host.session(), doc };
-    void saveLevels();
-
     Mode currentMode = Mode::practice;
-
     bool stemsLoading = false;
     int loadGeneration = 0;
-
     int ticksUntilFolderCheck = 0;
-
 
     // What songs were saved with, the edits of songs switched away from, and the file work.
     SongStore store { lib, props };
+
+    // The current song and the player's edits of it, with the steps to undo them, and its parts.
+    SongDocument doc { lib, host.session() };
+    Playhead head { host, doc, *this };
+    Arranger arrange { host, doc, head, *this };
+    Mixer faders { lib, props, host.session(), doc };
 
     // Program changes and the expression pedal, on the MIDI thread.
     guitarrero::MidiRemote remote { host.session() };
