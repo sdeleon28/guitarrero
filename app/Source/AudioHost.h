@@ -121,6 +121,12 @@ private:
 
     juce::String loadAssets();
     void openMidiInputs();
+
+    /// Opens the input, or closes it, as routing::recordsGuitar says for where the audio goes now.
+    void followRoute();
+
+    /// Records from the input chosen last time, failing that from an interface.
+    void pickInput();
     juce::String currentRoute (juce::AudioIODevice*) const;
 
     guitarrero::Resources bundled;
@@ -132,6 +138,6 @@ private:
     std::atomic<int> activeInputs { 0 };
     std::vector<float> scratchLeft, scratchRight, silence;
     juce::CriticalSection routeLock;
-    juce::String lastRoute;
+    juce::String lastRoute, preferredInputId;
     bool assetsLoaded = false;
 };

@@ -17,6 +17,35 @@ namespace routing
             || [type isEqualToString: AVAudioSessionPortFireWire];
     }
 
+    static bool isWireless (AVAudioSessionPort type)
+    {
+        return [type isEqualToString: AVAudioSessionPortCarAudio]
+            || [type isEqualToString: AVAudioSessionPortBluetoothA2DP]
+            || [type isEqualToString: AVAudioSessionPortBluetoothHFP]
+            || [type isEqualToString: AVAudioSessionPortBluetoothLE]
+            || [type isEqualToString: AVAudioSessionPortAirPlay];
+    }
+
+    bool outputIsWireless()
+    {
+        for (AVAudioSessionPortDescription* port in [AVAudioSession sharedInstance].currentRoute.outputs)
+            if (isWireless (port.portType))
+                return true;
+        return false;
+    }
+
+    bool interfaceConnected()
+    {
+        auto* session = [AVAudioSession sharedInstance];
+        for (AVAudioSessionPortDescription* port in session.availableInputs)
+            if (isExternal (port.portType))
+                return true;
+        for (AVAudioSessionPortDescription* port in session.currentRoute.outputs)     // playing only, there are no inputs to see
+            if (isExternal (port.portType))
+                return true;
+        return false;
+    }
+
     std::vector<Input> availableInputs()
     {
         std::vector<Input> result;

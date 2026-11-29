@@ -24,6 +24,21 @@ namespace routing
     /// "input port > output port" for the current route.
     std::string describeRoute();
 
+    /// Whether the app opens an input at all. Through a car stereo, Bluetooth or AirPlay
+    /// the guitar is a fifth of a second late, and iOS sends what an app that records plays
+    /// over the channel for calls: CarPlay at 24 kHz, a headset as a phone does. Unless an
+    /// interface is plugged in, the app then only plays, in full quality.
+    inline bool recordsGuitar (bool wirelessOutput, bool interfaceConnected)
+    {
+        return interfaceConnected || ! wirelessOutput;
+    }
+
+    /// The audio is going out through CarPlay, Bluetooth or AirPlay.
+    bool outputIsWireless();
+
+    /// A USB or other wired interface offers an input.
+    bool interfaceConnected();
+
     /// Keeps Bluetooth headphones and car stereos playing in full quality (A2DP). JUCE lets
     /// them in as a headset too (HFP), and iOS then plays through them as a phone call does:
     /// mono and narrowband, like AM radio. Their microphone is no use to a guitar rig, so

@@ -86,34 +86,9 @@ juce::String AudioHost::start (const juce::String& preferredInput)
     if (error.isNotEmpty())
         return error;
 
-    bool builtIn = isUsingBuiltInMic();
-
-   #if JUCE_IOS
-    // Prefer the input chosen last time; failing that, any external interface over the phone's mic.
-    const auto inputs = routing::availableInputs();
-    const routing::Input* target = nullptr;
-
-    for (const auto& in : inputs)
-        if (preferredInput.isNotEmpty() && preferredInput == juce::String (in.id))
-            target = &in;
-
-    if (target == nullptr)
-        for (const auto& in : inputs)
-            if (in.external && target == nullptr)
-                target = &in;
-
-    if (target != nullptr)
-    {
-        if (! target->selected)
-            routing::selectInput (target->id);
-        builtIn = target->builtIn;
-    }
-   #else
-    if (preferredInput.isNotEmpty() && preferredInput != deviceManager.getAudioDeviceSetup().inputDeviceName)
-        selectInputDevice (preferredInput);
-   #endif
-
-    juce::ignoreUnused (builtIn);
+    preferredInputId = preferredInput;
+    followRoute();
+    pickInput();
     setMuted (true);
 
     deviceManager.addAudioCallback (this);
@@ -136,6 +111,52 @@ void AudioHost::openMidiInputs()
 void AudioHost::timerCallback()
 {
     openMidiInputs();
+    followRoute();
+}
+
+void AudioHost::followRoute()
+{
+   #if JUCE_IOS
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr)
+        return;
+
+    const bool wanted = routing::recordsGuitar (routing::outputIsWireless(), routing::interfaceConnected());
+    if (wanted == (device->getActiveInputChannels().countNumberOfSetBits() > 0))
+        return;
+
+    // With no input JUCE opens the session to play only, which iOS plays in full quality.
+    auto setup = deviceManager.getAudioDeviceSetup();
+    setup.inputChannels.clear();
+    setup.useDefaultInputChannels = wanted;
+    deviceManager.setAudioDeviceSetup (setup, true);
+    if (wanted)
+        pickInput();
+   #endif
+}
+
+void AudioHost::pickInput()
+{
+   #if JUCE_IOS
+    // Prefer the input chosen last time; failing that, any external interface over the phone's mic.
+    const auto inputs = routing::availableInputs();
+    const routing::Input* target = nullptr;
+
+    for (const auto& in : inputs)
+        if (preferredInputId.isNotEmpty() && preferredInputId == juce::String (in.id))
+            target = &in;
+
+    if (target == nullptr)
+        for (const auto& in : inputs)
+            if (in.external && target == nullptr)
+                target = &in;
+
+    if (target != nullptr && ! target->selected)
+        routing::selectInput (target->id);
+   #else
+    if (preferredInputId.isNotEmpty() && preferredInputId != deviceManager.getAudioDeviceSetup().inputDeviceName)
+        selectInputDevice (preferredInputId);
+   #endif
 }
 
 juce::StringArray AudioHost::getMidiInputNames() const
@@ -198,6 +219,7 @@ std::vector<AudioHost::InputDevice> AudioHost::getInputDevices() const
 juce::String AudioHost::selectInputDevice (const juce::String& id)
 {
     setMuted (true);     // a different input may be a microphone: stay silent until the player says so
+    preferredInputId = id;
 
    #if JUCE_IOS
     // The route change makes JUCE restart the device with the new port's channels and sample rate.

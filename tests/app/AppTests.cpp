@@ -1,6 +1,7 @@
 #include "AppTestHelpers.h"
 
 #include "guitarrero/Presets.h"
+#include "../../app/Source/AudioRouting.h"
 #include "../../app/Source/ui/HeaderLayout.h"
 
 #include <thread>
@@ -191,6 +192,16 @@ TEST_CASE ("Library: stems are decoded and a guitar take survives being saved an
     CHECK (library.deleteTake ("a"));
     CHECK (! library.hasTake ("a"));
     CHECK (! library.saveTake ("", take));
+}
+
+// --- Audio routing ---------------------------------------------------------------------------
+
+TEST_CASE ("Audio routing: through a car stereo or Bluetooth the app only plays, unless an interface is plugged in")
+{
+    CHECK (routing::recordsGuitar (false, false));      // the phone's own mic and speaker
+    CHECK (routing::recordsGuitar (false, true));
+    CHECK (! routing::recordsGuitar (true, false)); // CarPlay, headphones: played over the channel for calls
+    CHECK (routing::recordsGuitar (true, true));
 }
 
 // --- Sync storage and service ------------------------------------------------------------
