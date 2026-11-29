@@ -16,6 +16,7 @@
 #include "Bouncer.h"
 #include "RigSettings.h"
 #include "Library.h"
+#include "SongDocument.h"
 #include "SongStore.h"
 
 /// What the app is doing: which setlist and song are current, what is playing,
@@ -65,16 +66,11 @@ public:
     void selectSong (int index);
     void selectSongById (const std::string& id);
 
-    bool hasSong() const noexcept { return ! currentSong.id.empty(); }
-
-    /// The current song, laid out as the player laid it out (see layOutSong). With no
-    /// song loaded this is an empty stand-in that still has tone slots, so the app is
-    /// always a playable amp.
-    const guitarrero::Song& song() const noexcept { return currentSong; }
-    const guitarrero::SongUserData& songData() const noexcept { return current.data; }
-
-    /// Changes the current song's data, as a step that can be undone, and updates what is playing.
-    void editSongData (const std::function<void (guitarrero::SongUserData&)>& edit);
+    /// The current song and the player's edits of it; an edit made through it updates what is playing.
+    SongDocument& document() noexcept { return doc; }
+    bool hasSong() const noexcept { return doc.hasSong(); }
+    const guitarrero::Song& song() const noexcept { return doc.song(); }
+    const guitarrero::SongUserData& songData() const noexcept { return doc.data(); }
 
     /// The program change that launches a song of the current list: its own
     /// (the player's, or else the one it was imported with), or its position;
@@ -323,7 +319,7 @@ public:
     std::uint32_t rangeColour() const;
 
     // --- the reference take of the dry guitar -----------------------------------
-    bool hasTake() const noexcept { return current.takeAvailable; }
+    bool hasTake() const noexcept { return doc.edits().takeAvailable; }
 
     /// Arms recording the take: the guitar is written into it while the song
     /// plays, inside the take window, and the take is saved when the song stops
@@ -346,7 +342,7 @@ public:
     /// reference take has whatever is chosen in it. A recording over part of a
     /// group (or a loop over another stretch that overlaps one) settles that group
     /// first, as it sounds then.
-    const guitarrero::SongTakes& takes() const noexcept { return current.takes; }
+    const guitarrero::SongTakes& takes() const noexcept { return doc.edits().takes; }
 
     /// A take's waveform, or null while it is still loading.
     std::shared_ptr<const guitarrero::TakePeaks> peaksOfTake (const std::string& file) const;
@@ -423,8 +419,8 @@ public:
     /// Edits to a song (its tones, faders, fades, levels, automation, the reference take
     /// and the takes round a loop) are steps that can be undone and redone, song by song.
     /// Not while a take records.
-    bool canUndo() const noexcept { return ! recorder.isArmed() && current.history.canUndo(); }
-    bool canRedo() const noexcept { return ! recorder.isArmed() && current.history.canRedo(); }
+    bool canUndo() const noexcept { return ! recorder.isArmed() && doc.edits().history.canUndo(); }
+    bool canRedo() const noexcept { return ! recorder.isArmed() && doc.edits().history.canRedo(); }
     bool undo();
     bool redo();
 
@@ -468,37 +464,17 @@ private:
 
     std::string setlistId;
     int currentIndex = -1;
-    guitarrero::Song importedSong;      // the current song as the library has it
-    guitarrero::Song currentSong;       // and as the player laid it out: see layOutSong
 
-    /// What the player changed in the current song, and the steps to undo it. Its take is
-    /// the session's: see guitarrero::SongEdits.
-    guitarrero::SongEdits current;
+    /// The current song and the player's edits of it, with the steps to undo them.
+    SongDocument doc { lib, host.session() };
 
     /// Records the reference take and the takes round a loop, into the current song's edits.
-    guitarrero::TakeRecorder recorder { host.session(), current };
+    guitarrero::TakeRecorder recorder { host.session(), doc.edits() };
 
     /// Lays the current song out from its data's structure, keeping the range within it.
     void layOutSong();
+    void restoreState (guitarrero::SongState state);
 
-    using SongState = guitarrero::SongState;
-    using SongEdits = guitarrero::SongEdits;
-
-    /// Every edit made within it is one step to undo.
-    struct UndoStep
-    {
-        explicit UndoStep (Controller& c) : controller (c) { controller.checkpoint(); ++controller.stepDepth; }
-        ~UndoStep() { --controller.stepDepth; }
-        Controller& controller;
-    };
-
-    SongState currentState() const;
-    void checkpoint (const std::string& key = {});
-    void restoreState (SongState state);
-    SongEdits takeCurrentEdits();
-    void putCurrentEdits (SongEdits edits);
-
-    int stepDepth = 0;
     std::set<std::string> editedTones;
 
     // The groups' levels, as the current setlist keeps them; saved along with the song's data.

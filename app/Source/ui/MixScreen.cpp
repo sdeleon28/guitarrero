@@ -226,7 +226,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
                 return;
             chooseColour (toneStrips[(size_t) i], controller.songData().slots[(size_t) i].colour, [this, i] (std::uint32_t chosen)
             {
-                controller.editSongData ([i, chosen] (guitarrero::SongUserData& data)
+                controller.document().edit ([i, chosen] (guitarrero::SongUserData& data)
                 {
                     if (i < (int) data.slots.size())
                         data.slots[(size_t) i].colour = chosen;
@@ -242,7 +242,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     {
         chooseColour (groupStrip, controller.songData().guitarColour, [this] (std::uint32_t chosen)
         {
-            controller.editSongData ([chosen] (guitarrero::SongUserData& data) { data.guitarColour = chosen; });
+            controller.document().edit ([chosen] (guitarrero::SongUserData& data) { data.guitarColour = chosen; });
         });
     };
     addAndMakeVisible (groupStrip);
@@ -253,7 +253,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     {
         chooseColour (backingStrip, controller.songData().backingColour, [this] (std::uint32_t chosen)
         {
-            controller.editSongData ([chosen] (guitarrero::SongUserData& data) { data.backingColour = chosen; });
+            controller.document().edit ([chosen] (guitarrero::SongUserData& data) { data.backingColour = chosen; });
         });
     };
     addChildComponent (backingStrip);

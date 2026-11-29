@@ -25,6 +25,7 @@ target_sources(Guitarrero PRIVATE
     Source/Main.cpp
     Source/MainComponent.cpp
     Source/RigSettings.cpp
+    Source/SongDocument.cpp
     Source/SongStore.cpp
     Source/SyncService.cpp
     Source/ui/BlockScope.cpp
@@ -91,6 +92,7 @@ if(GUITARRERO_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         Source/Controller.cpp
         Source/Library.cpp
         Source/RigSettings.cpp
+        Source/SongDocument.cpp
         Source/SongStore.cpp
         Source/SyncService.cpp
         ../tests/app/AppTestMain.cpp
@@ -151,6 +153,7 @@ if(GUITARRERO_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         Source/Controller.cpp
         Source/Library.cpp
         Source/RigSettings.cpp
+        Source/SongDocument.cpp
         Source/SongStore.cpp
         Source/SyncService.cpp
         ../plugin/ToneProcessor.cpp

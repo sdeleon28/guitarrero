@@ -1152,7 +1152,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
             if (safe == nullptr)
                 return;
             auto& c = safe->controller;
-            c.editSongData ([&] (guitarrero::SongUserData& data)
+            c.document().edit ([&] (guitarrero::SongUserData& data)
                             { guitarrero::renameSection (c.song(), data, index, name.trim().toStdString()); });
             safe->grid.repaint();
             safe->refresh();

@@ -34,7 +34,7 @@ SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToU
         // From the number the song answers to now, the player's or the import's. Below 1 means "none
         // of the player's": the song answers to the one it was imported with, or its place in the setlist.
         const int from = guitarrero::programChangeOf (controller.song(), controller.songData());
-        controller.editSongData ([from, step] (guitarrero::SongUserData& data)
+        controller.document().edit ([from, step] (guitarrero::SongUserData& data)
         {
             data.programChange = juce::jlimit (0, 127, from + step);
         });
@@ -85,7 +85,7 @@ void SongScreen::mouseUp (const juce::MouseEvent& e)
                     own > 0 ? juce::String (own) : juce::String(), [this] (juce::String entered)
     {
         const int program = juce::jlimit (0, 127, entered.getIntValue());
-        controller.editSongData ([program] (guitarrero::SongUserData& data) { data.programChange = program; });
+        controller.document().edit ([program] (guitarrero::SongUserData& data) { data.programChange = program; });
     });
 }
 

@@ -6,6 +6,7 @@
 #include "../../app/Source/AudioHost.h"
 #include "../../app/Source/Controller.h"
 #include "../../app/Source/Library.h"
+#include "../../app/Source/SongDocument.h"
 #include "../../app/Source/SongStore.h"
 #include "../../app/Source/SyncService.h"
 #include "../TestFramework.h"

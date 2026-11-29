@@ -1302,7 +1302,7 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
     auto& controller = *rig.controller;
     const auto second = controller.slotTone (1)->id;
     controller.setSlotFader (1, 0.5f);
-    controller.editSongData ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 }, { 16.0, 0 } }; });
+    controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 }, { 16.0, 0 } }; });
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.liveSlot() == 1);
@@ -1376,7 +1376,7 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
     auto& controller = *rig.controller;
     const auto first = controller.slotTone (0)->id, second = controller.slotTone (1)->id;
     controller.setSlotFader (1, 0.5f);
-    controller.editSongData ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 } }; });
+    controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 } }; });
     controller.selectSlot (1);
 
     // Swapped: the tones change places and the song still plays each where it did.
@@ -1461,7 +1461,7 @@ TEST_CASE ("Controller: a song's own program change is shown, and positions it d
     auto& controller = *rig.controller;
 
     controller.selectSong (2);
-    controller.editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 1; });
+    controller.document().edit ([] (guitarrero::SongUserData& data) { data.programChange = 1; });
     rig.stop();
     rig.start();
 
@@ -1490,14 +1490,14 @@ TEST_CASE ("Controller: a song answers to the program change it was imported wit
 
     rig.controller->selectSong (2);
     CHECK (rig.controller->song().programChange == 1);
-    rig.controller->editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 7; });
+    rig.controller->document().edit ([] (guitarrero::SongUserData& data) { data.programChange = 7; });
     rig.stop();
     rig.start();
     CHECK (rig.controller->programFor (2) == 7);     // the player's
     CHECK (rig.controller->programFor (0) == 1);
 
     rig.controller->selectSong (2);
-    rig.controller->editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 0; });
+    rig.controller->document().edit ([] (guitarrero::SongUserData& data) { data.programChange = 0; });
     rig.stop();
     rig.start();
     CHECK (rig.controller->programFor (2) == 1);     // back to the import's
@@ -2142,7 +2142,7 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     controller.save();
     rig.stop();
     rig.start();
-    rig.controller->editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 9; });
+    rig.controller->document().edit ([] (guitarrero::SongUserData& data) { data.programChange = 9; });
     rig.controller->save();
     CHECK (pumpUntil ([&] { return ! folder.getChildFile ("loop-1-1.flac").existsAsFile()
                                    && ! folder.getChildFile ("loop-1-4.flac").existsAsFile(); }, 5000));
@@ -2658,7 +2658,7 @@ TEST_CASE ("Controller: a board saved in one song is recalled in another")
     controller.selectSong (1);
     CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
     controller.selectSlot (3);
-    controller.editSongData ([] (guitarrero::SongUserData& data) { data.slots[1].colour = 0x00e0d6; });
+    controller.document().edit ([] (guitarrero::SongUserData& data) { data.slots[1].colour = 0x00e0d6; });
     controller.loadBoard (id);
     CHECK (controller.songData().slots[1].colour == 0x00e0d6);     // the board brings tones and levels, not colours
     CHECK (controller.slotTone (0)->id == "reggae-rhythm");
@@ -2910,7 +2910,7 @@ TEST_CASE ("Controller: edits wait for a save, and are kept with their song unti
 
     // An edit to a song left behind is saved with the rest.
     controller.selectSong (1);
-    controller.editSongData ([] (guitarrero::SongUserData& data) { data.programChange = 12; });
+    controller.document().edit ([] (guitarrero::SongUserData& data) { data.programChange = 12; });
     controller.selectSong (2);
     controller.save();
     CHECK (! controller.hasUnsavedChanges());
@@ -3187,6 +3187,57 @@ TEST_CASE ("Bouncer: one bounce at a time is written to its file, and a stopped 
     CHECK (bouncer.lastError() == "Bounce stopped");
     CHECK (bouncer.lastFile() == juce::File());
     CHECK (! stopped.existsAsFile());
+}
+
+TEST_CASE ("SongDocument: edits are steps to undo, a smooth move one step, and the take goes in and out with the song")
+{
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1", 32.0, false);
+    Library library (temp.folder);
+    library.scan();
+    guitarrero::Session session;
+    SongDocument doc (library, session);
+    int edited = 0;
+    doc.onEdited = [&edited] { ++edited; };
+
+    CHECK (! doc.hasSong());
+    guitarrero::SongEdits edits;
+    edits.data.slots = { { "a", 1.0f } };
+    edits.take = std::make_shared<guitarrero::AudioClip>();
+    const auto take = edits.take;
+    doc.open (*library.findSong ("song-1"), std::move (edits));
+    CHECK (doc.hasSong());
+    CHECK (session.take() == take);
+    CHECK (doc.edits().take == nullptr);
+
+    doc.edit ([] (guitarrero::SongUserData& data) { data.programChange = 3; });
+    CHECK (edited == 1);
+    CHECK (doc.edits().dataDirty);
+    doc.tweak ("fader 0", [] (guitarrero::SongUserData& data) { data.slots[0].fader = 0.5f; });
+    doc.tweak ("fader 0", [] (guitarrero::SongUserData& data) { data.slots[0].fader = 0.25f; });
+    CHECK (edited == 1);
+    {
+        const SongDocument::Step step (doc);
+        doc.edit ([] (guitarrero::SongUserData& data) { data.programChange = 4; });
+        doc.edit ([] (guitarrero::SongUserData& data) { data.programChange = 5; });
+    }
+
+    // Three steps: the program change, the fader's move, and the two edits made as one.
+    auto& history = doc.edits().history;
+    doc.restore (history.undo (doc.state()));
+    CHECK (doc.data().programChange == 3);
+    CHECK (doc.data().slots[0].fader == 0.25f);
+    doc.restore (history.undo (doc.state()));
+    CHECK (doc.data().slots[0].fader == 1.0f);
+    doc.restore (history.undo (doc.state()));
+    CHECK (doc.data().programChange == 0);
+    CHECK (! history.canUndo());
+
+    // Closed, the song's edits take its take with them.
+    const auto closed = doc.close();
+    CHECK (closed.take == take);
+    CHECK (closed.history.canRedo());
+    CHECK (! doc.edits().history.canRedo());
 }
 
 TEST_CASE ("SongStore: edits are kept while another song plays, written in turn, and read back after their writes")
