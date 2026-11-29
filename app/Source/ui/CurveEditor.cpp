@@ -62,8 +62,8 @@ void CurveEditor::refresh()
         {
             // The control the live tone puts on the mod strip: the one it is meant to be played with.
             const auto& switches = controller.songData().switches;
-            const int slot = switches.empty() ? controller.liveSlot() : guitarrero::slotAt (switches, range.start);
-            if (const auto* tone = controller.slotTone (slot); tone != nullptr && tone->mod.isSet()
+            const int slot = switches.empty() ? controller.tones().liveSlot() : guitarrero::slotAt (switches, range.start);
+            if (const auto* tone = controller.tones().slotTone (slot); tone != nullptr && tone->mod.isSet()
                                                                && controller.laneExists ({ slot, tone->mod.control }))
                 lane = { slot, tone->mod.control };
         }
@@ -595,7 +595,7 @@ void CurveEditor::chooseLaneToAdd()
     juce::PopupMenu menu;
     for (const int slot : order)
     {
-        const auto* tone = controller.slotTone (slot);
+        const auto* tone = controller.tones().slotTone (slot);
         if (tone == nullptr)
             continue;
         juce::PopupMenu toneMenu;
@@ -720,7 +720,7 @@ void CurveEditor::audition (float value)
     fingerValue = value;
     if (controller.isPlaying() || lane.isVolume())
         return;
-    const auto chain = controller.slotChain (lane.slot);
+    const auto chain = controller.tones().slotChain (lane.slot);
     if (chain == nullptr)
         return;
     if (! auditioning)
@@ -736,7 +736,7 @@ void CurveEditor::endAudition()
     if (! auditioning)
         return;
     auditioning = false;
-    if (const auto chain = controller.slotChain (lane.slot))
+    if (const auto chain = controller.tones().slotChain (lane.slot))
         chain->set (lane.key, auditionWas);
 }
 

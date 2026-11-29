@@ -31,6 +31,13 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
     bouncer.onFinished = [this] { sendChangeMessage(); };
+    desk.onChainsChanged = [this] (bool everySong)
+    {
+        pushSongToSession (false);
+        if (everySong)
+            rebuildLaunchList();
+    };
+    desk.onLibraryEdited = [this] { libraryEdited(); };
     doc.onEdited = [this]
     {
         pushSongToSession (false);
@@ -100,20 +107,10 @@ void Controller::reloadLibrary()
     const std::string songId = doc.song().id;
 
     // Tones edited here and not saved yet stay as they were edited.
-    std::vector<guitarrero::Tone> edited;
-    for (const auto& id : editedTones)
-        if (const auto* tone = lib.findTone (id))
-            edited.push_back (*tone);
-    lib.scan();
-    lib.installPresets();
-    editedTones.clear();
-    for (const auto& tone : edited)
-        if (lib.findTone (tone.id) != nullptr && lib.saveTone (tone, false))
-            editedTones.insert (tone.id);
+    desk.rescanLibrary();
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
     faders.loadLevels (setlistId);
-    chains.clear();     // tones may have changed on disk
     rebuildLaunchList();
 
     currentIndex = -1;
@@ -201,7 +198,7 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
 {
     finishTake();
     store.park (doc.song().id, doc.close());
-    auditionId.clear();
+    desk.forgetAudition();
 
     guitarrero::Song song;
     if (songToLoad != nullptr)
@@ -218,35 +215,16 @@ void Controller::loadSong (const guitarrero::Song* songToLoad, bool alreadyInSes
         props->setValue ("song", juce::String (song.id));
 
     if (! alreadyInSession)
-        host.session().loadSong (prepare (doc.song(), doc.data()));
+        host.session().loadSong (desk.prepare (doc.song(), doc.data()));
     if (keptTake != nullptr)
         host.session().setTake (keptTake);     // loading the song took it out
     currentRange = {};      // loading a song into the session clears the transport's loop
     loopOn = false;
 
     applyGuitarSource();
-    refreshModTargets();
+    desk.refreshModTargets();
     loadBackingAndTake();
     sendChangeMessage();
-}
-
-guitarrero::ChainCache::Target Controller::chainTarget() const
-{
-    return { host.getSampleRate(), host.hasAssets() };
-}
-
-std::shared_ptr<guitarrero::Chain> Controller::chainFor (const guitarrero::Tone& tone, const std::string& use)
-{
-    return chains.chainFor (tone, use, host.resources(), chainTarget());
-}
-
-std::shared_ptr<const guitarrero::PreparedSong> Controller::prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data)
-{
-    // A tone used in two slots of one song needs a chain for each.
-    std::map<std::string, int> uses;
-    return guitarrero::prepareSong (guitarrero::withStructure (song, data), data,
-                                 [this] (const std::string& id) { return lib.findTone (id); },
-                                 [this, &uses] (const guitarrero::Tone& tone, int) { return chainFor (tone, std::to_string (uses[tone.id]++)); });
 }
 
 void Controller::layOutSong()
@@ -269,17 +247,13 @@ void Controller::layOutSong()
 void Controller::pushSongToSession (bool reload)
 {
     layOutSong();
-    const auto prepared = prepare (doc.song(), doc.data());
+    const auto prepared = desk.prepare (doc.song(), doc.data());
     if (reload)
         host.session().loadSong (prepared);
     else
         host.session().replaceSong (prepared);
 
-    // An auditioned tone keeps the slot it borrowed.
-    if (! auditionId.empty())
-        if (const auto* tone = lib.findTone (auditionId))
-            host.session().rack().setChain (auditionSlot, chainFor (*tone, "audition"));
-    refreshModTargets();
+    desk.songPushed();
 }
 
 void Controller::saveLevels()
@@ -306,7 +280,7 @@ void Controller::rebuildLaunchList()
                                                         : lib.loadUserData (song->id);
         if (data.slots.empty())
             data.slots = jamSlots;
-        list->songs.push_back (prepare (*song, data));
+        list->songs.push_back (desk.prepare (*song, data));
         list->programs.push_back (guitarrero::programChangeOf (*song, data));
         list->bpms.push_back (song->bpm);
     }
@@ -409,7 +383,7 @@ void Controller::setLoopEnabled (bool enabled)
 bool Controller::giveRangeTo (int slot)
 {
     const auto range = currentRange;
-    if (range.isEmpty() || (slot != guitarrero::silentSlot && slotTone (slot) == nullptr))
+    if (range.isEmpty() || (slot != guitarrero::silentSlot && doc.slotTone (slot) == nullptr))
         return false;
 
     doc.edit ([&] (guitarrero::SongUserData& data) { data.switches = guitarrero::giveStretchTo (data.switches, range, slot); });
@@ -489,7 +463,7 @@ guitarrero::BeatRange Controller::copyRangeTo (double beat)
     {
         guitarrero::copyStretch (data, from, target.start, [this] (const guitarrero::AutomationLane& lane)
         {
-            const auto* tone = slotTone (lane.slot);
+            const auto* tone = doc.slotTone (lane.slot);
             return tone != nullptr ? tone->get (lane.param) : 0.0f;
         });
     });
@@ -540,267 +514,6 @@ bool Controller::setVolumeAcross (guitarrero::BeatRange range, float position)
     return true;
 }
 
-// --- tones -----------------------------------------------------------------------------
-
-int Controller::liveSlot() const noexcept { return host.session().rack().liveSlot(); }
-
-void Controller::selectSlot (int slot)
-{
-    if (slot != ToneRack::noSlot && slotTone (slot) == nullptr)
-        return;
-    tuning = false;     // choosing a tone ends tuning
-    host.session().selectSlot (slot);
-    sendChangeMessage();
-}
-
-const guitarrero::Tone* Controller::slotTone (int slot) const
-{
-    return doc.slotTone (slot);
-}
-
-bool Controller::moveSlot (int from, int to)
-{
-    if (from == to || to < 0 || to >= slotCount() || slotTone (from) == nullptr)
-        return false;
-
-    const int live = liveSlot();
-    doc.edit ([&] (guitarrero::SongUserData& data) { guitarrero::swapSlots (data, from, to); });
-    if (live == from || live == to)
-        host.session().selectSlot (live == from ? to : from);
-    return true;
-}
-
-bool Controller::duplicateSlot (int from, int to)
-{
-    if (from == to || to < 0 || to >= slotCount() || slotTone (from) == nullptr)
-        return false;
-
-    const auto copyId = lib.duplicateTone (slotTone (from)->id);
-    if (copyId.empty())
-        return false;
-    libraryEdited();
-    doc.edit ([&] (guitarrero::SongUserData& data) { guitarrero::copySlot (data, from, to, copyId); });
-    return true;
-}
-
-bool Controller::removeSlot (int slot)
-{
-    if (slot < 0 || slot >= (int) doc.data().slots.size() || doc.data().slots[(size_t) slot].tone.empty())
-        return false;
-
-    // The session puts what the song now plays where it is live as the slot empties: silence, inside its bars.
-    doc.edit ([&] (guitarrero::SongUserData& data) { guitarrero::clearSlot (data, slot); });
-    return true;
-}
-
-void Controller::assignTone (int slot, const std::string& toneId)
-{
-    if (slot < 0 || slot >= slotCount())
-        return;
-    doc.edit ([&] (guitarrero::SongUserData& data)
-    {
-        if ((int) data.slots.size() <= slot)
-            data.slots.resize ((size_t) slot + 1);
-        data.slots[(size_t) slot].tone = toneId;
-
-        // Trailing empty slots are not worth saving.
-        while (! data.slots.empty() && data.slots.back().tone.empty())
-            data.slots.pop_back();
-    });
-}
-
-std::shared_ptr<guitarrero::Chain> Controller::slotChain (int slot) const
-{
-    return host.session().rack().chain (slot);
-}
-
-float Controller::controlValue (int slot, const std::string& key) const
-{
-    const auto chain = slotChain (slot);
-    return chain != nullptr ? chain->get (key) : 0.0f;
-}
-
-void Controller::moveControl (int slot, const std::string& key, float value)
-{
-    const auto* tone = slotTone (slot);
-    if (tone == nullptr)
-        return;
-
-    editTone (tone->id, [&key, value] (guitarrero::Tone& t) { t.set (key, value); });
-}
-
-void Controller::editTone (const std::string& toneId, const std::function<void (guitarrero::Tone&)>& edit)
-{
-    const auto* existing = lib.findTone (toneId);
-    if (existing == nullptr)
-        return;
-
-    const guitarrero::Tone before = *existing;
-    guitarrero::Tone after = before;
-    edit (after);
-    after.id = before.id;
-    lib.saveTone (after, false);
-
-    // Blocks added, removed, moved or given another variant need new chains wherever the
-    // tone plays, here and in the songs a program change can launch; settings alone are
-    // taken up by the chains there are.
-    const bool reshaped = chains.toneEdited (before, after, host.resources());
-    if (reshaped)
-    {
-        pushSongToSession (false);
-        rebuildLaunchList();
-    }
-
-    refreshModTargets();
-
-    // Written to disk with the next save.
-    editedTones.insert (toneId);
-    if (reshaped || before.name != after.name || before.mod.control != after.mod.control)
-        sendChangeMessage();
-}
-
-void Controller::deleteTone (const std::string& toneId)
-{
-    if (auditionId == toneId)
-        endAudition();
-    lib.deleteTone (toneId);
-    editedTones.erase (toneId);
-    chains.forget (toneId);
-    pushSongToSession (false);
-    rebuildLaunchList();
-    sendChangeMessage();
-}
-
-void Controller::auditionTone (const std::string& toneId)
-{
-    const auto* tone = lib.findTone (toneId);
-    if (tone == nullptr)
-        return;
-
-    auto& rack = host.session().rack();
-    if (auditionId.empty())
-        auditionSlot = juce::jmax (0, rack.liveSlot());
-    auditionId = toneId;
-    rack.setChain (auditionSlot, chainFor (*tone, "audition"));
-    rack.selectSlot (auditionSlot);
-    refreshModTargets();
-    sendChangeMessage();
-}
-
-std::shared_ptr<guitarrero::Chain> Controller::auditionChain() const
-{
-    return auditionId.empty() ? nullptr : chains.find (auditionId, "audition");
-}
-
-void Controller::endAudition()
-{
-    if (auditionId.empty())
-        return;
-    auditionId.clear();
-
-    // Put the song's own tone back in the slot that was borrowed.
-    pushSongToSession (false);
-    sendChangeMessage();
-}
-
-// --- pedalboards -----------------------------------------------------------------------
-
-std::string Controller::saveBoard (const juce::String& name)
-{
-    const auto id = lib.createBoard (name.toStdString(), doc.data().slots);
-    if (onSaved)
-        onSaved();
-    sendChangeMessage();
-    return id;
-}
-
-void Controller::loadBoard (const std::string& boardId)
-{
-    const auto* board = lib.findBoard (boardId);
-    if (board == nullptr)
-        return;
-
-    const auto slots = board->slots;
-    doc.edit ([&slots] (guitarrero::SongUserData& data)
-    {
-        // A fader's colour belongs to the song's mixer, not to the board.
-        const auto before = data.slots;
-        data.slots = slots;
-        for (size_t i = 0; i < data.slots.size() && i < before.size(); ++i)
-            data.slots[i].colour = before[i].colour;
-    });
-
-    // The live slot may now be empty, or hold something else entirely: start on the board's first tone.
-    for (int i = 0; i < slotCount(); ++i)
-        if (slotTone (i) != nullptr)
-        {
-            host.session().selectSlot (i);
-            break;
-        }
-    sendChangeMessage();
-}
-
-void Controller::deleteBoard (const std::string& boardId)
-{
-    lib.deleteBoard (boardId);
-    if (onSaved)
-        onSaved();
-    sendChangeMessage();
-}
-
-// --- the mod strip ------------------------------------------------------------------------
-
-void Controller::refreshModTargets()
-{
-    guitarrero::MidiRemote::ModTargets targets;
-    for (int slot = 0; slot < slotCount(); ++slot)
-    {
-        // The slot an auditioned tone borrowed answers to that tone's mod control.
-        const bool auditioned = ! auditionId.empty() && slot == auditionSlot;
-        const auto* tone = auditioned ? lib.findTone (auditionId) : slotTone (slot);
-        targets[(size_t) slot] = guitarrero::MidiRemote::targetFor (tone, slotChain (slot));
-    }
-    remote.setModTargets (targets);
-}
-
-Controller::Mod Controller::mod (int slot) const
-{
-    const auto reading = remote.mod (slot);
-    return { reading.available, juce::String::fromUTF8 (reading.name.c_str()),
-             juce::String::fromUTF8 (reading.reading.c_str()), reading.position };
-}
-
-void Controller::setModPosition (int slot, float position)
-{
-    // A performance: heard now, and not written into the tone.
-    remote.setModPosition (slot, position);
-}
-
-void Controller::handleController (int /*channel*/, int controller, int value)
-{
-    remote.controller (controller, value);
-}
-
-void Controller::setTuning (bool shouldTune)
-{
-    if (shouldTune == tuning)
-        return;
-    tuning = shouldTune;
-
-    auto& rack = host.session().rack();
-    if (tuning)
-    {
-        slotBeforeTuning = rack.liveSlot();
-        rack.selectSlot (ToneRack::noSlot);
-    }
-    else if (rack.liveSlot() == ToneRack::noSlot)
-    {
-        // Unless a recorded switch or a program change picked a tone meanwhile.
-        rack.selectSlot (slotBeforeTuning);
-    }
-    sendChangeMessage();
-}
-
 // --- automation ----------------------------------------------------------------------------
 
 void Controller::clearAutomation()
@@ -817,7 +530,7 @@ void Controller::clearAutomation()
 
 guitarrero::SongLanes Controller::lanes() const
 {
-    return { doc.data(), [this] (int slot) { return slotTone (slot); }, [this] (int slot) { return slotChain (slot); } };
+    return { doc.data(), [this] (int slot) { return doc.slotTone (slot); }, [this] (int slot) { return desk.slotChain (slot); } };
 }
 
 std::vector<Controller::Lane> Controller::lanesIn (guitarrero::BeatRange stretch) const { return lanes().lanesIn (stretch); }
@@ -1128,6 +841,11 @@ void Controller::loadBackingAndTake()
 
 // --- program change --------------------------------------------------------------------------------
 
+void Controller::handleController (int /*channel*/, int controller, int value)
+{
+    remote.controller (controller, value);
+}
+
 void Controller::handleProgramChange (int channel, int program)
 {
     if (host.getClickChannel() >= 0)
@@ -1158,9 +876,9 @@ void Controller::audioStarted()
 
     // The device may run at another sample rate than the chains were built for, and the
     // chains built before it started have no amp captures or cabinets: they only load now.
-    if (chains.isStale (chainTarget()))
+    if (desk.chainsAreStale())
     {
-        chains.clear();
+        desk.forgetChains();
         pushSongToSession (false);
         rebuildLaunchList();
     }
@@ -1198,17 +916,14 @@ void Controller::restoreState (guitarrero::SongState state)
 
 bool Controller::hasUnsavedChanges() const
 {
-    return doc.edits().dirty() || faders.levelsUnsaved() || ! editedTones.empty() || store.anyParkedUnsaved();
+    return doc.edits().dirty() || faders.levelsUnsaved() || desk.hasUnsavedEdits() || store.anyParkedUnsaved();
 }
 
 void Controller::save()
 {
     saveLevels();
 
-    for (const auto& id : editedTones)
-        if (const auto* tone = lib.findTone (id))
-            lib.saveTone (*tone);
-    editedTones.clear();
+    desk.saveEdits();
 
     // A take being recorded is left out until it is finished.
     auto edits = doc.close();
@@ -1219,7 +934,7 @@ void Controller::save()
     doc.open (doc.imported(), std::move (edits));
     store.writeParked();
 
-    if (auditionId.empty())
+    if (desk.auditionedTone().empty())
         pushSongToSession (false);
     rebuildLaunchList();
     if (onSaved)

@@ -193,7 +193,7 @@ public:
 
 private:
     Controller& controller;
-    Controller::Mod shown;
+    Tones::Mod shown;
 };
 
 /// The colours a range can be given: Bitwig's, as GroupCtl lights the Launchpad with

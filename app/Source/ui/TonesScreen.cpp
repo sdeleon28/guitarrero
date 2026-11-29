@@ -7,7 +7,7 @@ namespace
     juce::String text (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
 }
 
-TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerToUse), editedTone (controllerToUse), editor (editedTone)
+TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerToUse), editedTone (controllerToUse.tones()), editor (editedTone)
 {
     addAndMakeVisible (caption);
     addAndMakeVisible (rows);
@@ -41,7 +41,7 @@ TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerT
         if (const auto* tone = controller.library().findTone (selected))
             ui::askForText ("Rename tone", text (tone->name), [this] (juce::String name)
             {
-                controller.editTone (selected, [&name] (guitarrero::Tone& t) { t.name = name.toStdString(); });
+                controller.tones().editTone (selected, [&name] (guitarrero::Tone& t) { t.name = name.toStdString(); });
                 refresh();
             });
     };
@@ -51,7 +51,7 @@ TonesScreen::TonesScreen (Controller& controllerToUse) : controller (controllerT
         if (const auto* tone = controller.library().findTone (selected))
             ui::confirm ("Delete \"" + text (tone->name) + "\"?", "Songs that use this tone will have an empty slot in its place.", "Delete", [this]
             {
-                controller.deleteTone (selected);
+                controller.tones().deleteTone (selected);
                 selected.clear();
                 refresh();
             });
@@ -80,7 +80,7 @@ void TonesScreen::visibilityChanged()
     // Start on the tone that is live in the song, so opening the library does not change the sound.
     if (controller.library().findTone (selected) == nullptr)
     {
-        const auto* live = controller.slotTone (controller.liveSlot());
+        const auto* live = controller.tones().slotTone (controller.tones().liveSlot());
         selected = live != nullptr ? live->id
                  : controller.library().tones().empty() ? std::string() : controller.library().tones().front().id;
     }
@@ -91,7 +91,7 @@ void TonesScreen::select (const std::string& toneId)
 {
     selected = toneId;
     if (! selected.empty() && isVisible())
-        controller.auditionTone (selected);
+        controller.tones().auditionTone (selected);
     editedTone.setTone (selected);
     editor.refresh();
     refresh();
@@ -167,7 +167,7 @@ void TonesScreen::refresh()
         // Which slots of the current song use it.
         juce::String usedBy;
         for (int slot = 0; slot < guitarrero::ToneRack::numSlots; ++slot)
-            if (const auto* inSlot = controller.slotTone (slot); inSlot != nullptr && inSlot->id == tone.id)
+            if (const auto* inSlot = controller.tones().slotTone (slot); inSlot != nullptr && inSlot->id == tone.id)
                 usedBy += juce::String::charToString ((juce::juce_wchar) ('A' + slot));
 
         items.push_back ({ text (tone.name), detail, usedBy, {}, false });

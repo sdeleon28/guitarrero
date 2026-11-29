@@ -853,9 +853,9 @@ TEST_CASE ("Controller: starts on the first song with the player's usual tones")
     CHECK (controller.currentSetlistName() == "All songs");
 
     // A song nobody has set up yet gets the first tones of the library.
-    REQUIRE (controller.slotTone (0) != nullptr);
-    CHECK (controller.slotTone (3) != nullptr);
-    CHECK (controller.liveSlot() == 0);
+    REQUIRE (controller.tones().slotTone (0) != nullptr);
+    CHECK (controller.tones().slotTone (3) != nullptr);
+    CHECK (controller.tones().liveSlot() == 0);
     CHECK (controller.session().rack().isSlotUsed (0));
     CHECK (! controller.isPlaying());
 
@@ -868,7 +868,7 @@ TEST_CASE ("Controller: starts on the first song with the player's usual tones")
     controller.selectSong (99);
     CHECK (! controller.hasSong());
     CHECK (controller.songIndex() == -1);
-    CHECK (controller.slotTone (0) != nullptr);
+    CHECK (controller.tones().slotTone (0) != nullptr);
     controller.togglePlay();
     runAudio (*rig.host, 0.1);
     CHECK (! controller.isPlaying());
@@ -985,17 +985,17 @@ TEST_CASE ("Controller: the range can be given to a tone, with the loop on or of
     controller.setLoopEnabled (true);
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
-    CHECK (controller.liveSlot() == 2);
+    CHECK (controller.tones().liveSlot() == 2);
 
     // Given again, the newer tone wins, and is heard at once.
     REQUIRE (controller.giveRangeTo (1));
-    CHECK (controller.liveSlot() == 1);
+    CHECK (controller.tones().liveSlot() == 1);
     CHECK (guitarrero::slotsIn (controller.songData().switches, { 8.0, 16.0 }) == std::vector<int> { 1 });
     controller.stop();
     runAudio (*rig.host, 0.05);
 
     // Not to an empty slot.
-    controller.assignTone (3, {});
+    controller.tones().assignTone (3, {});
     CHECK (! controller.giveRangeTo (3));
 
     // And it is kept with the song.
@@ -1021,10 +1021,10 @@ TEST_CASE ("Controller: the range can be left silent, and given back to a tone")
     // Silenced while playing inside it: the guitar goes quiet at once, and the song carries on after it.
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
-    CHECK (controller.liveSlot() == 2);
+    CHECK (controller.tones().liveSlot() == 2);
     REQUIRE (controller.giveRangeTo (guitarrero::silentSlot));
     CHECK (controller.rangePlays (guitarrero::silentSlot));
-    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    CHECK (controller.tones().liveSlot() == guitarrero::ToneRack::noSlot);
     const auto& switches = controller.songData().switches;
     CHECK (guitarrero::slotAt (switches, 7.9) == 0);
     CHECK (guitarrero::slotAt (switches, 12.0) == guitarrero::silentSlot);
@@ -1032,9 +1032,9 @@ TEST_CASE ("Controller: the range can be left silent, and given back to a tone")
 
     // Round the loop it stays silent; given to a tone again, that tone is heard.
     runAudio (*rig.host, 0.5);
-    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    CHECK (controller.tones().liveSlot() == guitarrero::ToneRack::noSlot);
     REQUIRE (controller.giveRangeTo (1));
-    CHECK (controller.liveSlot() == 1);
+    CHECK (controller.tones().liveSlot() == 1);
     CHECK (controller.rangePlays (1));
     controller.stop();
     runAudio (*rig.host, 0.05);
@@ -1129,7 +1129,7 @@ TEST_CASE ("Controller: a control's lane is drawn across a stretch, one undo ste
     Rig rig;
     auto& controller = *rig.controller;
     const Controller::Lane gain { 0, "amp.gain" };
-    const float base = controller.slotTone (0)->get ("amp.gain");
+    const float base = controller.tones().slotTone (0)->get ("amp.gain");
     CHECK (controller.laneExists (gain));
     CHECK (! controller.laneExists ({ 0, "shimmer.depth" }));
     CHECK (! controller.laneExists ({ 3, "nothing.here" }));
@@ -1300,29 +1300,29 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
 {
     Rig rig;
     auto& controller = *rig.controller;
-    const auto second = controller.slotTone (1)->id;
+    const auto second = controller.tones().slotTone (1)->id;
     controller.mixer().setSlotFader (1, 0.5f);
     controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 }, { 16.0, 0 } }; });
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
-    CHECK (controller.liveSlot() == 1);
+    CHECK (controller.tones().liveSlot() == 1);
 
     // Out of the song, and quiet at once where it was playing; the tone itself stays in the library.
-    REQUIRE (controller.removeSlot (1));
-    CHECK (controller.slotTone (1) == nullptr);
+    REQUIRE (controller.tones().removeSlot (1));
+    CHECK (controller.tones().slotTone (1) == nullptr);
     CHECK_NEAR (controller.mixer().slotFader (1), 1.0, 1e-6);
     CHECK (! controller.session().rack().isSlotUsed (1));
-    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    CHECK (controller.tones().liveSlot() == guitarrero::ToneRack::noSlot);
     CHECK (guitarrero::slotAt (controller.songData().switches, 10.0) == guitarrero::silentSlot);
     CHECK (guitarrero::slotAt (controller.songData().switches, 16.0) == 0);
     CHECK (rig.library->findTone (second) != nullptr);
-    CHECK (! controller.removeSlot (1));                  // nothing left there to take out
+    CHECK (! controller.tones().removeSlot (1));                  // nothing left there to take out
 
     // Past its bars the song plays on as before.
     controller.stop();
     controller.play (16.0);
     runAudio (*rig.host, 0.3);
-    CHECK (controller.liveSlot() == 0);
+    CHECK (controller.tones().liveSlot() == 0);
     controller.stop();
     runAudio (*rig.host, 0.05);
 
@@ -1374,34 +1374,34 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    const auto first = controller.slotTone (0)->id, second = controller.slotTone (1)->id;
+    const auto first = controller.tones().slotTone (0)->id, second = controller.tones().slotTone (1)->id;
     controller.mixer().setSlotFader (1, 0.5f);
     controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 } }; });
-    controller.selectSlot (1);
+    controller.tones().selectSlot (1);
 
     // Swapped: the tones change places and the song still plays each where it did.
-    REQUIRE (controller.moveSlot (1, 0));
-    CHECK (controller.slotTone (0)->id == second);
-    CHECK (controller.slotTone (1)->id == first);
+    REQUIRE (controller.tones().moveSlot (1, 0));
+    CHECK (controller.tones().slotTone (0)->id == second);
+    CHECK (controller.tones().slotTone (1)->id == first);
     CHECK_NEAR (controller.mixer().slotFader (0), 0.5, 1e-6);
-    CHECK (controller.liveSlot() == 0);                 // the tone that was playing still is
+    CHECK (controller.tones().liveSlot() == 0);                 // the tone that was playing still is
     CHECK (guitarrero::slotAt (controller.songData().switches, 4.0) == 1);
     CHECK (guitarrero::slotAt (controller.songData().switches, 8.0) == 0);
 
     // Moved to an empty slot.
-    controller.assignTone (3, {});
-    REQUIRE (controller.moveSlot (0, 3));
-    CHECK (controller.slotTone (0) == nullptr);
-    CHECK (controller.slotTone (3)->id == second);
-    CHECK (! controller.moveSlot (0, 2));               // nothing to move
+    controller.tones().assignTone (3, {});
+    REQUIRE (controller.tones().moveSlot (0, 3));
+    CHECK (controller.tones().slotTone (0) == nullptr);
+    CHECK (controller.tones().slotTone (3)->id == second);
+    CHECK (! controller.tones().moveSlot (0, 2));               // nothing to move
 
     // Copied: a tone of its own in the library, which can be changed apart from the original.
     const auto tonesBefore = rig.library->tones().size();
-    REQUIRE (controller.duplicateSlot (3, 0));
+    REQUIRE (controller.tones().duplicateSlot (3, 0));
     CHECK (rig.library->tones().size() == tonesBefore + 1);
-    REQUIRE (controller.slotTone (0) != nullptr);
-    CHECK (controller.slotTone (0)->id != second);
-    CHECK (controller.slotTone (0)->name == controller.slotTone (3)->name + " copy");
+    REQUIRE (controller.tones().slotTone (0) != nullptr);
+    CHECK (controller.tones().slotTone (0)->id != second);
+    CHECK (controller.tones().slotTone (0)->name == controller.tones().slotTone (3)->name + " copy");
     CHECK_NEAR (controller.mixer().slotFader (0), 0.5, 1e-6);
 }
 
@@ -1507,19 +1507,19 @@ TEST_CASE ("Controller: a control moved by the player edits the tone, in the rac
 {
     Rig rig;
     auto& controller = *rig.controller;
-    const std::string toneId = controller.slotTone (0)->id;
-    const float original = controller.slotTone (0)->get ("amp.gain");
-    const float masterBefore = controller.slotTone (0)->get ("amp.master");
+    const std::string toneId = controller.tones().slotTone (0)->id;
+    const float original = controller.tones().slotTone (0)->get ("amp.gain");
+    const float masterBefore = controller.tones().slotTone (0)->get ("amp.master");
 
-    controller.moveControl (0, "amp.gain", 0.9f);
-    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.9, 1e-6);
+    controller.tones().moveControl (0, "amp.gain", 0.9f);
+    CHECK_NEAR (controller.tones().controlValue (0, "amp.gain"), 0.9, 1e-6);
     CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.gain"), 0.9, 1e-6);
     CHECK (controller.songData().lanes.empty());
 
     // Even while the song plays, it is the tone that changes, not the song.
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
-    controller.moveControl (0, "amp.master", 0.8f);
+    controller.tones().moveControl (0, "amp.master", 0.8f);
     runAudio (*rig.host, 0.6);
     controller.stop();
     runAudio (*rig.host, 0.2);
@@ -1542,15 +1542,15 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
     const auto lead = rig.library->createTone ("Lead", "boogie-mark");
     controller.libraryEdited();
 
-    controller.assignTone (1, lead);
-    REQUIRE (controller.slotTone (1) != nullptr);
-    CHECK (controller.slotTone (1)->id == lead);
+    controller.tones().assignTone (1, lead);
+    REQUIRE (controller.tones().slotTone (1) != nullptr);
+    CHECK (controller.tones().slotTone (1)->id == lead);
 
-    controller.assignTone (3, {});
-    CHECK (controller.slotTone (3) == nullptr);
+    controller.tones().assignTone (3, {});
+    CHECK (controller.tones().slotTone (3) == nullptr);
     CHECK (! controller.session().rack().isSlotUsed (3));
-    controller.selectSlot (3);                       // an empty slot cannot be made live
-    CHECK (controller.liveSlot() == 0);
+    controller.tones().selectSlot (3);                       // an empty slot cannot be made live
+    CHECK (controller.tones().liveSlot() == 0);
 
     controller.mixer().setSlotFader (1, 0.5f);
     CHECK_NEAR (controller.mixer().slotFader (1), 0.5, 1e-6);
@@ -1563,34 +1563,34 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
     CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
     CHECK_NEAR (controller.mixer().slotFader (1), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
-    controller.assignTone (2, lead);                 // the song goes to the session again: the group still holds
+    controller.tones().assignTone (2, lead);                 // the song goes to the session again: the group still holds
     CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
     controller.mixer().setGuitarFader (1.0f);
 
     // Give the tone another amp and an extra block while it sits in the slot: the slot gets a new chain.
-    const auto before = controller.slotChain (1);
-    controller.editTone (lead, [] (guitarrero::Tone& t)
+    const auto before = controller.tones().slotChain (1);
+    controller.tones().editTone (lead, [] (guitarrero::Tone& t)
     {
         t.findBlock ("amp")->choice = "clean-twin";
         t.chain.push_back (guitarrero::makeBlock (*guitarrero::findBlockType ("delay"), t));
     });
     CHECK (rig.library->findTone (lead)->firstOfType ("amp")->choice == "clean-twin");
-    REQUIRE (controller.slotChain (1) != nullptr);
-    CHECK (controller.slotChain (1) != before);
-    CHECK (controller.slotChain (1)->findBlock ("delay") >= 0);
+    REQUIRE (controller.tones().slotChain (1) != nullptr);
+    CHECK (controller.tones().slotChain (1) != before);
+    CHECK (controller.tones().slotChain (1)->findBlock ("delay") >= 0);
 
     // A change of settings alone keeps the chain and is heard through it.
-    const auto same = controller.slotChain (1);
-    controller.moveControl (1, "delay.mix", 0.9f);
-    controller.moveControl (1, "delay.on", 0.0f);
-    CHECK (controller.slotChain (1) == same);
-    CHECK_NEAR (controller.controlValue (1, "delay.mix"), 0.9, 1e-6);
-    CHECK_NEAR (controller.controlValue (1, "delay.on"), 0.0, 1e-6);
+    const auto same = controller.tones().slotChain (1);
+    controller.tones().moveControl (1, "delay.mix", 0.9f);
+    controller.tones().moveControl (1, "delay.on", 0.0f);
+    CHECK (controller.tones().slotChain (1) == same);
+    CHECK_NEAR (controller.tones().controlValue (1, "delay.mix"), 0.9, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (1, "delay.on"), 0.0, 1e-6);
     CHECK (! rig.library->findTone (lead)->findBlock ("delay")->on);
 
     // Deleting a tone empties the slots that used it.
-    controller.deleteTone (lead);
-    CHECK (controller.slotTone (1) == nullptr);
+    controller.tones().deleteTone (lead);
+    CHECK (controller.tones().slotTone (1) == nullptr);
     CHECK (! controller.session().rack().isSlotUsed (1));
 }
 
@@ -1602,20 +1602,20 @@ TEST_CASE ("Controller: auditioning a tone borrows the live slot and gives it ba
     auto tone = *rig.library->findTone (lead);
     tone.set ("amp.gain", 0.11f);
     rig.library->saveTone (tone);
-    const float songsOwn = controller.slotTone (0)->get ("amp.gain");
+    const float songsOwn = controller.tones().slotTone (0)->get ("amp.gain");
 
-    controller.auditionTone (lead);
-    CHECK (controller.auditionedTone() == lead);
-    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.11, 1e-6);
+    controller.tones().auditionTone (lead);
+    CHECK (controller.tones().auditionedTone() == lead);
+    CHECK_NEAR (controller.tones().controlValue (0, "amp.gain"), 0.11, 1e-6);
 
     // Editing the auditioned tone is heard at once.
-    controller.editTone (lead, [] (guitarrero::Tone& t) { t.set ("amp.gain", 0.22f); });
-    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.22, 1e-6);
+    controller.tones().editTone (lead, [] (guitarrero::Tone& t) { t.set ("amp.gain", 0.22f); });
+    CHECK_NEAR (controller.tones().controlValue (0, "amp.gain"), 0.22, 1e-6);
 
-    controller.endAudition();
-    CHECK (controller.auditionedTone().empty());
-    CHECK_NEAR (controller.controlValue (0, "amp.gain"), songsOwn, 1e-6);
-    CHECK (controller.slotTone (0)->id != lead);     // the song was never changed
+    controller.tones().endAudition();
+    CHECK (controller.tones().auditionedTone().empty());
+    CHECK_NEAR (controller.tones().controlValue (0, "amp.gain"), songsOwn, 1e-6);
+    CHECK (controller.tones().slotTone (0)->id != lead);     // the song was never changed
 }
 
 TEST_CASE ("AudioHost: mutes when the audio stops going through what the player unmuted")
@@ -2305,11 +2305,11 @@ TEST_CASE ("Controller: tuning silences the guitar and gives the tone back after
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.selectSlot (2);
+    controller.tones().selectSlot (2);
 
-    controller.setTuning (true);
-    CHECK (controller.isTuning());
-    CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
+    controller.tones().setTuning (true);
+    CHECK (controller.tones().isTuning());
+    CHECK (controller.tones().liveSlot() == guitarrero::ToneRack::noSlot);
 
     // The tuner hears the guitar even though the audience does not.
     constexpr int block = 512;
@@ -2330,17 +2330,17 @@ TEST_CASE ("Controller: tuning silences the guitar and gives the tone back after
     REQUIRE (reading.valid);
     CHECK (std::string (reading.name) == "A");
 
-    controller.setTuning (false);
-    CHECK (! controller.isTuning());
-    CHECK (controller.liveSlot() == 2);
+    controller.tones().setTuning (false);
+    CHECK (! controller.tones().isTuning());
+    CHECK (controller.tones().liveSlot() == 2);
 
     // Picking a tone while tuning ends tuning on that tone.
-    controller.setTuning (true);
-    controller.selectSlot (1);
-    CHECK (! controller.isTuning());
-    CHECK (controller.liveSlot() == 1);
-    controller.setTuning (false);
-    CHECK (controller.liveSlot() == 1);
+    controller.tones().setTuning (true);
+    controller.tones().selectSlot (1);
+    CHECK (! controller.tones().isTuning());
+    CHECK (controller.tones().liveSlot() == 1);
+    controller.tones().setTuning (false);
+    CHECK (controller.tones().liveSlot() == 1);
 }
 
 TEST_CASE ("AudioHost: the guitar is muted until the player unmutes, and again when the input changes")
@@ -2368,8 +2368,8 @@ TEST_CASE ("AudioHost: the guitar is muted until the player unmutes, and again w
     controller.selectSong (1);
     controller.padTapped (0.0);
     controller.setMode (Controller::Mode::live);
-    controller.setTuning (true);
-    controller.setTuning (false);
+    controller.tones().setTuning (true);
+    controller.tones().setTuning (false);
     runAudio (*rig.host, 0.2);
     CHECK (! rig.host->isMuted());
 
@@ -2385,19 +2385,19 @@ TEST_CASE ("Controller: songs that share a tone share its chain, and a tone in t
 {
     Rig rig;
     auto& controller = *rig.controller;
-    const std::string first = controller.slotTone (0)->id;
+    const std::string first = controller.tones().slotTone (0)->id;
 
     // The same tone in slots A and C of this song.
-    controller.assignTone (2, first);
-    REQUIRE (controller.slotChain (0) != nullptr);
-    REQUIRE (controller.slotChain (2) != nullptr);
-    CHECK (controller.slotChain (0) != controller.slotChain (2));
+    controller.tones().assignTone (2, first);
+    REQUIRE (controller.tones().slotChain (0) != nullptr);
+    REQUIRE (controller.tones().slotChain (2) != nullptr);
+    CHECK (controller.tones().slotChain (0) != controller.tones().slotChain (2));
 
     // Another song using that tone in slot A plays it through the very same chain: nothing is rebuilt.
-    const auto chain = controller.slotChain (0);
+    const auto chain = controller.tones().slotChain (0);
     controller.selectSong (1);
-    CHECK (controller.slotTone (0)->id == first);
-    CHECK (controller.slotChain (0) == chain);
+    CHECK (controller.tones().slotTone (0)->id == first);
+    CHECK (controller.tones().slotChain (0) == chain);
 
     // Old libraries keep working: a tone file from before chains loads, plays and is saved as a chain.
     rig.stop();
@@ -2406,11 +2406,11 @@ TEST_CASE ("Controller: songs that share a tone share its chain, and a tone in t
     rig.start();
     auto& again = *rig.controller;
     REQUIRE (rig.library->findTone ("old-lead") != nullptr);
-    again.assignTone (1, "old-lead");
-    REQUIRE (again.slotChain (1) != nullptr);
-    CHECK_NEAR (again.controlValue (1, "amp.gain"), 0.9, 1e-6);
-    CHECK_NEAR (again.controlValue (1, "delay.on"), 1.0, 1e-6);
-    again.moveControl (1, "amp.gain", 0.8f);
+    again.tones().assignTone (1, "old-lead");
+    REQUIRE (again.tones().slotChain (1) != nullptr);
+    CHECK_NEAR (again.tones().controlValue (1, "amp.gain"), 0.9, 1e-6);
+    CHECK_NEAR (again.tones().controlValue (1, "delay.on"), 1.0, 1e-6);
+    again.tones().moveControl (1, "amp.gain", 0.8f);
     rig.stop();
     CHECK (rig.temp.folder.getChildFile ("tones/old-lead.json").loadFileAsString().contains ("\"chain\""));
 }
@@ -2464,15 +2464,15 @@ TEST_CASE ("Controller: a tone that appears in the library folder turns up by it
     CHECK (controller.song().id == "song-1");       // and nothing else was disturbed
 
     // Its own edits, once saved, are announced so they can be synced, and do not make it reload itself.
-    controller.assignTone (3, "rehearsal-lead");
+    controller.tones().assignTone (3, "rehearsal-lead");
     pump (300);
     CHECK (saves == 0);
     controller.save();
     CHECK (saves == 1);
-    REQUIRE (controller.slotChain (3) != nullptr);
-    const auto chain = controller.slotChain (3);
+    REQUIRE (controller.tones().slotChain (3) != nullptr);
+    const auto chain = controller.tones().slotChain (3);
     pump (3000);
-    CHECK (controller.slotChain (3) == chain);
+    CHECK (controller.tones().slotChain (3) == chain);
 }
 
 TEST_CASE ("SyncService: on the server's own machine there is nothing to sync")
@@ -2636,46 +2636,46 @@ TEST_CASE ("Controller: a board saved in one song is recalled in another")
     auto& controller = *rig.controller;
 
     // A new library starts every song on the first preset board, mod strip and all.
-    REQUIRE (controller.slotTone (0) != nullptr);
-    CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
-    CHECK (controller.mod (0).available);
-    CHECK (controller.mod (0).name == "Amp Gain");
-    CHECK (controller.mod (1).name == "Delay Mix");
-    CHECK (controller.slotTone (3)->id == "metalcore-ambient");
+    REQUIRE (controller.tones().slotTone (0) != nullptr);
+    CHECK (controller.tones().slotTone (0)->id == "metalcore-rhythm");
+    CHECK (controller.tones().mod (0).available);
+    CHECK (controller.tones().mod (0).name == "Amp Gain");
+    CHECK (controller.tones().mod (1).name == "Delay Mix");
+    CHECK (controller.tones().slotTone (3)->id == "metalcore-ambient");
 
     // Build a set of four in song 1 and keep it.
-    controller.assignTone (0, "reggae-rhythm");
-    controller.assignTone (1, "reggae-lead");
-    controller.assignTone (2, "glass-clean");
-    controller.assignTone (3, {});
+    controller.tones().assignTone (0, "reggae-rhythm");
+    controller.tones().assignTone (1, "reggae-lead");
+    controller.tones().assignTone (2, "glass-clean");
+    controller.tones().assignTone (3, {});
     controller.mixer().setSlotFader (1, 1.4f);
-    const auto id = controller.saveBoard ("Sunday set");
+    const auto id = controller.tones().saveBoard ("Sunday set");
     CHECK (id == "sunday-set");
     REQUIRE (rig.library->findBoard (id) != nullptr);
     CHECK (rig.library->findBoard (id)->slots.size() == 3);
 
     // Song 2 has other tones; recall the board there.
     controller.selectSong (1);
-    CHECK (controller.slotTone (0)->id == "metalcore-rhythm");
-    controller.selectSlot (3);
+    CHECK (controller.tones().slotTone (0)->id == "metalcore-rhythm");
+    controller.tones().selectSlot (3);
     controller.document().edit ([] (guitarrero::SongUserData& data) { data.slots[1].colour = 0x00e0d6; });
-    controller.loadBoard (id);
+    controller.tones().loadBoard (id);
     CHECK (controller.songData().slots[1].colour == 0x00e0d6);     // the board brings tones and levels, not colours
-    CHECK (controller.slotTone (0)->id == "reggae-rhythm");
-    CHECK (controller.slotTone (1)->id == "reggae-lead");
-    CHECK (controller.slotTone (2)->id == "glass-clean");
-    CHECK (controller.slotTone (3) == nullptr);
+    CHECK (controller.tones().slotTone (0)->id == "reggae-rhythm");
+    CHECK (controller.tones().slotTone (1)->id == "reggae-lead");
+    CHECK (controller.tones().slotTone (2)->id == "glass-clean");
+    CHECK (controller.tones().slotTone (3) == nullptr);
     CHECK_NEAR (controller.mixer().slotFader (1), 1.4, 1e-6);
-    CHECK (controller.liveSlot() == 0);                 // the slot that was live is empty now: the first tone takes over
-    REQUIRE (controller.slotChain (1) != nullptr);
-    CHECK (controller.slotChain (1)->findBlock ("delay") >= 0);
+    CHECK (controller.tones().liveSlot() == 0);                 // the slot that was live is empty now: the first tone takes over
+    REQUIRE (controller.tones().slotChain (1) != nullptr);
+    CHECK (controller.tones().slotChain (1)->findBlock ("delay") >= 0);
 
     // The board is a set of references: the songs are independent of it afterwards.
-    controller.deleteBoard (id);
+    controller.tones().deleteBoard (id);
     CHECK (rig.library->findBoard (id) == nullptr);
-    CHECK (controller.slotTone (0)->id == "reggae-rhythm");
-    controller.loadBoard ("no-such-board");
-    CHECK (controller.slotTone (0)->id == "reggae-rhythm");
+    CHECK (controller.tones().slotTone (0)->id == "reggae-rhythm");
+    controller.tones().loadBoard ("no-such-board");
+    CHECK (controller.tones().slotTone (0)->id == "reggae-rhythm");
 
     // And it is saved with the song.
     rig.stop();
@@ -2688,20 +2688,20 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.assignTone (0, "metalcore-lead");        // its mod control is the delay mix, 5% to 50%
+    controller.tones().assignTone (0, "metalcore-lead");        // its mod control is the delay mix, 5% to 50%
 
-    auto mod = controller.mod (0);
+    auto mod = controller.tones().mod (0);
     REQUIRE (mod.available);
     CHECK (mod.name == "Delay Mix");
     CHECK (mod.reading == "22%");
     CHECK_NEAR (mod.position, (0.22 - 0.05) / 0.45, 1e-3);
 
-    controller.setModPosition (0, 1.0f);
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.5, 1e-6);
-    CHECK_NEAR (controller.mod (0).position, 1.0, 1e-6);
-    CHECK (controller.mod (0).reading == "50%");
-    controller.setModPosition (0, 0.0f);
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+    controller.tones().setModPosition (0, 1.0f);
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.5, 1e-6);
+    CHECK_NEAR (controller.tones().mod (0).position, 1.0, 1e-6);
+    CHECK (controller.tones().mod (0).reading == "50%");
+    controller.tones().setModPosition (0, 0.0f);
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.05, 1e-6);
 
     // A performance, not an edit: the tone in the library is as it was.
     CHECK_NEAR (rig.library->findTone ("metalcore-lead")->get ("delay.mix"), 0.22, 1e-6);
@@ -2710,7 +2710,7 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
     // Moved while the song plays, it is still a performance: nothing is written into the song.
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
-    controller.setModPosition (0, 1.0f);
+    controller.tones().setModPosition (0, 1.0f);
     runAudio (*rig.host, 0.6);
     controller.stop();
     runAudio (*rig.host, 0.2);
@@ -2718,74 +2718,74 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
     CHECK_NEAR (rig.library->findTone ("metalcore-lead")->get ("delay.mix"), 0.22, 1e-6);
 
     // An empty slot, a tone without a mod control, and nonsense slots have no strip.
-    controller.assignTone (3, {});
-    CHECK (! controller.mod (3).available);
-    CHECK (! controller.mod (9).available);
-    controller.setModPosition (3, 0.5f);
-    controller.setModPosition (-1, 0.5f);
+    controller.tones().assignTone (3, {});
+    CHECK (! controller.tones().mod (3).available);
+    CHECK (! controller.tones().mod (9).available);
+    controller.tones().setModPosition (3, 0.5f);
+    controller.tones().setModPosition (-1, 0.5f);
 
     // Choosing another control, or none, in the tone builder is followed at once.
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.mod = { "amp.gain", 0.2f, 0.8f }; });
-    CHECK (controller.mod (0).name == "Amp Gain");
-    controller.setModPosition (0, 0.5f);
-    CHECK_NEAR (controller.controlValue (0, "amp.gain"), 0.5, 1e-6);
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.mod = {}; });
-    CHECK (! controller.mod (0).available);
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.mod = { "amp.gain", 0.2f, 0.8f }; });
+    CHECK (controller.tones().mod (0).name == "Amp Gain");
+    controller.tones().setModPosition (0, 0.5f);
+    CHECK_NEAR (controller.tones().controlValue (0, "amp.gain"), 0.5, 1e-6);
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.mod = {}; });
+    CHECK (! controller.tones().mod (0).available);
 
     // A mod control whose block has been removed from the chain simply goes quiet.
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone)
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone)
     {
         tone.mod = { "delay.mix", 0.0f, 1.0f };
         tone.chain.erase (std::remove_if (tone.chain.begin(), tone.chain.end(), [] (const guitarrero::BlockState& b) { return b.id == "delay"; }), tone.chain.end());
     });
-    CHECK (! controller.mod (0).available);
+    CHECK (! controller.tones().mod (0).available);
 }
 
 TEST_CASE ("Controller: an expression pedal moves the live tone's mod control from the MIDI thread")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.assignTone (0, "metalcore-lead");        // delay mix, 5% to 50%
-    controller.assignTone (1, "glass-clean");           // reverb mix, 0% to 60%
+    controller.tones().assignTone (0, "metalcore-lead");        // delay mix, 5% to 50%
+    controller.tones().assignTone (1, "glass-clean");           // reverb mix, 0% to 60%
     CHECK (controller.rigSettings().expressionController() == 11);
     CHECK (controller.rigSettings().lastControllerReceived() == "none yet");
 
     std::thread pedal ([&controller] { controller.handleController (1, 11, 127); });
     pedal.join();
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.5, 1e-6);
-    CHECK_NEAR (controller.mod (0).position, 1.0, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.5, 1e-6);
+    CHECK_NEAR (controller.tones().mod (0).position, 1.0, 1e-6);
     CHECK (controller.rigSettings().lastControllerReceived() == "controller 11 at 127");
 
     controller.handleController (1, 11, 0);
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.05, 1e-6);
 
     // Other controllers are not the pedal.
     controller.handleController (1, 7, 127);
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.05, 1e-6);
 
     // It follows whichever tone is live, and leaves the others where they are.
-    controller.selectSlot (1);
+    controller.tones().selectSlot (1);
     controller.handleController (3, 11, 127);
-    CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.6, 1e-6);
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.05, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (1, "reverb.mix"), 0.6, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.05, 1e-6);
 
     // The pedal's controller number can be changed to suit the pedal.
     controller.rigSettings().setExpressionController (4);
     controller.handleController (1, 11, 0);
-    CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.6, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (1, "reverb.mix"), 0.6, 1e-6);
     controller.handleController (1, 4, 0);
-    CHECK_NEAR (controller.controlValue (1, "reverb.mix"), 0.0, 1e-6);
+    CHECK_NEAR (controller.tones().controlValue (1, "reverb.mix"), 0.0, 1e-6);
     controller.rigSettings().setExpressionController (900);
     CHECK (controller.rigSettings().expressionController() == 127);
 
     // While tuning there is no live tone, and nothing to move.
-    controller.setTuning (true);
+    controller.tones().setTuning (true);
     controller.handleController (1, 127, 64);
-    controller.setTuning (false);
+    controller.tones().setTuning (false);
 
     // Moved while the song plays, the pedal is a performance too: the song gets no lane.
     controller.rigSettings().setExpressionController (11);
-    controller.selectSlot (0);
+    controller.tones().selectSlot (0);
     controller.padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.handleController (1, 11, 127);
@@ -2799,12 +2799,12 @@ TEST_CASE ("Controller: a control given to an LFO in the tone builder moves at o
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.assignTone (0, "metalcore-lead");        // its delay mix is set at 22%
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::moveWithLfo (tone, "delay.mix", 1.0f); });
+    controller.tones().assignTone (0, "metalcore-lead");        // its delay mix is set at 22%
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::moveWithLfo (tone, "delay.mix", 1.0f); });
 
     const auto movedBy = [&controller]
     {
-        const auto chain = controller.slotChain (0);
+        const auto chain = controller.tones().slotChain (0);
         int block = 0, param = 0;
         return chain != nullptr && chain->resolve ("delay.mix", block, param) && chain->isMoved (block, param)
                    ? chain->offset (block, param) : -1.0f;
@@ -2820,30 +2820,30 @@ TEST_CASE ("Controller: a control given to an LFO in the tone builder moves at o
     }
     CHECK (lowest >= 0.0f);
     CHECK (highest - lowest > 0.5f);
-    CHECK_NEAR (controller.controlValue (0, "delay.mix"), 0.22, 1e-6);         // the setting stays where it was
+    CHECK_NEAR (controller.tones().controlValue (0, "delay.mix"), 0.22, 1e-6);         // the setting stays where it was
 
     // How far is a setting like any other: the chain takes it up as it is.
-    const auto chain = controller.slotChain (0);
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.set ("lfo.amount1", 0.4f); });
-    CHECK (controller.slotChain (0) == chain);
+    const auto chain = controller.tones().slotChain (0);
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { tone.set ("lfo.amount1", 0.4f); });
+    CHECK (controller.tones().slotChain (0) == chain);
     CHECK_NEAR (chain->get ("lfo.amount1"), 0.4, 1e-6);
 
     // So is where its range starts: set to the end too, the LFO holds the control there.
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone)
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone)
     {
         guitarrero::setRouteRange (tone, guitarrero::routesTo (tone, "delay.mix").front(), -0.1f, -0.1f);
     });
-    CHECK (controller.slotChain (0) == chain);
+    CHECK (controller.tones().slotChain (0) == chain);
     runAudio (*rig.host, 0.1);
     CHECK_NEAR (movedBy(), -0.1, 1e-4);
 
     // Taken off, the control is left alone.
-    controller.editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::stopMoving (tone, "delay.mix"); });
+    controller.tones().editTone ("metalcore-lead", [] (guitarrero::Tone& tone) { guitarrero::stopMoving (tone, "delay.mix"); });
     runAudio (*rig.host, 0.1);
     CHECK (movedBy() == -1.0f);
     int block = 0, param = 0;
-    REQUIRE (controller.slotChain (0)->resolve ("delay.mix", block, param));
-    CHECK (controller.slotChain (0)->offset (block, param) == 0.0f);
+    REQUIRE (controller.tones().slotChain (0)->resolve ("delay.mix", block, param));
+    CHECK (controller.tones().slotChain (0)->offset (block, param) == 0.0f);
 }
 
 TEST_CASE ("Controller: fades, levels and faders are undone and redone, a fader's move as one step")
@@ -3187,6 +3187,64 @@ TEST_CASE ("Bouncer: one bounce at a time is written to its file, and a stopped 
     CHECK (bouncer.lastError() == "Bounce stopped");
     CHECK (bouncer.lastFile() == juce::File());
     CHECK (! stopped.existsAsFile());
+}
+
+TEST_CASE ("Tones: a slot's tone is the song's to undo, a tone's edits the library's, and a reshaped tone asks for new chains")
+{
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1", 32.0, false);
+    AudioHost host;
+    REQUIRE (host.prepareOffline (48000.0, 512).isEmpty());
+    Library library (temp.folder);
+    library.scan();
+    guitarrero::MidiRemote remote (host.session());
+    SongDocument doc (library, host.session());
+    juce::ChangeBroadcaster screens;
+    Tones tones (library, host, remote, doc, screens);
+    std::vector<bool> chainsChanged;
+    tones.onChainsChanged = [&chainsChanged] (bool everySong) { chainsChanged.push_back (everySong); };
+    doc.onEdited = [&] { host.session().replaceSong (tones.prepare (doc.song(), doc.data())); tones.songPushed(); };
+
+    const auto clean = library.createTone ("Clean", "clean-glass");
+    const auto lead = library.createTone ("Lead", "boogie-mark");
+    doc.open (*library.findSong ("song-1"), {});
+    host.session().loadSong (tones.prepare (doc.song(), doc.data()));
+
+    tones.assignTone (0, clean);
+    tones.assignTone (1, lead);
+    REQUIRE (tones.slotTone (1) != nullptr);
+    CHECK (tones.slotTone (1)->id == lead);
+    CHECK (tones.slotChain (1) != nullptr);
+    CHECK (tones.slotTone (2) == nullptr);
+    CHECK (tones.moveSlot (1, 2));
+    CHECK (tones.slotTone (2)->id == lead);
+    CHECK (doc.edits().history.canUndo());
+
+    // Choosing a tone ends tuning.
+    tones.selectSlot (2);
+    tones.setTuning (true);
+    CHECK (tones.liveSlot() == guitarrero::ToneRack::noSlot);
+    tones.selectSlot (0);
+    CHECK (! tones.isTuning());
+    CHECK (tones.liveSlot() == 0);
+
+    // A setting is taken up by the chain there is; a block taken out needs new chains everywhere.
+    tones.moveControl (2, "amp.gain", 0.3f);
+    CHECK_NEAR (tones.controlValue (2, "amp.gain"), 0.3, 1e-6);
+    CHECK (chainsChanged.empty());
+    CHECK (tones.hasUnsavedEdits());
+    tones.editTone (lead, [] (guitarrero::Tone& t) { t.chain.pop_back(); });
+    REQUIRE (chainsChanged.size() == 1);
+    CHECK (chainsChanged[0]);
+    tones.saveEdits();
+    CHECK (! tones.hasUnsavedEdits());
+
+    // Auditioning borrows the live slot; ending it asks for the song's own chain back.
+    tones.auditionTone (lead);
+    CHECK (tones.auditionChain() != nullptr);
+    tones.endAudition();
+    REQUIRE (chainsChanged.size() == 2);
+    CHECK (! chainsChanged[1]);
 }
 
 TEST_CASE ("Mixer: a channel's move is one step of the song, the groups' levels the setlist's")

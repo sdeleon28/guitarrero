@@ -143,10 +143,10 @@ void MainComponent::showScreen (Screen screen)
 {
     // Leaving the tone library gives the borrowed slot back to the song.
     if (current == tones && screen != tones)
-        controller.endAudition();
+        controller.tones().endAudition();
 
     // The tuner silences the guitar only while it is on screen.
-    controller.setTuning (screen == tuner);
+    controller.tones().setTuning (screen == tuner);
 
     current = screen;
     for (int i = 0; i < numScreens; ++i)

@@ -19,6 +19,7 @@
 #include "Mixer.h"
 #include "SongDocument.h"
 #include "SongStore.h"
+#include "Tones.h"
 
 /// What the app is doing: which setlist and song are current, what is playing,
 /// which tone is live, what is being recorded. The screens read it and call it;
@@ -160,91 +161,18 @@ public:
     /// Returns false when there is no range, a take records or the take holds nothing there.
     bool clearTakeInRange();
 
-    // --- tones ---------------------------------------------------------------
-    int liveSlot() const noexcept;
-    void selectSlot (int slot);
+    // --- tones -------------------------------------------------------------------
 
-    /// The tone in a slot of the current song, or nullptr for an empty slot.
-    const guitarrero::Tone* slotTone (int slot) const;
-    void assignTone (int slot, const std::string& toneId);
-
-    /// Moves a slot's tone to another slot, with its level, automation and the
-    /// switches that go to it; a tone already there takes the other's place.
-    /// The tone that was playing keeps playing.
-    bool moveSlot (int from, int to);
-
-    /// Puts a copy of a slot's tone, made in the library under a name of its
-    /// own, in another slot, replacing what was there.
-    bool duplicateSlot (int from, int to);
-
-    /// Takes a slot's tone out of the song, with its level, colour and automation;
-    /// the tone stays in the library. The bars the song played it in are silent
-    /// from now on, at once if the song is playing one.
-    bool removeSlot (int slot);
+    /// The song's slots, the library's tones as they are edited and auditioned, the
+    /// pedalboards, the mod strip and tuning.
+    Tones& tones() noexcept { return desk; }
 
     /// The faders of the song's tones and stems, and of the tones and the backing as groups.
     Mixer& mixer() noexcept { return faders; }
 
-    /// The running chain of a slot, or nullptr for an empty slot.
-    std::shared_ptr<guitarrero::Chain> slotChain (int slot) const;
-
-    /// Where a control of a slot stands right now, automation included. The
-    /// key is "blockId.paramId", or "blockId.on" for a block's switch.
-    float controlValue (int slot, const std::string& key) const;
-
-    /// The player moved a control of a slot: it edits the tone itself, in the
-    /// library, for every song that uses it.
-    void moveControl (int slot, const std::string& key, float value);
-
-    /// Tone library editing. While a tone is auditioned it replaces the live
-    /// slot's sound until endAudition(), without touching the song.
-    void auditionTone (const std::string& toneId);
-    void endAudition();
-    const std::string& auditionedTone() const noexcept { return auditionId; }
-
-    /// Changes a tone of the library: a control, or its chain (blocks added,
-    /// removed, moved, given another variant). Heard at once wherever the tone
-    /// is playing, and written to disk a moment later.
-    void editTone (const std::string& toneId, const std::function<void (guitarrero::Tone&)>& edit);
-    void deleteTone (const std::string& toneId);
-
-    /// The chain an auditioned tone is playing through.
-    std::shared_ptr<guitarrero::Chain> auditionChain() const;
-
-    // --- pedalboards ------------------------------------------------------------
-
-    /// Saves the current song's four tones and their levels as a board. Returns its id.
-    std::string saveBoard (const juce::String& name);
-
-    /// Puts a board's tones in the current song's slots.
-    void loadBoard (const std::string& boardId);
-    void deleteBoard (const std::string& boardId);
-
-    // --- the mod strip -------------------------------------------------------------
-
-    /// What the mod strip does for a slot's tone right now.
-    struct Mod
-    {
-        bool available = false;     // the tone has a mod control that exists in its chain
-        juce::String name;          // "Delay Mix"
-        juce::String reading;       // "32%"
-        float position = 0.0f;      // 0 at the bottom of the strip, 1 at the top
-    };
-
-    Mod mod (int slot) const;
-
-    /// The player moved the strip: it lasts until the tone is loaded again, and is not saved.
-    void setModPosition (int slot, float position);
-
     /// A MIDI controller moved: the expression pedal moves the live tone's mod
     /// control. Called on the MIDI thread.
     void handleController (int channel, int controller, int value);
-
-
-    /// While tuning the guitar is silent, as a tuner pedal would make it; the
-    /// live tone returns when tuning ends.
-    void setTuning (bool shouldTune);
-    bool isTuning() const noexcept { return tuning; }
 
     /// Takes every tone switch, control lane and guitar volume change out of the song.
     void clearAutomation();
@@ -426,10 +354,6 @@ private:
 
     void loadSong (const guitarrero::Song* songToLoad, bool alreadyInSession);
     guitarrero::SongLanes lanes() const;
-    std::shared_ptr<const guitarrero::PreparedSong> prepare (const guitarrero::Song& song, const guitarrero::SongUserData& data);
-    std::shared_ptr<guitarrero::Chain> chainFor (const guitarrero::Tone& tone, const std::string& use);
-    guitarrero::ChainCache::Target chainTarget() const;
-    void refreshModTargets();
     void pushSongToSession (bool reload);
     void rebuildLaunchList();
     void loadBackingAndTake();
@@ -438,7 +362,6 @@ private:
     void startTakeFrom (double beat);
     void rearmTake();
     bool renderGroup (int index);
-    int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
 
     AudioHost& host;
     Library& lib;
@@ -457,16 +380,11 @@ private:
     void layOutSong();
     void restoreState (guitarrero::SongState state);
 
-    std::set<std::string> editedTones;
 
     Mixer faders { lib, props, host.session(), doc };
     void saveLevels();
 
     Mode currentMode = Mode::practice;
-    std::string auditionId;
-    int auditionSlot = 0;
-    bool tuning = false;
-    int slotBeforeTuning = 0;
 
     bool stemsLoading = false;
     int loadGeneration = 0;
@@ -476,7 +394,6 @@ private:
     int ticksUntilFolderCheck = 0;
     bool wasPlaying = false;
 
-    guitarrero::ChainCache chains;
 
     // What songs were saved with, the edits of songs switched away from, and the file work.
     SongStore store { lib, props };
@@ -485,6 +402,7 @@ private:
     guitarrero::MidiRemote remote { host.session() };
     std::atomic<int> launchedIndex { -1 };      // a song a program change launched, for the interface to catch up with
     RigSettings rig { host, remote, props };
+    Tones desk { lib, host, remote, doc, *this };
 
     // Last, so it is the first to go: a bounce still running is stopped and waited for
     // while everything it reads is still there.

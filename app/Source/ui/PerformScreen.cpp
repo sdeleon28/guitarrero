@@ -910,7 +910,7 @@ void PadGrid::mouseUp (const juce::MouseEvent&)
 
 void ModStrip::tick()
 {
-    const auto now = controller.mod (controller.liveSlot());
+    const auto now = controller.tones().mod (controller.tones().liveSlot());
     if (now.available != shown.available || now.name != shown.name || now.reading != shown.reading
         || std::abs (now.position - shown.position) > 0.002f)
     {
@@ -925,7 +925,7 @@ void ModStrip::mouseDrag (const juce::MouseEvent& e)
         return;
     // The strip is a ribbon: the control goes to where the finger is.
     const float position = 1.0f - juce::jlimit (0.0f, 1.0f, ((float) e.y - 12.0f) / ((float) getHeight() - 24.0f));
-    controller.setModPosition (controller.liveSlot(), position);
+    controller.tones().setModPosition (controller.tones().liveSlot(), position);
     tick();
 }
 
@@ -1062,7 +1062,7 @@ void TileButton::paintButton (juce::Graphics& g, bool over, bool down)
 
 PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()> openMix)
     : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse),
-      editedSlot (controllerToUse), editor (editedSlot), curves (controllerToUse), rangeColours (controllerToUse)
+      editedSlot (controllerToUse.tones()), editor (editedSlot), curves (controllerToUse), rangeColours (controllerToUse)
 {
     // Two-finger pans over the pads set levels, so the grid scrolls by its bar and follows the playhead.
     gridView.setViewedComponent (&grid, false);
@@ -1256,7 +1256,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         button.onDrop = [this, i] (const juce::MouseEvent&) { slotDropped (i); };
         button.onTap = [this, i]
         {
-            controller.selectSlot (i);
+            controller.tones().selectSlot (i);
             if (editing)
             {
                 editedSlot.setSlot (i);
@@ -1300,7 +1300,7 @@ void PerformScreen::setEditing (bool shouldEdit)
     {
         drawing = false;
         curves.setVisible (false);
-        editedSlot.setSlot (juce::jmax (0, controller.liveSlot()));
+        editedSlot.setSlot (juce::jmax (0, controller.tones().liveSlot()));
         editor.refresh();
     }
     editor.setVisible (editing);
@@ -1545,7 +1545,7 @@ void PerformScreen::slotDragged (int from, const juce::MouseEvent& e)
 
     // Dragged up off the tones, well clear of them, it comes out of the song.
     const auto strip = slotButtons.front().getBounds().getUnion (slotButtons.back().getBounds()).toFloat();
-    dragRemove = over < 0 && ! dragCopy && dragAt.y < strip.getY() - strip.getHeight() && controller.slotTone (from) != nullptr;
+    dragRemove = over < 0 && ! dragCopy && dragAt.y < strip.getY() - strip.getHeight() && controller.tones().slotTone (from) != nullptr;
     repaint();
 }
 
@@ -1559,14 +1559,14 @@ void PerformScreen::slotDropped (int from)
 
     const auto nameIn = [this] (int slot)
     {
-        const auto* tone = controller.slotTone (slot);
+        const auto* tone = controller.tones().slotTone (slot);
         return tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String();
     };
 
     if (remove)
     {
         const auto name = nameIn (from);
-        if (controller.removeSlot (from))
+        if (controller.tones().removeSlot (from))
         {
             refresh();
             notify (name + " is out of the song: its bars are silent");
@@ -1577,7 +1577,7 @@ void PerformScreen::slotDropped (int from)
         return;
     const auto moving = nameIn (from), displaced = nameIn (to);
 
-    if (copy ? controller.duplicateSlot (from, to) : controller.moveSlot (from, to))
+    if (copy ? controller.tones().duplicateSlot (from, to) : controller.tones().moveSlot (from, to))
     {
         refresh();
         if (copy)
@@ -1614,7 +1614,7 @@ void PerformScreen::paintOverChildren (juce::Graphics& g)
     g.setColour ((dragRemove ? theme::text : theme::active).withAlpha (0.6f));
     g.drawRoundedRectangle (ghost, theme::corner, 1.0f);
 
-    const auto* tone = controller.slotTone (dragFrom);
+    const auto* tone = controller.tones().slotTone (dragFrom);
     const auto name = tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String();
     g.setColour (dragRemove ? theme::textOn (theme::record) : theme::text);
     g.setFont (theme::font (13.0f, true));
@@ -1769,11 +1769,11 @@ void PerformScreen::refresh()
     recordButton.setToggleState (controller.isTakeRecording(), juce::dontSendNotification);
     recordButton.setEnabled (controller.hasSong());
 
-    const int live = controller.liveSlot();
+    const int live = controller.tones().liveSlot();
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
         auto& button = slotButtons[(size_t) i];
-        const auto* tone = controller.slotTone (i);
+        const auto* tone = controller.tones().slotTone (i);
         button.setButtonText (tone != nullptr ? juce::String (slotLetters[i]) + "  " + juce::String::fromUTF8 (tone->name.c_str())
                                               : juce::String (slotLetters[i]));
         button.setEnabled (tone != nullptr);
@@ -1805,7 +1805,7 @@ void PerformScreen::tick()
 
 
     // Recorded tone switches move the live tone without anyone telling the screen.
-    const int live = controller.liveSlot();
+    const int live = controller.tones().liveSlot();
     for (int i = 0; i < ToneRack::numSlots; ++i)
         if (slotButtons[(size_t) i].getToggleState() != (i == live))
             slotButtons[(size_t) i].setToggleState (i == live, juce::dontSendNotification);

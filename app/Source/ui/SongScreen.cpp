@@ -93,7 +93,7 @@ void SongScreen::chooseTone (int slot)
 {
     juce::PopupMenu menu;
     const auto& tones = controller.library().tones();
-    const auto* current = controller.slotTone (slot);
+    const auto* current = controller.tones().slotTone (slot);
 
     menu.addItem (1, "None", true, current == nullptr);
     menu.addSeparator();
@@ -108,9 +108,9 @@ void SongScreen::chooseTone (int slot)
             return;
         const auto& all = safe->controller.library().tones();
         // None takes the tone out of the song, its bars going silent.
-        if (result == 1 && safe->controller.removeSlot (slot))
+        if (result == 1 && safe->controller.tones().removeSlot (slot))
             return;
-        safe->controller.assignTone (slot, result == 1 ? std::string() : all[(size_t) result - 2].id);
+        safe->controller.tones().assignTone (slot, result == 1 ? std::string() : all[(size_t) result - 2].id);
     });
 }
 
@@ -150,7 +150,7 @@ void SongScreen::showBoards()
             ui::askForText ("Name for this board", {}, [safe] (juce::String name)
             {
                 if (safe != nullptr)
-                    safe->controller.saveBoard (name);
+                    safe->controller.tones().saveBoard (name);
             });
         }
         else if (result >= 1000 && result - 1000 < (int) all.size())
@@ -160,12 +160,12 @@ void SongScreen::showBoards()
                          "Its tones stay in the library, and songs that use them are not changed.", "Delete", [safe, id]
             {
                 if (safe != nullptr)
-                    safe->controller.deleteBoard (id);
+                    safe->controller.tones().deleteBoard (id);
             });
         }
         else if (result >= 100 && result - 100 < (int) all.size())
         {
-            safe->controller.loadBoard (all[(size_t) result - 100].id);
+            safe->controller.tones().loadBoard (all[(size_t) result - 100].id);
         }
     });
 }
@@ -176,10 +176,10 @@ void SongScreen::refresh()
 
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
-        const auto* tone = controller.slotTone (i);
+        const auto* tone = controller.tones().slotTone (i);
         toneButtons[(size_t) i].setButtonText (juce::String (slotLetters[i]) + "   "
                                                + (tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String ("None")));
-        toneButtons[(size_t) i].setToggleState (i == controller.liveSlot() && tone != nullptr, juce::dontSendNotification);
+        toneButtons[(size_t) i].setToggleState (i == controller.tones().liveSlot() && tone != nullptr, juce::dontSendNotification);
     }
 
     const int own = controller.songData().programChange;

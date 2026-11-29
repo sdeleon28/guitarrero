@@ -219,7 +219,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     {
         auto& strip = toneStrips[(size_t) i];
         strip.onMove = [this, i] (float v) { controller.mixer().setSlotFader (i, faderToGain (v)); };
-        strip.onButton = [this, i] { controller.selectSlot (i); };      // to hear the tone being levelled
+        strip.onButton = [this, i] { controller.tones().selectSlot (i); };      // to hear the tone being levelled
         strip.onPlate = [this, i]
         {
             if (i >= (int) controller.songData().slots.size())
@@ -442,7 +442,7 @@ void MixScreen::refresh()
     const auto& data = controller.songData();
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
-        const auto* tone = controller.slotTone (i);
+        const auto* tone = controller.tones().slotTone (i);
         const auto chosen = i < (int) data.slots.size() ? data.slots[(size_t) i].colour : guitarrero::noColour;
         auto& strip = toneStrips[(size_t) i];
         strip.setName (tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String ("None"));
@@ -450,7 +450,7 @@ void MixScreen::refresh()
         if (! strip.isBeingDragged())
             strip.setValue (gainToFader (controller.mixer().slotFader (i)));
         strip.setDimmed (tone == nullptr);
-        strip.setButton (slotLetters[i], tone != nullptr && i == controller.liveSlot());
+        strip.setButton (slotLetters[i], tone != nullptr && i == controller.tones().liveSlot());
     }
 
     groupStrip.setTint (stripColour (data.guitarColour != guitarrero::noColour ? data.guitarColour : guitarColour));

@@ -9,6 +9,7 @@
 #include "../../app/Source/Mixer.h"
 #include "../../app/Source/SongDocument.h"
 #include "../../app/Source/SongStore.h"
+#include "../../app/Source/Tones.h"
 #include "../../app/Source/SyncService.h"
 #include "../TestFramework.h"
 
