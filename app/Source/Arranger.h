@@ -16,6 +16,9 @@ class Arranger final
 public:
     Arranger (AudioHost& audioHost, SongDocument& document, Playhead& playheadToUse, juce::ChangeBroadcaster& screensToTell);
 
+    /// The song it arranges.
+    const SongDocument& document() const noexcept { return doc; }
+
     // --- the range -------------------------------------------------------------------------
 
     /// Gives the range to a slot's tone, or with silentSlot to none, leaving the

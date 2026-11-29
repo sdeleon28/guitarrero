@@ -14,7 +14,7 @@
 class TakeLanes final : public juce::Component
 {
 public:
-    explicit TakeLanes (Controller& controllerToUse);
+    explicit TakeLanes (Arranger& arrangerToUse);
 
     /// Shows the takes of a group across a stretch of it.
     void show (int group, guitarrero::BeatRange stretch);
@@ -33,7 +33,7 @@ public:
 private:
     juce::Rectangle<int> laneArea (int take) const;
 
-    Controller& controller;
+    Arranger& arranger;
     int shownGroup = -1;
     guitarrero::BeatRange stretch;
     juce::TextButton commitButton { "Commit" }, closeButton { "x" };
@@ -182,7 +182,7 @@ private:
 class ModStrip final : public juce::Component
 {
 public:
-    explicit ModStrip (Controller& controllerToUse) : controller (controllerToUse) {}
+    explicit ModStrip (Tones& tonesToUse) : tones (tonesToUse) {}
 
     /// Follows the live tone and whatever else moves its control; call regularly.
     void tick();
@@ -192,7 +192,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
 
 private:
-    Controller& controller;
+    Tones& tones;
     Tones::Mod shown;
 };
 
@@ -202,7 +202,7 @@ private:
 class RangeColours final : public juce::Component
 {
 public:
-    explicit RangeColours (Controller& controllerToUse) : controller (controllerToUse) {}
+    explicit RangeColours (const Arranger& arrangerToUse) : arranger (arrangerToUse) {}
 
     /// The size it wants with swatches of a height.
     static juce::Rectangle<int> sizeFor (int swatchHeight);
@@ -218,7 +218,7 @@ public:
 private:
     juce::Rectangle<float> swatchBounds (int index) const;
 
-    Controller& controller;
+    const Arranger& arranger;
     std::uint32_t shown = guitarrero::noColour;
 };
 

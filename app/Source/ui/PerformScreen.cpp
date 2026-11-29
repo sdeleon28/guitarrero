@@ -35,7 +35,7 @@ namespace
     constexpr int lanesHeader = 30, laneNumberWidth = 30;
 }
 
-TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse)
+TakeLanes::TakeLanes (Arranger& arrangerToUse) : arranger (arrangerToUse)
 {
     closeButton.getProperties().set (buttonStyle::quiet, true);
     closeButton.onClick = [this] { if (onClose) onClose(); };
@@ -44,7 +44,7 @@ TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse
     // Settles the loop as it sounds; the other takes are deleted.
     commitButton.onClick = [this]
     {
-        const auto& groups = controller.arranger().takes().groups;
+        const auto& groups = arranger.takes().groups;
         if (shownGroup < 0 || shownGroup >= (int) groups.size())
             return;
         const auto range = groups[(size_t) shownGroup].range;
@@ -54,14 +54,14 @@ TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse
         {
             if (safe == nullptr)
                 return;
-            if (safe->controller.arranger().commitTakes (range) == 0)
+            if (safe->arranger.commitTakes (range) == 0)
             {
                 if (safe->onHint)
                     safe->onHint ("Stop recording to commit takes");
                 return;
             }
             if (safe->onHint)
-                safe->onHint ("Takes committed: " + barsOf (safe->controller.song(), range) + " keep what they play");
+                safe->onHint ("Takes committed: " + barsOf (safe->arranger.document().song(), range) + " keep what they play");
         });
     };
     addAndMakeVisible (commitButton);
@@ -89,7 +89,7 @@ void TakeLanes::resized()
 
 juce::Rectangle<int> TakeLanes::laneArea (int take) const
 {
-    const auto& groups = controller.arranger().takes().groups;
+    const auto& groups = arranger.takes().groups;
     if (shownGroup < 0 || shownGroup >= (int) groups.size())
         return {};
     const int count = (int) groups[(size_t) shownGroup].takes.size();
@@ -106,11 +106,11 @@ void TakeLanes::paint (juce::Graphics& g)
     g.setColour (theme::line);
     g.drawRoundedRectangle (bounds.reduced (0.5f), theme::corner, 1.0f);
 
-    const auto& groups = controller.arranger().takes().groups;
+    const auto& groups = arranger.takes().groups;
     if (shownGroup < 0 || shownGroup >= (int) groups.size())
         return;
     const auto& group = groups[(size_t) shownGroup];
-    const auto& song = controller.song();
+    const auto& song = arranger.document().song();
 
     auto header = getLocalBounds().removeFromTop (lanesHeader).reduced (10, 0).withTrimmedRight (lanesHeader + 72);
     g.setColour (theme::text);
@@ -143,7 +143,7 @@ void TakeLanes::paint (juce::Graphics& g)
             g.setColour (theme::active);
             g.drawRoundedRectangle (wave.toFloat().reduced (0.5f), 5.0f, 1.5f);
         }
-        if (const auto peaks = controller.arranger().peaksOfTake (group.takes[(size_t) i]))
+        if (const auto peaks = arranger.peaksOfTake (group.takes[(size_t) i]))
             ui::drawTakeWave (g, *peaks, group.range.start, song.bpm, wave.toFloat().reduced (4.0f, 2.0f), stretch.start, stretch.end,
                       (chosen ? theme::text : theme::dim).withAlpha (0.85f));
     }
@@ -151,7 +151,7 @@ void TakeLanes::paint (juce::Graphics& g)
 
 void TakeLanes::mouseUp (const juce::MouseEvent& e)
 {
-    const auto& groups = controller.arranger().takes().groups;
+    const auto& groups = arranger.takes().groups;
     if (shownGroup < 0 || shownGroup >= (int) groups.size() || e.mouseWasDraggedSinceMouseDown())
         return;
 
@@ -162,14 +162,14 @@ void TakeLanes::mouseUp (const juce::MouseEvent& e)
             continue;
         const bool whole = e.getPosition().x < lane.getX() + laneNumberWidth;
         const auto range = whole ? groups[(size_t) shownGroup].range : stretch;
-        if (! controller.arranger().chooseTake (shownGroup, range, i))
+        if (! arranger.chooseTake (shownGroup, range, i))
         {
             if (onHint)
                 onHint ("Stop recording to choose between takes");
             return;
         }
         if (onHint)
-            onHint ("Take " + juce::String (i + 1) + " now plays " + barsOf (controller.song(), range));
+            onHint ("Take " + juce::String (i + 1) + " now plays " + barsOf (arranger.document().song(), range));
         repaint();
         return;
     }
@@ -177,7 +177,7 @@ void TakeLanes::mouseUp (const juce::MouseEvent& e)
 
 // --- PadGrid ------------------------------------------------------------------------
 
-PadGrid::PadGrid (Controller& controllerToUse) : controller (controllerToUse), lanes (controllerToUse)
+PadGrid::PadGrid (Controller& controllerToUse) : controller (controllerToUse), lanes (controllerToUse.arranger())
 {
     addChildComponent (lanes);
     lanes.onClose = [this] { closeLanes(); };
@@ -910,7 +910,7 @@ void PadGrid::mouseUp (const juce::MouseEvent&)
 
 void ModStrip::tick()
 {
-    const auto now = controller.tones().mod (controller.tones().liveSlot());
+    const auto now = tones.mod (tones.liveSlot());
     if (now.available != shown.available || now.name != shown.name || now.reading != shown.reading
         || std::abs (now.position - shown.position) > 0.002f)
     {
@@ -925,7 +925,7 @@ void ModStrip::mouseDrag (const juce::MouseEvent& e)
         return;
     // The strip is a ribbon: the control goes to where the finger is.
     const float position = 1.0f - juce::jlimit (0.0f, 1.0f, ((float) e.y - 12.0f) / ((float) getHeight() - 24.0f));
-    controller.tones().setModPosition (controller.tones().liveSlot(), position);
+    tones.setModPosition (tones.liveSlot(), position);
     tick();
 }
 
@@ -994,7 +994,7 @@ juce::Rectangle<float> RangeColours::swatchBounds (int index) const
 
 void RangeColours::refresh()
 {
-    const auto colour = controller.arranger().rangeColour();
+    const auto colour = arranger.rangeColour();
     if (colour != shown)
     {
         shown = colour;
@@ -1061,8 +1061,8 @@ void TileButton::paintButton (juce::Graphics& g, bool over, bool down)
 }
 
 PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()> openMix)
-    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse),
-      editedSlot (controllerToUse.tones()), editor (editedSlot), curves (controllerToUse), rangeColours (controllerToUse)
+    : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse.tones()),
+      editedSlot (controllerToUse.tones()), editor (editedSlot), curves (controllerToUse), rangeColours (controllerToUse.arranger())
 {
     // Two-finger pans over the pads set levels, so the grid scrolls by its bar and follows the playhead.
     gridView.setViewedComponent (&grid, false);
