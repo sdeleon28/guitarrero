@@ -1,6 +1,7 @@
 #include "AudioRouting.h"
 
 #import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
 
 namespace routing
 {
@@ -79,5 +80,30 @@ namespace routing
         };
 
         return names (route.inputs) + " > " + names (route.outputs);
+    }
+
+    // AVAudioSessionCategoryOptionAllowBluetooth, named AllowBluetoothHFP from iOS 26.
+    static constexpr NSUInteger headsetProfile = 0x4;
+
+    using CategorySetter = BOOL (*) (id, SEL, AVAudioSessionCategory, AVAudioSessionCategoryOptions, NSError**);
+    static CategorySetter setCategoryAsIOSDoes = nullptr;
+
+    void keepBluetoothInFullQuality()
+    {
+        // JUCE sets the category every time it opens the device, with the headset profile
+        // among its options: take it out of every category set, whoever sets it.
+        static dispatch_once_t once;
+        dispatch_once (&once, ^
+        {
+            Method method = class_getInstanceMethod ([AVAudioSession class], @selector (setCategory:withOptions:error:));
+            setCategoryAsIOSDoes = (CategorySetter) method_getImplementation (method);
+
+            method_setImplementation (method, imp_implementationWithBlock (
+                ^BOOL (id session, AVAudioSessionCategory category, AVAudioSessionCategoryOptions options, NSError** error)
+                {
+                    return setCategoryAsIOSDoes (session, @selector (setCategory:withOptions:error:), category,
+                                                 options & ~(AVAudioSessionCategoryOptions) headsetProfile, error);
+                }));
+        });
     }
 }

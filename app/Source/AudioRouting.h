@@ -23,4 +23,10 @@ namespace routing
 
     /// "input port > output port" for the current route.
     std::string describeRoute();
+
+    /// Keeps Bluetooth headphones and car stereos playing in full quality (A2DP). JUCE lets
+    /// them in as a headset too (HFP), and iOS then plays through them as a phone call does:
+    /// mono and narrowband, like AM radio. Their microphone is no use to a guitar rig, so
+    /// that is no longer allowed. Call once, before the audio device opens.
+    void keepBluetoothInFullQuality();
 }

@@ -79,6 +79,9 @@ juce::String AudioHost::start (const juce::String& preferredInput)
     setup.bufferSize = preferredBufferSize;
 
     deviceManager.removeAudioCallback (this);
+   #if JUCE_IOS
+    routing::keepBluetoothInFullQuality();
+   #endif
     const auto error = deviceManager.initialise (maxInputChannels, 2, nullptr, true, {}, &setup);
     if (error.isNotEmpty())
         return error;
