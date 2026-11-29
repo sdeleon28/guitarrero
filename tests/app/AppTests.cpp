@@ -3189,6 +3189,55 @@ TEST_CASE ("Bouncer: one bounce at a time is written to its file, and a stopped 
     CHECK (! stopped.existsAsFile());
 }
 
+TEST_CASE ("SongStore: edits are kept while another song plays, written in turn, and read back after their writes")
+{
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1", 32.0, false);
+    Library library (temp.folder);
+    library.scan();
+    library.installPresets();
+    SongStore store (library, nullptr);
+    const auto* song = library.findSong ("song-1");
+    REQUIRE (song != nullptr);
+
+    // Never set up, a song starts with the usual tones.
+    auto edits = store.open (song);
+    CHECK (! edits.data.slots.empty());
+    CHECK (edits.data.slots.size() == store.freePlayData().slots.size());
+    CHECK (! edits.takeAvailable);
+
+    // Left with nothing to keep, nothing is kept.
+    store.park ("song-1", edits);
+    CHECK (store.parkedData ("song-1") == nullptr);
+
+    edits.data.slots[0].fader = 0.5f;
+    edits.dataDirty = true;
+    store.park ("song-1", edits);
+    REQUIRE (store.parkedData ("song-1") != nullptr);
+    CHECK (store.anyParkedUnsaved());
+    auto kept = store.unpark ("song-1");
+    REQUIRE (kept.has_value());
+    CHECK (kept->data.slots[0].fader == 0.5f);
+    CHECK (store.parkedData ("song-1") == nullptr);
+
+    // The take is written on the store's thread, and a load asked for after it reads it back.
+    auto take = std::make_shared<guitarrero::AudioClip>();
+    take->sampleRate = 48000.0;
+    take->pcmFloat.assign (48000, 0.25f);
+    kept->take = take;
+    kept->takeDirty = true;
+    store.write ("song-1", *kept);
+    CHECK (! kept->dirty());
+    CHECK (library.loadUserData ("song-1").slots[0].fader == 0.5f);
+
+    bool done = false;
+    SongStore::Loaded loaded;
+    store.load (*song, { false, true, {} }, [&] (SongStore::Loaded l) { loaded = std::move (l); done = true; });
+    REQUIRE (pumpUntil ([&] { return done; }));
+    REQUIRE (loaded.take != nullptr);
+    CHECK (store.open (song).takeAvailable);
+}
+
 // --- Play screen header ---------------------------------------------------------------
 
 namespace

@@ -16,6 +16,7 @@
 #include "Bouncer.h"
 #include "RigSettings.h"
 #include "Library.h"
+#include "SongStore.h"
 
 /// What the app is doing: which setlist and song are current, what is playing,
 /// which tone is live, what is being recorded. The screens read it and call it;
@@ -459,8 +460,6 @@ private:
     void startTakeFrom (double beat);
     void rearmTake();
     bool renderGroup (int index);
-    void saveTakeOf (const std::string& songId, std::shared_ptr<guitarrero::AudioClip> take);
-    guitarrero::SongUserData loadJamData() const;
     int slotCount() const noexcept { return guitarrero::ToneRack::numSlots; }
 
     AudioHost& host;
@@ -498,12 +497,8 @@ private:
     void restoreState (SongState state);
     SongEdits takeCurrentEdits();
     void putCurrentEdits (SongEdits edits);
-    void parkCurrentSong();
-    bool unparkSong (const std::string& songId);
-    void writeSong (const std::string& songId, SongEdits& edits);
 
     int stepDepth = 0;
-    std::map<std::string, SongEdits> parked;    // the songs switched away from with edits, until saved
     std::set<std::string> editedTones;
 
     // The groups' levels, as the current setlist keeps them; saved along with the song's data.
@@ -528,9 +523,8 @@ private:
 
     guitarrero::ChainCache chains;
 
-    // One thread, so files are read and written in the order asked for: a song's take
-    // is never read back before the save of it that was asked for first.
-    juce::ThreadPool background { 1 };
+    // What songs were saved with, the edits of songs switched away from, and the file work.
+    SongStore store { lib, props };
 
     // Program changes and the expression pedal, on the MIDI thread.
     guitarrero::MidiRemote remote { host.session() };
@@ -540,6 +534,4 @@ private:
     // Last, so it is the first to go: a bounce still running is stopped and waited for
     // while everything it reads is still there.
     Bouncer bouncer { lib, host.resources() };
-
-    JUCE_DECLARE_WEAK_REFERENCEABLE (Controller)
 };
