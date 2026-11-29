@@ -49,7 +49,7 @@ CurveEditor::CurveEditor (Controller& controllerToUse) : controller (controllerT
 
 void CurveEditor::refresh()
 {
-    range = controller.range();
+    range = controller.playhead().range();
 
     // A lane that went (its tone taken out, its block removed) gives way to another.
     if (! controller.laneExists (lane))
@@ -485,7 +485,7 @@ void CurveEditor::paintLane (juce::Graphics& g) const
     }
 
     // The playhead.
-    const double now = controller.position();
+    const double now = controller.playhead().position();
     if (now >= range.start && now <= to)
     {
         g.setColour (theme::text.withAlpha (0.85f));
@@ -557,7 +557,7 @@ void CurveEditor::paint (juce::Graphics& g)
 
 void CurveEditor::tick()
 {
-    const double now = controller.position();
+    const double now = controller.playhead().position();
     if (std::abs (now - shownPlayhead) > 1.0e-6)
     {
         const bool wasShown = shownPlayhead >= range.start && shownPlayhead <= viewEnd();
@@ -718,7 +718,7 @@ int CurveEditor::pointNear (juce::Point<float> where) const
 void CurveEditor::audition (float value)
 {
     fingerValue = value;
-    if (controller.isPlaying() || lane.isVolume())
+    if (controller.playhead().isPlaying() || lane.isVolume())
         return;
     const auto chain = controller.tones().slotChain (lane.slot);
     if (chain == nullptr)

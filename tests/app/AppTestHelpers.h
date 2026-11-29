@@ -7,6 +7,7 @@
 #include "../../app/Source/Controller.h"
 #include "../../app/Source/Library.h"
 #include "../../app/Source/Mixer.h"
+#include "../../app/Source/Playhead.h"
 #include "../../app/Source/SongDocument.h"
 #include "../../app/Source/SongStore.h"
 #include "../../app/Source/Tones.h"

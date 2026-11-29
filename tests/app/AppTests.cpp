@@ -857,7 +857,7 @@ TEST_CASE ("Controller: starts on the first song with the player's usual tones")
     CHECK (controller.tones().slotTone (3) != nullptr);
     CHECK (controller.tones().liveSlot() == 0);
     CHECK (controller.session().rack().isSlotUsed (0));
-    CHECK (! controller.isPlaying());
+    CHECK (! controller.playhead().isPlaying());
 
     controller.selectSong (2);
     CHECK (controller.song().id == "song-3");
@@ -869,9 +869,9 @@ TEST_CASE ("Controller: starts on the first song with the player's usual tones")
     CHECK (! controller.hasSong());
     CHECK (controller.songIndex() == -1);
     CHECK (controller.tones().slotTone (0) != nullptr);
-    controller.togglePlay();
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 0.1);
-    CHECK (! controller.isPlaying());
+    CHECK (! controller.playhead().isPlaying());
 }
 
 TEST_CASE ("Controller: tapping a pad plays from it, and again jumps at the bar line")
@@ -879,25 +879,25 @@ TEST_CASE ("Controller: tapping a pad plays from it, and again jumps at the bar 
     Rig rig;
     auto& controller = *rig.controller;
 
-    controller.padTapped (8.0);
+    controller.playhead().padTapped (8.0);
     runAudio (*rig.host, 0.25);
-    CHECK (controller.isPlaying());
-    CHECK_NEAR (controller.position(), 8.5, 0.1);
+    CHECK (controller.playhead().isPlaying());
+    CHECK_NEAR (controller.playhead().position(), 8.5, 0.1);
 
-    controller.padTapped (16.0);
+    controller.playhead().padTapped (16.0);
     runAudio (*rig.host, 0.25);
-    CHECK (controller.position() < 12.0);            // still in the bar it was in
+    CHECK (controller.playhead().position() < 12.0);            // still in the bar it was in
     CHECK (controller.session().transport().hasPendingSeek());
     runAudio (*rig.host, 1.75);                      // past the bar line at beat 12
-    CHECK (controller.position() > 16.0);
-    CHECK (controller.position() < 18.0);
+    CHECK (controller.playhead().position() > 16.0);
+    CHECK (controller.playhead().position() < 18.0);
 
-    controller.togglePlay();
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 0.1);
-    CHECK (! controller.isPlaying());
-    controller.togglePlay();
+    CHECK (! controller.playhead().isPlaying());
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 0.1);
-    CHECK (controller.isPlaying());
+    CHECK (controller.playhead().isPlaying());
 
 }
 
@@ -908,58 +908,58 @@ TEST_CASE ("Controller: a range is picked apart from the loop, which only goes r
     auto& transport = controller.session().transport();
 
     // No range, no loop.
-    CHECK (! controller.hasRange());
-    controller.setLoopEnabled (true);
-    CHECK (! controller.isLoopEnabled());
+    CHECK (! controller.playhead().hasRange());
+    controller.playhead().setLoopEnabled (true);
+    CHECK (! controller.playhead().isLoopEnabled());
 
     // A range on its own leaves playback going straight through it.
-    controller.setRange ({ 0.0, 4.0 });
-    CHECK (controller.hasRange());
-    CHECK (! controller.isLoopEnabled());
-    controller.play (0.0);
+    controller.playhead().setRange ({ 0.0, 4.0 });
+    CHECK (controller.playhead().hasRange());
+    CHECK (! controller.playhead().isLoopEnabled());
+    controller.playhead().play (0.0);
     runAudio (*rig.host, 2.5);                       // 5 beats at 120 bpm
-    CHECK (controller.position() > 4.0);
+    CHECK (controller.playhead().position() > 4.0);
     CHECK (! transport.isLoopEnabled());
 
     // Turned on, the loop goes round it.
-    controller.setLoopEnabled (true);
-    CHECK (controller.isLoopEnabled());
-    controller.play (0.0);
+    controller.playhead().setLoopEnabled (true);
+    CHECK (controller.playhead().isLoopEnabled());
+    controller.playhead().play (0.0);
     runAudio (*rig.host, 2.5);
     CHECK (transport.isLoopEnabled());
-    CHECK (controller.position() < 4.0);
+    CHECK (controller.playhead().position() < 4.0);
 
     // Another range keeps the loop on and goes round that one instead.
-    controller.setRange ({ 8.0, 12.0 });
-    CHECK (controller.isLoopEnabled());
+    controller.playhead().setRange ({ 8.0, 12.0 });
+    CHECK (controller.playhead().isLoopEnabled());
     runAudio (*rig.host, 0.05);
     CHECK_NEAR (transport.loop().start, 8.0, 1e-9);
     CHECK_NEAR (transport.loop().end, 12.0, 1e-9);
 
     // Off again, the range stays.
-    controller.setLoopEnabled (false);
+    controller.playhead().setLoopEnabled (false);
     runAudio (*rig.host, 0.05);
-    CHECK (controller.hasRange());
+    CHECK (controller.playhead().hasRange());
     CHECK (! transport.isLoopEnabled());
 
     // Cleared, there is neither; and a new song starts with neither.
-    controller.setLoopEnabled (true);
-    controller.setRange ({});
-    CHECK (! controller.hasRange());
-    CHECK (! controller.isLoopEnabled());
+    controller.playhead().setLoopEnabled (true);
+    controller.playhead().setRange ({});
+    CHECK (! controller.playhead().hasRange());
+    CHECK (! controller.playhead().isLoopEnabled());
     runAudio (*rig.host, 0.05);
     CHECK (! transport.isLoopEnabled());
-    controller.setRange ({ 4.0, 8.0 });
-    controller.setLoopEnabled (true);
+    controller.playhead().setRange ({ 4.0, 8.0 });
+    controller.playhead().setLoopEnabled (true);
     controller.selectSong (1);
-    CHECK (! controller.hasRange());
-    CHECK (! controller.isLoopEnabled());
+    CHECK (! controller.playhead().hasRange());
+    CHECK (! controller.playhead().isLoopEnabled());
 
     // A range is kept within the song.
-    controller.setRange ({ -4.0, 1.0e6 });
-    CHECK_NEAR (controller.range().start, 0.0, 1e-9);
-    CHECK_NEAR (controller.range().end, controller.song().lengthBeats, 1e-9);
-    controller.stop();
+    controller.playhead().setRange ({ -4.0, 1.0e6 });
+    CHECK_NEAR (controller.playhead().range().start, 0.0, 1e-9);
+    CHECK_NEAR (controller.playhead().range().end, controller.song().lengthBeats, 1e-9);
+    controller.playhead().stop();
     runAudio (*rig.host, 0.05);
 }
 
@@ -972,8 +972,8 @@ TEST_CASE ("Controller: the range can be given to a tone, with the loop on or of
     CHECK (! controller.giveRangeTo (1));
     CHECK (controller.songData().switches.empty());
 
-    controller.setRange ({ 8.0, 16.0 });
-    CHECK (! controller.isLoopEnabled());
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    CHECK (! controller.playhead().isLoopEnabled());
     REQUIRE (controller.giveRangeTo (2));
     const auto& switches = controller.songData().switches;
     CHECK (guitarrero::slotAt (switches, 4.0) == 0);
@@ -982,8 +982,8 @@ TEST_CASE ("Controller: the range can be given to a tone, with the loop on or of
     CHECK (guitarrero::slotAt (switches, 16.0) == 0);
 
     // Played inside the range, the song now switches to it by itself.
-    controller.setLoopEnabled (true);
-    controller.play (8.0);
+    controller.playhead().setLoopEnabled (true);
+    controller.playhead().play (8.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.tones().liveSlot() == 2);
 
@@ -991,7 +991,7 @@ TEST_CASE ("Controller: the range can be given to a tone, with the loop on or of
     REQUIRE (controller.giveRangeTo (1));
     CHECK (controller.tones().liveSlot() == 1);
     CHECK (guitarrero::slotsIn (controller.songData().switches, { 8.0, 16.0 }) == std::vector<int> { 1 });
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.05);
 
     // Not to an empty slot.
@@ -1011,15 +1011,15 @@ TEST_CASE ("Controller: the range can be left silent, and given back to a tone")
     auto& controller = *rig.controller;
     CHECK (! controller.giveRangeTo (guitarrero::silentSlot));     // no range yet
 
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setLoopEnabled (true);
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setLoopEnabled (true);
     REQUIRE (controller.giveRangeTo (2));
     CHECK (controller.rangePlays (2));
     CHECK (! controller.rangePlays (1));
     CHECK (! controller.rangePlays (guitarrero::silentSlot));
 
     // Silenced while playing inside it: the guitar goes quiet at once, and the song carries on after it.
-    controller.play (8.0);
+    controller.playhead().play (8.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.tones().liveSlot() == 2);
     REQUIRE (controller.giveRangeTo (guitarrero::silentSlot));
@@ -1036,7 +1036,7 @@ TEST_CASE ("Controller: the range can be left silent, and given back to a tone")
     REQUIRE (controller.giveRangeTo (1));
     CHECK (controller.tones().liveSlot() == 1);
     CHECK (controller.rangePlays (1));
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.05);
 }
 
@@ -1049,7 +1049,7 @@ TEST_CASE ("Controller: the guitar fades in or out across the range, and back to
     CHECK (! controller.rangeFades (Fade::none));
 
     controller.mixer().setSlotFader (0, 0.5f);
-    controller.setRange ({ 8.0, 16.0 });                        // the loop is off: fades do not need it
+    controller.playhead().setRange ({ 8.0, 16.0 });                        // the loop is off: fades do not need it
     CHECK (controller.rangeFades (Fade::none));
     REQUIRE (controller.fadeRange (Fade::in));
     CHECK (controller.rangeFades (Fade::in));
@@ -1095,7 +1095,7 @@ TEST_CASE ("Controller: a pad's level is held across it, or across the whole ran
     CHECK_NEAR (guitarrero::valueAt (volume, 8.0, guitarrero::fullVolume, false), 1.0, 1e-6);
 
     // A pad inside the range stands for the whole range, looped or not; one outside it is still on its own.
-    controller.setRange ({ 0.0, 16.0 });
+    controller.playhead().setRange ({ 0.0, 16.0 });
     const auto stretch = controller.levelStretchFor (pad);
     CHECK (stretch.start == 0.0);
     CHECK (stretch.end == 16.0);
@@ -1113,9 +1113,9 @@ TEST_CASE ("Controller: a fade across the range reaches the song that is playing
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.setRange ({ 0.0, 8.0 });
+    controller.playhead().setRange ({ 0.0, 8.0 });
     REQUIRE (controller.fadeRange (Controller::Fade::in));
-    controller.play (0.0);
+    controller.playhead().play (0.0);
     runAudio (*rig.host, 0.2);
 
     const auto song = controller.session().song();
@@ -1159,7 +1159,7 @@ TEST_CASE ("Controller: a control's lane is drawn across a stretch, one undo ste
     REQUIRE (controller.drawLane ({}, { 0.0, 4.0 }, { { 0.0, 0.0f }, { 2.0, 1.0f } }));
     CHECK (controller.lanesIn ({ 0.0, 16.0 }).size() == 2);
     CHECK (! controller.anyControlMovesIn ({ 0.0, 4.0 }));      // the volume has its own drawing on the pads
-    controller.setRange ({ 0.0, 4.0 });
+    controller.playhead().setRange ({ 0.0, 4.0 });
     CHECK (! controller.rangeFades (Controller::Fade::in));
 
     // Each drawing is one step: undone, then the reset of the lane takes it out.
@@ -1179,9 +1179,9 @@ TEST_CASE ("Controller: a control's lane is drawn across a stretch, one undo ste
 
     // Not while a take records.
     controller.setMode (Controller::Mode::playback);
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     CHECK (! controller.drawLane (gain, { 0.0, 4.0 }, { { 0.0, 0.5f } }));
-    controller.setTakeRecording (false);
+    controller.playhead().setTakeRecording (false);
 
     rig.stop();
     Library reopened (rig.temp.folder);
@@ -1212,7 +1212,7 @@ TEST_CASE ("Controller: bars are added to and taken from the end of a song, and 
     CHECK (! controller.setSongLength (40.0));                       // nothing to change
 
     // The range takes a colour, cutting the chorus where it starts.
-    controller.setRange ({ 20.0, 40.0 });
+    controller.playhead().setRange ({ 20.0, 40.0 });
     CHECK (controller.rangeColour() == 0xe8a016u);
     REQUIRE (controller.colourRange (0x009c44));
     CHECK (controller.rangeColour() == 0x009c44u);
@@ -1223,7 +1223,7 @@ TEST_CASE ("Controller: bars are added to and taken from the end of a song, and 
 
     // Shorter: the range keeps within the song, and each change is a step to undo.
     REQUIRE (controller.setSongLength (28.0));
-    CHECK_NEAR (controller.range().end, 28.0, 1e-9);
+    CHECK_NEAR (controller.playhead().range().end, 28.0, 1e-9);
     REQUIRE (controller.undo());
     CHECK_NEAR (controller.song().lengthBeats, 40.0, 1e-9);
     REQUIRE (controller.undo());
@@ -1233,9 +1233,9 @@ TEST_CASE ("Controller: bars are added to and taken from the end of a song, and 
 
     // Not while a take records.
     controller.setMode (Controller::Mode::playback);
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     CHECK (! controller.setSongLength (44.0));
-    controller.setTakeRecording (false);
+    controller.playhead().setTakeRecording (false);
 
     // Saved with the song's data; the song as imported stays as it was.
     rig.stop();
@@ -1259,41 +1259,41 @@ TEST_CASE ("Controller: bars added to the end of a song while it plays are playe
     REQUIRE (controller.hasSong());
     CHECK_NEAR (controller.song().lengthBeats, 32.0, 1e-9);
 
-    controller.padTapped (28.0);
+    controller.playhead().padTapped (28.0);
     runAudio (*rig.host, 0.5);
-    REQUIRE (controller.isPlaying());
+    REQUIRE (controller.playhead().isPlaying());
 
     REQUIRE (controller.setSongLength (40.0));
     runAudio (*rig.host, 3.0);                       // past where the song used to end
-    CHECK (controller.isPlaying());
-    CHECK_NEAR (controller.position(), 35.0, 0.2);
+    CHECK (controller.playhead().isPlaying());
+    CHECK_NEAR (controller.playhead().position(), 35.0, 0.2);
 
     runAudio (*rig.host, 3.0);                       // and it stops at the new end
-    CHECK (! controller.isPlaying());
+    CHECK (! controller.playhead().isPlaying());
 }
 
 TEST_CASE ("Controller: the range steps on and back by its own length, in whole bars, to work phrase by phrase")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    CHECK (! controller.stepRange (1));                          // no range yet
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setLoopEnabled (true);
-    REQUIRE (controller.stepRange (1));
-    CHECK_NEAR (controller.range().start, 16.0, 1e-9);
-    CHECK_NEAR (controller.range().end, 24.0, 1e-9);
-    CHECK (controller.isLoopEnabled());                          // the loop goes with it
-    REQUIRE (controller.stepRange (-1));
-    REQUIRE (controller.stepRange (-1));
-    CHECK_NEAR (controller.range().start, 0.0, 1e-9);
-    CHECK (! controller.stepRange (-1));                         // nothing before the song
+    CHECK (! controller.playhead().stepRange (1));                          // no range yet
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setLoopEnabled (true);
+    REQUIRE (controller.playhead().stepRange (1));
+    CHECK_NEAR (controller.playhead().range().start, 16.0, 1e-9);
+    CHECK_NEAR (controller.playhead().range().end, 24.0, 1e-9);
+    CHECK (controller.playhead().isLoopEnabled());                          // the loop goes with it
+    REQUIRE (controller.playhead().stepRange (-1));
+    REQUIRE (controller.playhead().stepRange (-1));
+    CHECK_NEAR (controller.playhead().range().start, 0.0, 1e-9);
+    CHECK (! controller.playhead().stepRange (-1));                         // nothing before the song
 
     // Cut short at the end of the song, and nothing after it.
-    controller.setRange ({ 20.0, 28.0 });
-    REQUIRE (controller.stepRange (1));
-    CHECK_NEAR (controller.range().start, 28.0, 1e-9);
-    CHECK_NEAR (controller.range().end, controller.song().lengthBeats, 1e-9);
-    CHECK (! controller.stepRange (1));
+    controller.playhead().setRange ({ 20.0, 28.0 });
+    REQUIRE (controller.playhead().stepRange (1));
+    CHECK_NEAR (controller.playhead().range().start, 28.0, 1e-9);
+    CHECK_NEAR (controller.playhead().range().end, controller.song().lengthBeats, 1e-9);
+    CHECK (! controller.playhead().stepRange (1));
 }
 
 TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played going silent")
@@ -1303,7 +1303,7 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
     const auto second = controller.tones().slotTone (1)->id;
     controller.mixer().setSlotFader (1, 0.5f);
     controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 }, { 16.0, 0 } }; });
-    controller.play (8.0);
+    controller.playhead().play (8.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.tones().liveSlot() == 1);
 
@@ -1319,11 +1319,11 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
     CHECK (! controller.tones().removeSlot (1));                  // nothing left there to take out
 
     // Past its bars the song plays on as before.
-    controller.stop();
-    controller.play (16.0);
+    controller.playhead().stop();
+    controller.playhead().play (16.0);
     runAudio (*rig.host, 0.3);
     CHECK (controller.tones().liveSlot() == 0);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.05);
 
     // And it is kept with the song.
@@ -1409,9 +1409,9 @@ TEST_CASE ("Controller: when a song plays through, it stops and stays on it")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.play (31.0);                          // the song is 32 beats long
+    controller.playhead().play (31.0);                          // the song is 32 beats long
     runAudio (*rig.host, 0.8);
-    CHECK (! controller.isPlaying());
+    CHECK (! controller.playhead().isPlaying());
     CHECK (controller.songIndex() == 0);
     CHECK (controller.song().id == "song-1");
 }
@@ -1517,11 +1517,11 @@ TEST_CASE ("Controller: a control moved by the player edits the tone, in the rac
     CHECK (controller.songData().lanes.empty());
 
     // Even while the song plays, it is the tone that changes, not the song.
-    controller.padTapped (0.0);
+    controller.playhead().padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.tones().moveControl (0, "amp.master", 0.8f);
     runAudio (*rig.host, 0.6);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     CHECK_NEAR (rig.library->findTone (toneId)->get ("amp.master"), 0.8, 1e-6);
     CHECK (masterBefore != 0.8f);
@@ -1658,27 +1658,27 @@ TEST_CASE ("Controller: a program change launches its song from the MIDI thread"
 
     // The engine is already on the new song before the interface hears of it.
     runAudio (*rig.host, 0.1);
-    CHECK (controller.isPlaying());
-    CHECK (controller.position() < 0.0);             // counting in to the band's first beat
+    CHECK (controller.playhead().isPlaying());
+    CHECK (controller.playhead().position() < 0.0);             // counting in to the band's first beat
     CHECK (controller.songIndex() == 1);
     CHECK (controller.song().id == "song-2");
     CHECK (controller.rigSettings().lastProgramChange().contains ("program 2"));
 
     runAudio (*rig.host, 0.6);
-    CHECK (controller.position() > 0.0);
-    CHECK_NEAR (controller.position(), 0.4, 0.15);   // 0.7 s played, 0.5 s of it count-in, at 2 beats a second
+    CHECK (controller.playhead().position() > 0.0);
+    CHECK_NEAR (controller.playhead().position(), 0.4, 0.15);   // 0.7 s played, 0.5 s of it count-in, at 2 beats a second
 
     // Program 0 and a program nobody answers to do nothing: the song plays on.
     std::thread zero ([&controller] { controller.handleProgramChange (1, 0); });
     zero.join();
     runAudio (*rig.host, 0.1);
-    CHECK (controller.isPlaying());
+    CHECK (controller.playhead().isPlaying());
     CHECK (controller.song().id == "song-2");
 
     std::thread stray ([&controller] { controller.handleProgramChange (1, 99); });
     stray.join();
     runAudio (*rig.host, 0.1);
-    CHECK (controller.isPlaying());
+    CHECK (controller.playhead().isPlaying());
     CHECK (controller.song().id == "song-2");
 }
 
@@ -1736,9 +1736,9 @@ TEST_CASE ("Controller: a program change that arrives late starts its song that 
     std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
     midi.join();
     runAudio (*rig.host, 0.1);
-    CHECK (controller.isPlaying());
+    CHECK (controller.playhead().isPlaying());
     CHECK (controller.song().id == "song-2");
-    CHECK_NEAR (controller.position(), 0.7, 0.1);    // 0.25 s ahead and 0.1 s played, at 2 beats a second
+    CHECK_NEAR (controller.playhead().position(), 0.7, 0.1);    // 0.25 s ahead and 0.1 s played, at 2 beats a second
 
     // The offset has its limits.
     controller.rigSettings().setLaunchDelayMs (-60000.0);
@@ -1755,12 +1755,12 @@ TEST_CASE ("Controller: program changes on channels it is not listening to are i
 
     controller.handleProgramChange (1, 3);
     runAudio (*rig.host, 0.1);
-    CHECK (! controller.isPlaying());
+    CHECK (! controller.playhead().isPlaying());
     CHECK (controller.songIndex() == 0);
 
     controller.handleProgramChange (5, 3);
     runAudio (*rig.host, 0.1);
-    CHECK (controller.isPlaying());
+    CHECK (controller.playhead().isPlaying());
     CHECK (controller.songIndex() == 2);
 }
 
@@ -1772,27 +1772,27 @@ TEST_CASE ("Controller: the reference take is recorded in playback, saved, and p
     CHECK (! controller.hasTake());
 
     // Not in practice or live: the take is recorded where it is heard.
-    controller.setTakeRecording (true);
-    CHECK (! controller.isTakeRecording());
+    controller.playhead().setTakeRecording (true);
+    CHECK (! controller.playhead().isTakeRecording());
     controller.setMode (Controller::Mode::live);
-    controller.setTakeRecording (true);
-    CHECK (! controller.isTakeRecording());
+    controller.playhead().setTakeRecording (true);
+    CHECK (! controller.playhead().isTakeRecording());
     CHECK (controller.session().getGuitarSource() == Source::live);
 
     // In playback the tones play the take, and go on doing so while one is recorded: the session
     // hands them the guitar wherever it is being written.
     controller.setMode (Controller::Mode::playback);
     CHECK (controller.session().getGuitarSource() == Source::take);
-    controller.setTakeRecording (true);
-    CHECK (controller.isTakeRecording());
+    controller.playhead().setTakeRecording (true);
+    CHECK (controller.playhead().isTakeRecording());
     CHECK (controller.session().getGuitarSource() == Source::take);
-    controller.padTapped (0.0);
+    controller.playhead().padTapped (0.0);
     runAudio (*rig.host, 5.0, 0.05f);                // the two bars' count-in, and a second of song
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
 
     // Stopping finishes the take, and the tones are back on it.
-    CHECK (! controller.isTakeRecording());
+    CHECK (! controller.playhead().isTakeRecording());
     CHECK (controller.hasTake());
     CHECK (controller.session().getGuitarSource() == Source::take);
     const auto file = rig.temp.folder.getChildFile ("songs/song-1/takes/guitar.flac");
@@ -1801,9 +1801,9 @@ TEST_CASE ("Controller: the reference take is recorded in playback, saved, and p
     CHECK (pumpUntil ([&] { return file.existsAsFile(); }, 5000));
 
     // Leaving playback hands the tones back to the guitar, and ends a recording that was armed.
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     controller.setMode (Controller::Mode::practice);
-    CHECK (! controller.isTakeRecording());
+    CHECK (! controller.playhead().isTakeRecording());
     CHECK (controller.session().getGuitarSource() == Source::live);
 
     // It belongs to its song: another song has none, and coming back finds it again.
@@ -1833,25 +1833,25 @@ TEST_CASE ("Controller: a recording counts in two bars, from the song's run-up a
     Rig rig;
     auto& controller = *rig.controller;
     controller.setMode (Controller::Mode::playback);
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
 
     // From the top of the song: eight beats of run-up, clicked, before the song starts.
-    controller.togglePlay();
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 1.0);
-    CHECK (controller.isPlaying());
-    CHECK_NEAR (controller.position(), -6.0, 0.2);
-    CHECK_NEAR (controller.takeWindow().start, 0.0, 1e-9);
-    controller.stop();
+    CHECK (controller.playhead().isPlaying());
+    CHECK_NEAR (controller.playhead().position(), -6.0, 0.2);
+    CHECK_NEAR (controller.playhead().takeWindow().start, 0.0, 1e-9);
+    controller.playhead().stop();
     runAudio (*rig.host, 0.1);
 
     // From a pad further in, the two bars before it play, and the take starts at the pad.
-    controller.setTakeRecording (true);
-    controller.padTapped (16.0);
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().padTapped (16.0);
     runAudio (*rig.host, 0.5);
-    CHECK_NEAR (controller.position(), 9.0, 0.2);
-    CHECK_NEAR (controller.takeWindow().start, 16.0, 1e-9);
+    CHECK_NEAR (controller.playhead().position(), 9.0, 0.2);
+    CHECK_NEAR (controller.playhead().takeWindow().start, 16.0, 1e-9);
     runAudio (*rig.host, 5.0, 0.05f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
 
     const auto take = controller.session().take();
@@ -1860,14 +1860,14 @@ TEST_CASE ("Controller: a recording counts in two bars, from the song's run-up a
     CHECK (takeLevel (*take, 16.1, 18.0) > 0.02);
 
     // Stopped mid-bar, Play counts in to the start of that bar.
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     controller.session().transport().seek (13.0);
     runAudio (*rig.host, 0.05);
-    controller.togglePlay();
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 0.1);
-    CHECK_NEAR (controller.takeWindow().start, 12.0, 1e-9);
-    CHECK (controller.position() < 5.0);
-    controller.stop();
+    CHECK_NEAR (controller.playhead().takeWindow().start, 12.0, 1e-9);
+    CHECK (controller.playhead().position() < 5.0);
+    controller.playhead().stop();
     runAudio (*rig.host, 0.1);
 }
 
@@ -1878,25 +1878,25 @@ TEST_CASE ("Controller: with a range and the loop off, a recording punches in an
     controller.setMode (Controller::Mode::playback);
 
     // A first take of the whole song, quiet.
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0 + 15.5, 0.01f);            // count-in, then 31 of the song's 32 beats
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
-    CHECK (! controller.isTakeRecording());
+    CHECK (! controller.playhead().isTakeRecording());
     auto take = controller.session().take();
     REQUIRE (take != nullptr);
     CHECK (takeLevel (*take, 1.0, 31.0) > 0.005);
 
     // Punched into bars 3 and 4, louder: Play counts in from bar 1.
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setTakeRecording (true);
-    CHECK_NEAR (controller.takeWindow().start, 8.0, 1e-9);
-    controller.togglePlay();
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setTakeRecording (true);
+    CHECK_NEAR (controller.playhead().takeWindow().start, 8.0, 1e-9);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 0.2);
-    CHECK_NEAR (controller.position(), 0.4, 0.2);
+    CHECK_NEAR (controller.playhead().position(), 0.4, 0.2);
     runAudio (*rig.host, 9.0, 0.1f);                    // through the range and out the other side
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
 
     take = controller.session().take();
@@ -1906,14 +1906,14 @@ TEST_CASE ("Controller: with a range and the loop off, a recording punches in an
     CHECK (takeLevel (*take, 16.1, 18.0) > 0.005);
 
     // Armed while playing, it punches in at the range when the playhead gets there.
-    controller.setRange ({ 20.0, 24.0 });
-    controller.play (16.0);
+    controller.playhead().setRange ({ 20.0, 24.0 });
+    controller.playhead().play (16.0);
     runAudio (*rig.host, 0.2);
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     runAudio (*rig.host, 5.0, 0.2f);
-    controller.setTakeRecording (false);                // turned off while playing: saved, and playing on
-    CHECK (controller.isPlaying());
-    controller.stop();
+    controller.playhead().setTakeRecording (false);                // turned off while playing: saved, and playing on
+    CHECK (controller.playhead().isPlaying());
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     take = controller.session().take();
     CHECK (takeLevel (*take, 16.1, 19.9) < 0.01);
@@ -1955,7 +1955,7 @@ TEST_CASE ("Controller: a song chosen before the audio starts plays through the 
         controller->setMode (Controller::Mode::playback);
         REQUIRE (pumpUntil ([&] { return controller->session().take() != nullptr; }, 5000));
 
-        controller->play (0.0);
+        controller->playhead().play (0.0);
         constexpr int block = 512;
         std::vector<float> in ((size_t) block, 0.0f), left ((size_t) block), right ((size_t) block);
         double sum = 0.0;
@@ -1969,7 +1969,7 @@ TEST_CASE ("Controller: a song chosen before the audio starts plays through the 
                 sum += (double) sample * sample;
             counted += block;
         }
-        controller->stop();
+        controller->playhead().stop();
         return std::sqrt (sum / std::max (1, counted));
     };
 
@@ -1985,30 +1985,30 @@ TEST_CASE ("Controller: the range is copied onto other bars with its tones, auto
     controller.setMode (Controller::Mode::playback);
 
     // A quiet take of the whole song, then bars 3 and 4 louder, played by slot 2.
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0 + 15.5, 0.01f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 9.0, 0.2f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     REQUIRE (controller.giveRangeTo (2));
     REQUIRE (controller.fadeRange (Controller::Fade::in));
 
     // Not while a take records, and not onto itself.
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     CHECK (controller.copyRangeTo (20.0).isEmpty());
-    controller.setTakeRecording (false);
+    controller.playhead().setTakeRecording (false);
     CHECK (controller.copyRangeTo (8.0).isEmpty());
 
     const auto written = controller.copyRangeTo (20.0);
     CHECK_NEAR (written.start, 20.0, 1e-9);
     CHECK_NEAR (written.end, 28.0, 1e-9);
-    CHECK_NEAR (controller.range().start, 8.0, 1e-9);           // the range stays, to be copied again
+    CHECK_NEAR (controller.playhead().range().start, 8.0, 1e-9);           // the range stays, to be copied again
 
     const auto& data = controller.songData();
     CHECK (guitarrero::slotAt (data.switches, 19.9) == 0);
@@ -2042,28 +2042,28 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     auto& controller = *rig.controller;
     const auto folder = rig.temp.folder.getChildFile ("songs/song-1/takes");
     controller.setMode (Controller::Mode::playback);
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setLoopEnabled (true);
-    controller.setTakeRecording (true);
-    REQUIRE (controller.loopBeingRecorded() != nullptr);
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setLoopEnabled (true);
+    controller.playhead().setTakeRecording (true);
+    REQUIRE (controller.playhead().loopBeingRecorded() != nullptr);
 
     // Two bars of count-in, three times round the two-bar loop, a little louder each time, and part of a fourth.
-    controller.togglePlay();
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0);
-    CHECK (controller.loopBeingRecorded()->currentPass() == 0);
+    CHECK (controller.playhead().loopBeingRecorded()->currentPass() == 0);
     runAudio (*rig.host, 4.0, 0.02f);
     runAudio (*rig.host, 4.0, 0.05f);
-    CHECK (controller.loopBeingRecorded()->currentPass() == 1);     // just reaching the end of the second time round
-    REQUIRE (controller.loopBeingRecorded()->peaksOf (1) != nullptr);
-    CHECK (controller.loopBeingRecorded()->peaksOf (1)->peakBetween (0, 384000) > 0.04f);
+    CHECK (controller.playhead().loopBeingRecorded()->currentPass() == 1);     // just reaching the end of the second time round
+    REQUIRE (controller.playhead().loopBeingRecorded()->peaksOf (1) != nullptr);
+    CHECK (controller.playhead().loopBeingRecorded()->peaksOf (1)->peakBetween (0, 384000) > 0.04f);
     runAudio (*rig.host, 4.0, 0.1f);
     runAudio (*rig.host, 1.0, 0.2f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
 
     // The three whole passes are a group, the last of them playing across the range.
-    CHECK (! controller.isTakeRecording());
-    CHECK (controller.loopBeingRecorded() == nullptr);
+    CHECK (! controller.playhead().isTakeRecording());
+    CHECK (controller.playhead().loopBeingRecorded() == nullptr);
     REQUIRE (controller.takes().groups.size() == 1);
     const auto& group = controller.takes().groups[0];
     CHECK (group.takes.size() == 3);
@@ -2103,12 +2103,12 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
     CHECK (takeLevel (*controller.session().take(), 8.1, 11.9) < 0.02);
 
     // Round the same loop again: more takes in the same group.
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setLoopEnabled (true);
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setLoopEnabled (true);
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 8.0, 0.15f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     REQUIRE (controller.takes().groups.size() == 1);
     CHECK (controller.takes().groups[0].takes.size() == 4);
@@ -2116,12 +2116,12 @@ TEST_CASE ("Controller: with the loop on, each pass round the range is a take of
 
     // A punch over it settles the group as it sounds, and its takes go.
     CHECK (pumpUntil ([&] { return folder.getChildFile ("loop-1-4.flac").existsAsFile(); }, 5000));
-    controller.setLoopEnabled (false);
-    controller.setRange ({ 12.0, 16.0 });
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setLoopEnabled (false);
+    controller.playhead().setRange ({ 12.0, 16.0 });
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 6.0, 0.3f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     CHECK (controller.takes().groups.empty());
     controller.save();
@@ -2154,15 +2154,15 @@ TEST_CASE ("Controller: committing a range settles its loops as they sound and d
     auto& controller = *rig.controller;
     const auto folder = rig.temp.folder.getChildFile ("songs/song-1/takes");
     controller.setMode (Controller::Mode::playback);
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setLoopEnabled (true);
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setLoopEnabled (true);
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0);
     runAudio (*rig.host, 4.0, 0.02f);
     runAudio (*rig.host, 4.0, 0.2f);
     runAudio (*rig.host, 0.5);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     REQUIRE (controller.takes().groups.size() == 1);
     REQUIRE (controller.chooseTake (0, { 8.0, 12.0 }, 0));
@@ -2171,9 +2171,9 @@ TEST_CASE ("Controller: committing a range settles its loops as they sound and d
 
     // Nothing to commit outside it, and nothing while recording.
     CHECK (controller.commitTakes ({ 0.0, 8.0 }) == 0);
-    controller.setTakeRecording (true);
+    controller.playhead().setTakeRecording (true);
     CHECK (controller.commitTakes ({ 8.0, 16.0 }) == 0);
-    controller.setTakeRecording (false);
+    controller.playhead().setTakeRecording (false);
 
     // Any stretch that reaches into the loop commits all of it.
     CHECK (controller.commitTakes ({ 10.0, 11.0 }) == 1);
@@ -2200,28 +2200,28 @@ TEST_CASE ("Controller: changing the range or the loop under an armed recording 
     Rig rig;
     auto& controller = *rig.controller;
     controller.setMode (Controller::Mode::playback);
-    controller.setRange ({ 8.0, 16.0 });
-    controller.setTakeRecording (true);
-    CHECK (controller.loopBeingRecorded() == nullptr);
+    controller.playhead().setRange ({ 8.0, 16.0 });
+    controller.playhead().setTakeRecording (true);
+    CHECK (controller.playhead().loopBeingRecorded() == nullptr);
 
     // Stopped, it stays armed, now going round the loop.
-    controller.setLoopEnabled (true);
-    CHECK (controller.isTakeRecording());
-    REQUIRE (controller.loopBeingRecorded() != nullptr);
-    CHECK (controller.loopBeingRecorded()->loop().start == 8.0);
-    controller.setRange ({ 4.0, 8.0 });
-    REQUIRE (controller.loopBeingRecorded() != nullptr);
-    CHECK (controller.loopBeingRecorded()->loop().start == 4.0);
+    controller.playhead().setLoopEnabled (true);
+    CHECK (controller.playhead().isTakeRecording());
+    REQUIRE (controller.playhead().loopBeingRecorded() != nullptr);
+    CHECK (controller.playhead().loopBeingRecorded()->loop().start == 8.0);
+    controller.playhead().setRange ({ 4.0, 8.0 });
+    REQUIRE (controller.playhead().loopBeingRecorded() != nullptr);
+    CHECK (controller.playhead().loopBeingRecorded()->loop().start == 4.0);
 
     // Playing, recording stops and what was recorded is kept.
-    controller.togglePlay();
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0 + 2.0 + 1.0, 0.05f);       // count-in, once round, and some
-    controller.setLoopEnabled (false);
-    CHECK (! controller.isTakeRecording());
-    CHECK (controller.isPlaying());
+    controller.playhead().setLoopEnabled (false);
+    CHECK (! controller.playhead().isTakeRecording());
+    CHECK (controller.playhead().isPlaying());
     REQUIRE (controller.takes().groups.size() == 1);
     CHECK (controller.takes().groups[0].takes.size() == 1);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.1);
 }
 
@@ -2366,7 +2366,7 @@ TEST_CASE ("AudioHost: the guitar is muted until the player unmutes, and again w
 
     // Ordinary use neither mutes nor unmutes.
     controller.selectSong (1);
-    controller.padTapped (0.0);
+    controller.playhead().padTapped (0.0);
     controller.setMode (Controller::Mode::live);
     controller.tones().setTuning (true);
     controller.tones().setTuning (false);
@@ -2376,7 +2376,7 @@ TEST_CASE ("AudioHost: the guitar is muted until the player unmutes, and again w
     // ...and nothing but the player unmutes either.
     rig.host->setMuted (true);
     controller.selectSong (0);
-    controller.padTapped (0.0);
+    controller.playhead().padTapped (0.0);
     runAudio (*rig.host, 0.2);
     CHECK (rig.host->isMuted());
 }
@@ -2708,11 +2708,11 @@ TEST_CASE ("Controller: the mod strip moves the live tone's mod control without 
     CHECK (controller.songData().lanes.empty());
 
     // Moved while the song plays, it is still a performance: nothing is written into the song.
-    controller.padTapped (0.0);
+    controller.playhead().padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.tones().setModPosition (0, 1.0f);
     runAudio (*rig.host, 0.6);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     CHECK (controller.songData().lanes.empty());
     CHECK_NEAR (rig.library->findTone ("metalcore-lead")->get ("delay.mix"), 0.22, 1e-6);
@@ -2786,11 +2786,11 @@ TEST_CASE ("Controller: an expression pedal moves the live tone's mod control fr
     // Moved while the song plays, the pedal is a performance too: the song gets no lane.
     controller.rigSettings().setExpressionController (11);
     controller.tones().selectSlot (0);
-    controller.padTapped (0.0);
+    controller.playhead().padTapped (0.0);
     runAudio (*rig.host, 0.6);
     controller.handleController (1, 11, 127);
     runAudio (*rig.host, 0.6);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     CHECK (controller.songData().findLane (0, "delay.mix") == nullptr);
 }
@@ -2853,7 +2853,7 @@ TEST_CASE ("Controller: fades, levels and faders are undone and redone, a fader'
     CHECK (! controller.canUndo());
     CHECK (! controller.undo());
 
-    controller.setRange ({ 8.0, 16.0 });
+    controller.playhead().setRange ({ 8.0, 16.0 });
     REQUIRE (controller.fadeRange (Controller::Fade::in));
     REQUIRE (controller.setVolumeAcross ({ 0.0, 4.0 }, 0.3f));
     CHECK (controller.rangeFades (Controller::Fade::in));
@@ -2892,7 +2892,7 @@ TEST_CASE ("Controller: edits wait for a save, and are kept with their song unti
     const auto onDisk = [&rig] { Library reopened (rig.temp.folder); reopened.scan(); return reopened.loadUserData ("song-1"); };
     CHECK (! controller.hasUnsavedChanges());
 
-    controller.setRange ({ 8.0, 16.0 });
+    controller.playhead().setRange ({ 8.0, 16.0 });
     REQUIRE (controller.fadeRange (Controller::Fade::out));
     CHECK (controller.hasUnsavedChanges());
     pump (1500);
@@ -2903,7 +2903,7 @@ TEST_CASE ("Controller: edits wait for a save, and are kept with their song unti
     CHECK (! controller.canUndo());
     CHECK (controller.hasUnsavedChanges());
     controller.selectSong (0);
-    controller.setRange ({ 8.0, 16.0 });
+    controller.playhead().setRange ({ 8.0, 16.0 });
     CHECK (controller.rangeFades (Controller::Fade::out));
     CHECK (controller.canUndo());
     CHECK (onDisk().volume.empty());
@@ -2935,24 +2935,24 @@ TEST_CASE ("Controller: a recording and a copy of the range are undone with the 
     auto& controller = *rig.controller;
     controller.setMode (Controller::Mode::playback);
 
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0 + 15.5, 0.2f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     REQUIRE (controller.hasTake());
     const auto recorded = controller.session().take();
     REQUIRE (recorded != nullptr);
 
     // Copying bars 3-4 over bars 6-7, after a quiet punch into them.
-    controller.setRange ({ 20.0, 28.0 });
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setRange ({ 20.0, 28.0 });
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0 + 8.5, 0.0f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     CHECK (takeLevel (*controller.session().take(), 20.1, 27.9) < 0.01);
-    controller.setRange ({ 8.0, 16.0 });
+    controller.playhead().setRange ({ 8.0, 16.0 });
     REQUIRE (! controller.copyRangeTo (20.0).isEmpty());
     CHECK (takeLevel (*controller.session().take(), 20.1, 27.9) > 0.1);
 
@@ -2977,14 +2977,14 @@ TEST_CASE ("Controller: the recorded guitar is cleared across the range")
     auto& controller = *rig.controller;
     controller.setMode (Controller::Mode::playback);
 
-    controller.setTakeRecording (true);
-    controller.togglePlay();
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().togglePlay();
     runAudio (*rig.host, 4.0 + 15.5, 0.2f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
 
     CHECK ((! controller.clearTakeInRange()));                   // no range yet
-    controller.setRange ({ 8.0, 16.0 });
+    controller.playhead().setRange ({ 8.0, 16.0 });
     REQUIRE (controller.clearTakeInRange());
 
     auto take = controller.session().take();
@@ -3037,10 +3037,10 @@ TEST_CASE ("Controller: a song is bounced to a file, as the full mix or the guit
 
     // A second of guitar from the top of the song, the backing's two seconds playing under it.
     controller.setMode (Controller::Mode::playback);
-    controller.setTakeRecording (true);
-    controller.padTapped (0.0);
+    controller.playhead().setTakeRecording (true);
+    controller.playhead().padTapped (0.0);
     runAudio (*rig.host, 5.0, 0.2f);
-    controller.stop();
+    controller.playhead().stop();
     runAudio (*rig.host, 0.2);
     REQUIRE (controller.hasTake());
 
@@ -3187,6 +3187,64 @@ TEST_CASE ("Bouncer: one bounce at a time is written to its file, and a stopped 
     CHECK (bouncer.lastError() == "Bounce stopped");
     CHECK (bouncer.lastFile() == juce::File());
     CHECK (! stopped.existsAsFile());
+}
+
+TEST_CASE ("Playhead: the range stays within the song, the loop goes only with one, and recording only where allowed")
+{
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1", 32.0, false);
+    AudioHost host;
+    REQUIRE (host.prepareOffline (48000.0, 512).isEmpty());
+    Library library (temp.folder);
+    library.scan();
+    SongDocument doc (library, host.session());
+    juce::ChangeBroadcaster screens;
+    Playhead playhead (host, doc, screens);
+
+    // With no song there is nothing to pick or record.
+    playhead.setRange ({ 4.0, 8.0 });
+    CHECK (! playhead.hasRange());
+
+    doc.open (*library.findSong ("song-1"), {});
+    playhead.setLoopEnabled (true);
+    CHECK (! playhead.isLoopEnabled());
+    playhead.setRange ({ 24.0, 40.0 });
+    CHECK (playhead.range().end == 32.0);
+    playhead.setLoopEnabled (true);
+    CHECK (playhead.isLoopEnabled());
+
+    // Phrase by phrase, cut short at the end.
+    playhead.setRange ({ 0.0, 8.0 });
+    CHECK (playhead.stepRange (1));
+    CHECK (playhead.range().start == 8.0);
+    CHECK (playhead.stepRange (-1));
+    CHECK (playhead.range().start == 0.0);
+    CHECK (! playhead.stepRange (-1));
+
+    // Laid out shorter, the range keeps within the song.
+    playhead.setRange ({ 24.0, 32.0 });
+    doc.edit ([&doc] (guitarrero::SongUserData& data)
+    {
+        auto laid = guitarrero::structureOf (doc.imported(), data);
+        guitarrero::setLength (laid, 28.0);
+        data.structure = std::move (laid);
+    });
+    playhead.songLaidOut();
+    CHECK (playhead.range().end == doc.song().lengthBeats);
+
+    // Recording waits for playback mode, and stops when it is left.
+    playhead.setTakeRecording (true);
+    CHECK (! playhead.isTakeRecording());
+    playhead.allowRecording (true);
+    playhead.setTakeRecording (true);
+    CHECK (playhead.isTakeRecording());
+    playhead.allowRecording (false);
+    CHECK (! playhead.isTakeRecording());
+
+    // A new song starts with no range.
+    playhead.songLoaded();
+    CHECK (! playhead.hasRange());
+    CHECK (! playhead.isLoopEnabled());
 }
 
 TEST_CASE ("Tones: a slot's tone is the song's to undo, a tone's edits the library's, and a reshaped tone asks for new chains")

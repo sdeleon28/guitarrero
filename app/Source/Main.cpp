@@ -69,7 +69,7 @@ public:
         {
             const auto target = juce::File::getCurrentWorkingDirectory().getChildFile (valueOf ("--snapshot"));
             if (has ("--range"))
-                controller->setRange ({ valueOf ("--range").upToFirstOccurrenceOf ("-", false, false).getDoubleValue(),
+                controller->playhead().setRange ({ valueOf ("--range").upToFirstOccurrenceOf ("-", false, false).getDoubleValue(),
                                         valueOf ("--range").fromFirstOccurrenceOf ("-", false, false).getDoubleValue() });
             MainComponent component (*controller, *sync, {});
             if (has ("--size"))
@@ -130,7 +130,7 @@ public:
             controller->onSaved = [this] { if (sync != nullptr) sync->syncSoon(); };
             sync->setAutoSync (true, [this]
             {
-                return controller != nullptr && ! controller->isPlaying() && ! controller->isTakeRecording()
+                return controller != nullptr && ! controller->playhead().isPlaying() && ! controller->playhead().isTakeRecording()
                        && controller->mode() != Controller::Mode::live;
             });
             // On stage nothing syncs at all, not even when asked: see SyncService::holdWhile.
@@ -155,7 +155,7 @@ public:
                 host->setMuted (true);
                 host->session().stems().setLevel (0.0f);     // the kill switch leaves the backing playing: turn that down too
                 controller->audioStarted();
-                controller->padTapped (0.0);
+                controller->playhead().padTapped (0.0);
                 std::printf ("smoke test: audio %s\n", error.isEmpty() ? "started" : error.toRawUTF8());
 
                 juce::Timer::callAfterDelay (4000, [this]
@@ -164,7 +164,7 @@ public:
                     std::printf ("smoke test: %s, %.0f Hz, buffer %d, %d inputs, cpu %.0f%%, %d dropouts, song \"%s\" %s at beat %.1f\n",
                                  status.deviceName.toRawUTF8(), status.sampleRate, status.bufferSize, status.numInputs,
                                  status.cpu * 100.0, status.xruns, controller->song().title.c_str(),
-                                 controller->isPlaying() ? "playing" : "stopped", controller->position());
+                                 controller->playhead().isPlaying() ? "playing" : "stopped", controller->playhead().position());
                     std::fflush (stdout);
                     quit();
                 });
@@ -260,7 +260,7 @@ private:
             // The space bar plays and stops, from any screen, as in a DAW.
             if (key == juce::KeyPress (juce::KeyPress::spaceKey))
             {
-                controller.togglePlay();
+                controller.playhead().togglePlay();
                 return true;
             }
             using Mods = juce::ModifierKeys;

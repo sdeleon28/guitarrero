@@ -17,6 +17,7 @@
 #include "RigSettings.h"
 #include "Library.h"
 #include "Mixer.h"
+#include "Playhead.h"
 #include "SongDocument.h"
 #include "SongStore.h"
 #include "Tones.h"
@@ -79,42 +80,13 @@ public:
     /// 0 when another song has claimed its position's number.
     int programFor (int indexInList) const;
 
-    // --- transport ----------------------------------------------------------
-    bool isPlaying() const noexcept;
-    double position() const noexcept;
+    // --- the transport, the range and recording ----------------------------------------
 
-    /// Plays from where the playhead is, or stops. With a take armed, it counts
-    /// in first: see play().
-    void togglePlay();
+    /// Where the song is played from: the transport, the range and the loop round it, and
+    /// recording the reference take.
+    Playhead& playhead() noexcept { return head; }
 
-    /// Plays from a beat. With a take armed it counts in for two bars first,
-    /// starting that far before the beat, so the backing before it is heard and
-    /// a click counts the beats before the song's start. What is recorded is the
-    /// range if there is one (Play starts at the range then), or else the song
-    /// from that beat on.
-    void play (double fromBeat);
-    void stop();
-
-    static constexpr int countInBars = guitarrero::TakeRecorder::countInBars;
-
-    /// A pad was tapped: starts playing from there, or while playing jumps there at the next bar line.
-    void padTapped (double beat);
-
-    // --- the range and the loop ----------------------------------------------
-
-    /// The stretch of the song the player picked: what holding a tone or a fade
-    /// acts on, what a recording punches in and out of, and what the loop goes
-    /// round. Empty for none. A new song starts with none.
-    guitarrero::BeatRange range() const noexcept { return currentRange; }
-    bool hasRange() const noexcept { return ! currentRange.isEmpty(); }
-
-    /// Picks a stretch; an empty one clears it, and with it the loop. Picking
-    /// another leaves the loop on or off as it was.
-    void setRange (guitarrero::BeatRange range);
-
-    /// Whether playback goes round the range. Only with a range.
-    bool isLoopEnabled() const noexcept { return loopOn; }
-    void setLoopEnabled (bool enabled);
+    // --- edits over the range ------------------------------------------------------------
 
     /// Gives the range to a slot's tone, or with silentSlot to none, leaving the
     /// guitar silent there: the song does so from now on and carries on as before
@@ -218,10 +190,6 @@ public:
     /// Gives a lane points edited one by one. One undo step. An empty list takes the lane out.
     bool setLanePoints (const Lane& lane, std::vector<guitarrero::AutomationPoint> points);
 
-    /// Moves the range its own length on or back, a bar at the least and in whole bars,
-    /// to work through a song phrase by phrase. Cut short at the end of the song.
-    bool stepRange (int direction);
-
     // --- laying the song out ---------------------------------------------------------
 
     /// Makes the song longer or shorter at its end: bars added carry on its last section,
@@ -239,17 +207,6 @@ public:
     // --- the reference take of the dry guitar -----------------------------------
     bool hasTake() const noexcept { return doc.edits().takeAvailable; }
 
-    /// Arms recording the take: the guitar is written into it while the song
-    /// plays, inside the take window, and the take is saved when the song stops
-    /// or recording is turned off. Only in playback mode. Turned on while the
-    /// song plays, it punches in at once (or at the range); see play() for
-    /// starting from stopped.
-    bool isTakeRecording() const noexcept { return recorder.isArmed(); }
-    void setTakeRecording (bool shouldRecord);
-
-    /// Where the take is being written: the range punched into, or the song
-    /// from where recording started. Only meaningful while recording.
-    guitarrero::BeatRange takeWindow() const noexcept { return recorder.window(); }
 
     // --- takes recorded round a loop ------------------------------------------------
 
@@ -265,8 +222,6 @@ public:
     /// A take's waveform, or null while it is still loading.
     std::shared_ptr<const guitarrero::TakePeaks> peaksOfTake (const std::string& file) const;
 
-    /// The loop being recorded now, to draw its passes as they come; null when none is.
-    std::shared_ptr<const guitarrero::LoopRecording> loopBeingRecorded() const noexcept { return recorder.loopBeingRecorded(); }
 
     /// Plays a take of a group across a stretch of its range, and puts it into the
     /// reference take there now. Not while recording.
@@ -331,8 +286,8 @@ public:
     /// Edits to a song (its tones, faders, fades, levels, automation, the reference take
     /// and the takes round a loop) are steps that can be undone and redone, song by song.
     /// Not while a take records.
-    bool canUndo() const noexcept { return ! recorder.isArmed() && doc.edits().history.canUndo(); }
-    bool canRedo() const noexcept { return ! recorder.isArmed() && doc.edits().history.canRedo(); }
+    bool canUndo() const noexcept { return ! head.isTakeRecording() && doc.edits().history.canUndo(); }
+    bool canRedo() const noexcept { return ! head.isTakeRecording() && doc.edits().history.canRedo(); }
     bool undo();
     bool redo();
 
@@ -358,9 +313,6 @@ private:
     void rebuildLaunchList();
     void loadBackingAndTake();
     void applyGuitarSource();
-    void finishTake();
-    void startTakeFrom (double beat);
-    void rearmTake();
     bool renderGroup (int index);
 
     AudioHost& host;
@@ -373,8 +325,9 @@ private:
     /// The current song and the player's edits of it, with the steps to undo them.
     SongDocument doc { lib, host.session() };
 
-    /// Records the reference take and the takes round a loop, into the current song's edits.
-    guitarrero::TakeRecorder recorder { host.session(), doc.edits() };
+
+    /// The transport, the range and the loop, and recording the take.
+    Playhead head { host, doc, *this };
 
     /// Lays the current song out from its data's structure, keeping the range within it.
     void layOutSong();
@@ -388,11 +341,8 @@ private:
 
     bool stemsLoading = false;
     int loadGeneration = 0;
-    guitarrero::BeatRange currentRange;
 
-    bool loopOn = false;
     int ticksUntilFolderCheck = 0;
-    bool wasPlaying = false;
 
 
     // What songs were saved with, the edits of songs switched away from, and the file work.
