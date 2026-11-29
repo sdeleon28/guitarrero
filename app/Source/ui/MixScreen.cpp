@@ -218,7 +218,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
         auto& strip = toneStrips[(size_t) i];
-        strip.onMove = [this, i] (float v) { controller.setSlotFader (i, faderToGain (v)); };
+        strip.onMove = [this, i] (float v) { controller.mixer().setSlotFader (i, faderToGain (v)); };
         strip.onButton = [this, i] { controller.selectSlot (i); };      // to hear the tone being levelled
         strip.onPlate = [this, i]
         {
@@ -237,7 +237,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     }
 
     groupStrip.setName ("Guitars");
-    groupStrip.onMove = [this] (float v) { controller.setGuitarFader (faderToGain (v)); };
+    groupStrip.onMove = [this] (float v) { controller.mixer().setGuitarFader (faderToGain (v)); };
     groupStrip.onPlate = [this]
     {
         chooseColour (groupStrip, controller.songData().guitarColour, [this] (std::uint32_t chosen)
@@ -248,7 +248,7 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     addAndMakeVisible (groupStrip);
 
     backingStrip.setName ("Backing");
-    backingStrip.onMove = [this] (float v) { controller.setBackingFader (faderToGain (v)); };
+    backingStrip.onMove = [this] (float v) { controller.mixer().setBackingFader (faderToGain (v)); };
     backingStrip.onPlate = [this]
     {
         chooseColour (backingStrip, controller.songData().backingColour, [this] (std::uint32_t chosen)
@@ -388,26 +388,26 @@ void MixScreen::rebuildStems()
         auto* strip = stemStrips.add (new MixerStrip());
         strip->onMove = [this, i] (float v)
         {
-            auto mix = controller.stemMix (i);
+            auto mix = controller.mixer().stemMix (i);
             mix.gain = faderToGain (v);
-            controller.setStemMix (i, mix);
+            controller.mixer().setStemMix (i, mix);
         };
         strip->onButton = [this, i]
         {
-            auto mix = controller.stemMix (i);
+            auto mix = controller.mixer().stemMix (i);
             mix.mute = ! mix.mute;
-            controller.setStemMix (i, mix);
+            controller.mixer().setStemMix (i, mix);
             refresh();
         };
         strip->onPlate = [this, i]
         {
             if (i >= stemStrips.size())
                 return;
-            chooseColour (*stemStrips[i], controller.stemMix (i).colour, [this, i] (std::uint32_t chosen)
+            chooseColour (*stemStrips[i], controller.mixer().stemMix (i).colour, [this, i] (std::uint32_t chosen)
             {
-                auto mix = controller.stemMix (i);
+                auto mix = controller.mixer().stemMix (i);
                 mix.colour = chosen;
-                controller.setStemMix (i, mix);
+                controller.mixer().setStemMix (i, mix);
                 refresh();
             });
         };
@@ -429,10 +429,10 @@ void MixScreen::refresh()
     const bool live = controller.mode() == Controller::Mode::live;
     for (int i = 0; i < stemStrips.size(); ++i)
     {
-        const auto mix = controller.stemMix (i);
+        const auto mix = controller.mixer().stemMix (i);
         auto& strip = *stemStrips[i];
         strip.setName (juce::String::fromUTF8 (song.stems[(size_t) i].name.c_str()));
-        strip.setTint (stripColour (controller.stemColour (i)));
+        strip.setTint (stripColour (controller.mixer().stemColour (i)));
         if (! strip.isBeingDragged())
             strip.setValue (gainToFader (mix.gain));
         strip.setDimmed (mix.mute || live);
@@ -448,18 +448,18 @@ void MixScreen::refresh()
         strip.setName (tone != nullptr ? juce::String::fromUTF8 (tone->name.c_str()) : juce::String ("None"));
         strip.setTint (stripColour (chosen != guitarrero::noColour ? chosen : guitarColour));
         if (! strip.isBeingDragged())
-            strip.setValue (gainToFader (controller.slotFader (i)));
+            strip.setValue (gainToFader (controller.mixer().slotFader (i)));
         strip.setDimmed (tone == nullptr);
         strip.setButton (slotLetters[i], tone != nullptr && i == controller.liveSlot());
     }
 
     groupStrip.setTint (stripColour (data.guitarColour != guitarrero::noColour ? data.guitarColour : guitarColour));
     if (! groupStrip.isBeingDragged())
-        groupStrip.setValue (gainToFader (controller.guitarFader()));
+        groupStrip.setValue (gainToFader (controller.mixer().guitarFader()));
 
     backingStrip.setTint (stripColour (data.backingColour != guitarrero::noColour ? data.backingColour : backingColour));
     if (! backingStrip.isBeingDragged())
-        backingStrip.setValue (gainToFader (controller.backingFader()));
+        backingStrip.setValue (gainToFader (controller.mixer().backingFader()));
     backingStrip.setDimmed (live);
 
     showBounce();

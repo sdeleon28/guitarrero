@@ -1048,7 +1048,7 @@ TEST_CASE ("Controller: the guitar fades in or out across the range, and back to
     CHECK (! controller.fadeRange (Fade::in));                   // no range yet
     CHECK (! controller.rangeFades (Fade::none));
 
-    controller.setSlotFader (0, 0.5f);
+    controller.mixer().setSlotFader (0, 0.5f);
     controller.setRange ({ 8.0, 16.0 });                        // the loop is off: fades do not need it
     CHECK (controller.rangeFades (Fade::none));
     REQUIRE (controller.fadeRange (Fade::in));
@@ -1058,8 +1058,8 @@ TEST_CASE ("Controller: the guitar fades in or out across the range, and back to
     CHECK_NEAR (guitarrero::valueAt (volume, 4.0, guitarrero::fullVolume, false), 1.0, 1e-6);
     CHECK_NEAR (guitarrero::valueAt (volume, 12.0, guitarrero::fullVolume, false), 0.5, 1e-6);
     CHECK_NEAR (guitarrero::valueAt (volume, 16.0, guitarrero::fullVolume, false), 1.0, 1e-6);
-    CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);           // the faders stay where they were
-    CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (0), 0.5, 1e-6);           // the faders stay where they were
+    CHECK_NEAR (controller.mixer().guitarFader(), 1.0, 1e-6);
 
     // Turned round, and then put back to full: nothing is left of it.
     REQUIRE (controller.fadeRange (Fade::out));
@@ -1301,7 +1301,7 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
     Rig rig;
     auto& controller = *rig.controller;
     const auto second = controller.slotTone (1)->id;
-    controller.setSlotFader (1, 0.5f);
+    controller.mixer().setSlotFader (1, 0.5f);
     controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 }, { 16.0, 0 } }; });
     controller.play (8.0);
     runAudio (*rig.host, 0.3);
@@ -1310,7 +1310,7 @@ TEST_CASE ("Controller: a tone can be taken out of a song, the bars it played go
     // Out of the song, and quiet at once where it was playing; the tone itself stays in the library.
     REQUIRE (controller.removeSlot (1));
     CHECK (controller.slotTone (1) == nullptr);
-    CHECK_NEAR (controller.slotFader (1), 1.0, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (1), 1.0, 1e-6);
     CHECK (! controller.session().rack().isSlotUsed (1));
     CHECK (controller.liveSlot() == guitarrero::ToneRack::noSlot);
     CHECK (guitarrero::slotAt (controller.songData().switches, 10.0) == guitarrero::silentSlot);
@@ -1346,13 +1346,13 @@ TEST_CASE ("Controller: the groups' levels belong to the setlist, the same in ev
     controller.libraryEdited();
 
     controller.selectSetlist (setId);
-    CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
-    controller.setGuitarFader (0.5f);
-    controller.setBackingFader (0.25f);
+    CHECK_NEAR (controller.mixer().guitarFader(), 1.0, 1e-6);
+    controller.mixer().setGuitarFader (0.5f);
+    controller.mixer().setBackingFader (0.25f);
 
     // Another song of the set plays at the same levels.
     controller.selectSong (1);
-    CHECK_NEAR (controller.guitarFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.mixer().guitarFader(), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
     CHECK_NEAR (controller.session().stems().getLevel(), 0.25, 1e-6);
 
@@ -1375,7 +1375,7 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
     Rig rig;
     auto& controller = *rig.controller;
     const auto first = controller.slotTone (0)->id, second = controller.slotTone (1)->id;
-    controller.setSlotFader (1, 0.5f);
+    controller.mixer().setSlotFader (1, 0.5f);
     controller.document().edit ([] (guitarrero::SongUserData& data) { data.switches = { { 8.0, 1 } }; });
     controller.selectSlot (1);
 
@@ -1383,7 +1383,7 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
     REQUIRE (controller.moveSlot (1, 0));
     CHECK (controller.slotTone (0)->id == second);
     CHECK (controller.slotTone (1)->id == first);
-    CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (0), 0.5, 1e-6);
     CHECK (controller.liveSlot() == 0);                 // the tone that was playing still is
     CHECK (guitarrero::slotAt (controller.songData().switches, 4.0) == 1);
     CHECK (guitarrero::slotAt (controller.songData().switches, 8.0) == 0);
@@ -1402,7 +1402,7 @@ TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
     REQUIRE (controller.slotTone (0) != nullptr);
     CHECK (controller.slotTone (0)->id != second);
     CHECK (controller.slotTone (0)->name == controller.slotTone (3)->name + " copy");
-    CHECK_NEAR (controller.slotFader (0), 0.5, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (0), 0.5, 1e-6);
 }
 
 TEST_CASE ("Controller: when a song plays through, it stops and stays on it")
@@ -1552,20 +1552,20 @@ TEST_CASE ("Controller: slots can be given other tones, emptied and levelled")
     controller.selectSlot (3);                       // an empty slot cannot be made live
     CHECK (controller.liveSlot() == 0);
 
-    controller.setSlotFader (1, 0.5f);
-    CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
+    controller.mixer().setSlotFader (1, 0.5f);
+    CHECK_NEAR (controller.mixer().slotFader (1), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
 
     // The group fader moves every tone, each keeping its own level under it.
-    CHECK_NEAR (controller.guitarFader(), 1.0, 1e-6);
-    controller.setGuitarFader (0.5f);
-    CHECK_NEAR (controller.guitarFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.mixer().guitarFader(), 1.0, 1e-6);
+    controller.mixer().setGuitarFader (0.5f);
+    CHECK_NEAR (controller.mixer().guitarFader(), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
-    CHECK_NEAR (controller.slotFader (1), 0.5, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (1), 0.5, 1e-6);
     CHECK_NEAR (controller.session().rack().fader (1), 0.5, 1e-6);
     controller.assignTone (2, lead);                 // the song goes to the session again: the group still holds
     CHECK_NEAR (controller.session().rack().getLevel(), 0.5, 1e-6);
-    controller.setGuitarFader (1.0f);
+    controller.mixer().setGuitarFader (1.0f);
 
     // Give the tone another amp and an extra block while it sits in the slot: the slot gets a new chain.
     const auto before = controller.slotChain (1);
@@ -2235,21 +2235,21 @@ TEST_CASE ("Controller: practice and playback load the backing, live plays the g
     CHECK (controller.session().stems().stems()->clips.size() == 2);
     CHECK_NEAR (controller.session().stems().getLevel(), 1.0, 1e-6);
 
-    auto mix = controller.stemMix (1);
+    auto mix = controller.mixer().stemMix (1);
     CHECK_NEAR (mix.gain, 1.0, 1e-6);
     mix.gain = 0.5f;
-    controller.setStemMix (1, mix);
+    controller.mixer().setStemMix (1, mix);
     CHECK_NEAR (controller.session().stems().stemGain (1), 0.5, 1e-6);
     mix.mute = true;
-    controller.setStemMix (1, mix);
+    controller.mixer().setStemMix (1, mix);
     CHECK_NEAR (controller.session().stems().stemGain (1), 0.0, 1e-6);
-    CHECK (controller.stemMix (1).mute);
+    CHECK (controller.mixer().stemMix (1).mute);
 
     // The backing's group fader moves every stem at once, each keeping its own level under it.
-    controller.setBackingFader (0.5f);
-    CHECK_NEAR (controller.backingFader(), 0.5, 1e-6);
+    controller.mixer().setBackingFader (0.5f);
+    CHECK_NEAR (controller.mixer().backingFader(), 0.5, 1e-6);
     CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
-    CHECK_NEAR (controller.stemMix (0).gain, 1.0, 1e-6);
+    CHECK_NEAR (controller.mixer().stemMix (0).gain, 1.0, 1e-6);
     controller.setMode (Controller::Mode::live);     // live silences the backing whatever its fader says
     CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
     controller.setMode (Controller::Mode::practice);
@@ -2258,16 +2258,16 @@ TEST_CASE ("Controller: practice and playback load the backing, live plays the g
     CHECK_NEAR (controller.session().stems().getLevel(), 0.5, 1e-6);
 
     // A fader is the colour its stem was imported with until the player picks another.
-    CHECK (controller.stemColour (0) == guitarrero::noColour);
-    CHECK (controller.stemColour (1) == 0x2f6fe6);
-    CHECK (controller.stemColour (7) == guitarrero::noColour);
+    CHECK (controller.mixer().stemColour (0) == guitarrero::noColour);
+    CHECK (controller.mixer().stemColour (1) == 0x2f6fe6);
+    CHECK (controller.mixer().stemColour (7) == guitarrero::noColour);
     mix.colour = 0xe63cc8;
-    controller.setStemMix (1, mix);
-    CHECK (controller.stemColour (1) == 0xe63cc8);
-    CHECK (controller.stemMix (1).mute);
+    controller.mixer().setStemMix (1, mix);
+    CHECK (controller.mixer().stemColour (1) == 0xe63cc8);
+    CHECK (controller.mixer().stemMix (1).mute);
     mix.colour = guitarrero::noColour;
-    controller.setStemMix (1, mix);
-    CHECK (controller.stemColour (1) == 0x2f6fe6);
+    controller.mixer().setStemMix (1, mix);
+    CHECK (controller.mixer().stemColour (1) == 0x2f6fe6);
 
     controller.setMode (Controller::Mode::live);
     CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
@@ -2648,7 +2648,7 @@ TEST_CASE ("Controller: a board saved in one song is recalled in another")
     controller.assignTone (1, "reggae-lead");
     controller.assignTone (2, "glass-clean");
     controller.assignTone (3, {});
-    controller.setSlotFader (1, 1.4f);
+    controller.mixer().setSlotFader (1, 1.4f);
     const auto id = controller.saveBoard ("Sunday set");
     CHECK (id == "sunday-set");
     REQUIRE (rig.library->findBoard (id) != nullptr);
@@ -2665,7 +2665,7 @@ TEST_CASE ("Controller: a board saved in one song is recalled in another")
     CHECK (controller.slotTone (1)->id == "reggae-lead");
     CHECK (controller.slotTone (2)->id == "glass-clean");
     CHECK (controller.slotTone (3) == nullptr);
-    CHECK_NEAR (controller.slotFader (1), 1.4, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (1), 1.4, 1e-6);
     CHECK (controller.liveSlot() == 0);                 // the slot that was live is empty now: the first tone takes over
     REQUIRE (controller.slotChain (1) != nullptr);
     CHECK (controller.slotChain (1)->findBlock ("delay") >= 0);
@@ -2876,11 +2876,11 @@ TEST_CASE ("Controller: fades, levels and faders are undone and redone, a fader'
     CHECK (! controller.canRedo());
 
     // Moving a fader is one step, however many times it moved on the way.
-    const float before = controller.slotFader (0);
+    const float before = controller.mixer().slotFader (0);
     for (int i = 1; i <= 10; ++i)
-        controller.setSlotFader (0, 0.1f * (float) i);
+        controller.mixer().setSlotFader (0, 0.1f * (float) i);
     REQUIRE (controller.undo());
-    CHECK_NEAR (controller.slotFader (0), before, 1e-6);
+    CHECK_NEAR (controller.mixer().slotFader (0), before, 1e-6);
     CHECK_NEAR (controller.session().rack().fader (0), before, 1e-6);
     CHECK (guitarrero::slotAt (controller.songData().switches, 10.0) == 1);
 }
@@ -3187,6 +3187,48 @@ TEST_CASE ("Bouncer: one bounce at a time is written to its file, and a stopped 
     CHECK (bouncer.lastError() == "Bounce stopped");
     CHECK (bouncer.lastFile() == juce::File());
     CHECK (! stopped.existsAsFile());
+}
+
+TEST_CASE ("Mixer: a channel's move is one step of the song, the groups' levels the setlist's")
+{
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1");
+    Library library (temp.folder);
+    library.scan();
+    guitarrero::Session session;
+    SongDocument doc (library, session);
+    Mixer mixer (library, nullptr, session, doc);
+
+    guitarrero::SongEdits edits;
+    edits.data.slots = { { "a", 1.0f }, { "b", 1.0f } };
+    doc.open (*library.findSong ("song-1"), std::move (edits));
+
+    mixer.setSlotFader (1, 0.5f);
+    mixer.setSlotFader (1, 0.4f);
+    mixer.setStemMix (0, { 0.7f, true });
+    CHECK (mixer.slotFader (1) == 0.4f);
+    CHECK (mixer.slotFader (3) == 1.0f);
+    CHECK (mixer.stemMix (0).mute);
+    CHECK (mixer.stemColour (1) == 0x2f6fe6u);      // the song's own
+    doc.restore (doc.edits().history.undo (doc.state()));
+    CHECK (mixer.stemMix (0).gain == 1.0f);
+    doc.restore (doc.edits().history.undo (doc.state()));
+    CHECK (mixer.slotFader (1) == 1.0f);
+
+    // The groups' levels go with the setlist, and the backing is not heard live.
+    const auto set = library.createSetlist ("Gig");
+    mixer.loadLevels (set);
+    mixer.setBackingFader (0.5f);
+    CHECK (mixer.levelsUnsaved());
+    CHECK (session.stems().getLevel() == 0.5f);
+    mixer.setBackingHeard (false);
+    CHECK (session.stems().getLevel() == 0.0f);
+    CHECK (mixer.saveLevels (set));
+    CHECK (! mixer.levelsUnsaved());
+    CHECK (library.findSetlist (set)->backingLevel == 0.5f);
+    mixer.setBackingFader (2.0f);
+    mixer.loadLevels (set);
+    CHECK (mixer.backingFader() == 0.5f);
 }
 
 TEST_CASE ("SongDocument: edits are steps to undo, a smooth move one step, and the take goes in and out with the song")

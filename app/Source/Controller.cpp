@@ -26,14 +26,15 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
 
-    loadLevels();
+    faders.setBackingHeard (currentMode != Mode::live);
+    faders.loadLevels (setlistId);
     host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
     bouncer.onFinished = [this] { sendChangeMessage(); };
     doc.onEdited = [this]
     {
         pushSongToSession (false);
-        applyStemMix();
+        faders.applyStemMix();
         sendChangeMessage();
     };
 
@@ -69,8 +70,8 @@ void Controller::libraryEdited()
 {
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
-    if (! levelsDirty)
-        loadLevels();       // a sync may have brought the set's levels from another device
+    if (! faders.levelsUnsaved())
+        faders.loadLevels (setlistId);       // a sync may have brought the set's levels from another device
 
     // The current song may have moved within its setlist, or left it.
     const auto songs = songList();
@@ -111,7 +112,7 @@ void Controller::reloadLibrary()
             editedTones.insert (tone.id);
     if (lib.findSetlist (setlistId) == nullptr)
         setlistId.clear();
-    loadLevels();
+    faders.loadLevels (setlistId);
     chains.clear();     // tones may have changed on disk
     rebuildLaunchList();
 
@@ -127,7 +128,7 @@ void Controller::reloadLibrary()
         // Keep playing: take up whatever changed without restarting the song.
         doc.reimport (*songs[(size_t) currentIndex]);
         pushSongToSession (false);
-        applyStemMix();
+        faders.applyStemMix();
         sendChangeMessage();
     }
     else
@@ -151,7 +152,7 @@ void Controller::selectSetlist (const std::string& id)
     setlistId = lib.findSetlist (id) != nullptr ? id : std::string();
     if (props != nullptr)
         props->setValue ("setlist", juce::String (setlistId));
-    loadLevels();
+    faders.loadLevels (setlistId);
     rebuildLaunchList();
     selectSong (songList().empty() ? -1 : 0);
 }
@@ -281,43 +282,10 @@ void Controller::pushSongToSession (bool reload)
     refreshModTargets();
 }
 
-void Controller::loadLevels()
-{
-    if (const auto* setlist = lib.findSetlist (setlistId))
-    {
-        guitarLevel = setlist->guitarLevel;
-        backingLevel = setlist->backingLevel;
-    }
-    else if (props != nullptr)
-    {
-        guitarLevel = juce::jlimit (0.0f, 4.0f, (float) props->getDoubleValue ("guitarLevel", 1.0));
-        backingLevel = juce::jlimit (0.0f, 4.0f, (float) props->getDoubleValue ("backingLevel", 1.0));
-    }
-    levelsDirty = false;
-    host.session().rack().setLevel (guitarLevel);
-    applyBackingLevel();
-}
-
 void Controller::saveLevels()
 {
-    if (! levelsDirty)
-        return;
-    levelsDirty = false;
-
-    if (const auto* setlist = lib.findSetlist (setlistId))
-    {
-        auto changed = *setlist;
-        changed.guitarLevel = guitarLevel;
-        changed.backingLevel = backingLevel;
-        lib.saveSetlist (changed);
-        if (onSaved)
-            onSaved();
-    }
-    else if (props != nullptr)
-    {
-        props->setValue ("guitarLevel", guitarLevel);
-        props->setValue ("backingLevel", backingLevel);
-    }
+    if (faders.saveLevels (setlistId) && onSaved)
+        onSaved();
 }
 
 int Controller::programFor (int indexInList) const
@@ -639,27 +607,6 @@ void Controller::assignTone (int slot, const std::string& toneId)
         while (! data.slots.empty() && data.slots.back().tone.empty())
             data.slots.pop_back();
     });
-}
-
-float Controller::slotFader (int slot) const
-{
-    return slot >= 0 && slot < (int) doc.data().slots.size() ? doc.data().slots[(size_t) slot].fader : 1.0f;
-}
-
-void Controller::setSlotFader (int slot, float gain)
-{
-    if (slot < 0 || slot >= (int) doc.data().slots.size())
-        return;
-    // Straight to the rack for a smooth move; one move of the fader is one step to undo.
-    doc.tweak ("fader " + std::to_string (slot), [slot, gain] (guitarrero::SongUserData& data) { data.slots[(size_t) slot].fader = gain; });
-    host.session().rack().setFader (slot, gain);
-}
-
-void Controller::setGuitarFader (float gain)
-{
-    guitarLevel = juce::jlimit (0.0f, 4.0f, gain);
-    host.session().rack().setLevel (guitarLevel);
-    levelsDirty = true;
 }
 
 std::shared_ptr<guitarrero::Chain> Controller::slotChain (int slot) const
@@ -1101,12 +1048,12 @@ juce::String Controller::bounce (BounceKind kind)
     source.stems = full ? host.session().stems().stems() : nullptr;
     request.stemsOnDisk = full && source.stems == nullptr && ! doc.song().stems.empty();
 
-    source.guitarLevel = guitarLevel;
-    source.backingLevel = backingLevel;
+    source.guitarLevel = faders.guitarFader();
+    source.backingLevel = faders.backingFader();
     for (int i = 0; i < (int) doc.song().stems.size(); ++i)
     {
-        const auto mix = stemMix (i);
-        source.stemGains.push_back (mix.mute ? 0.0f : mix.gain);
+        const auto stem = faders.stemMix (i);
+        source.stemGains.push_back (stem.mute ? 0.0f : stem.gain);
     }
     for (const auto& slot : doc.data().slots)
         if (const auto* tone = slot.tone.empty() ? nullptr : lib.findTone (slot.tone))
@@ -1132,7 +1079,7 @@ void Controller::setMode (Mode newMode)
     currentMode = newMode;
     if (props != nullptr)
         props->setValue ("mode", currentMode == Mode::live ? 1 : currentMode == Mode::playback ? 2 : 0);
-    applyBackingLevel();
+    faders.setBackingHeard (currentMode != Mode::live);
     applyGuitarSource();
 
     // Live mode never loads the backing; practice and playback need it.
@@ -1141,57 +1088,10 @@ void Controller::setMode (Mode newMode)
     sendChangeMessage();
 }
 
-guitarrero::StemMix Controller::stemMix (int stemIndex) const
-{
-    if (stemIndex < 0 || stemIndex >= (int) doc.song().stems.size())
-        return {};
-    return doc.data().stemMix (doc.song().stems[(size_t) stemIndex].file);
-}
-
-void Controller::setStemMix (int stemIndex, guitarrero::StemMix mix)
-{
-    if (stemIndex < 0 || stemIndex >= (int) doc.song().stems.size())
-        return;
-    const auto& file = doc.song().stems[(size_t) stemIndex].file;
-    doc.tweak ("stem " + std::to_string (stemIndex), [&file, mix] (guitarrero::SongUserData& data) { data.stems[file] = mix; });
-    host.session().stems().setStemGain (stemIndex, mix.mute ? 0.0f : mix.gain);
-}
-
-std::uint32_t Controller::stemColour (int stemIndex) const
-{
-    if (stemIndex < 0 || stemIndex >= (int) doc.song().stems.size())
-        return guitarrero::noColour;
-    const auto chosen = stemMix (stemIndex).colour;
-    return chosen != guitarrero::noColour ? chosen : doc.song().stems[(size_t) stemIndex].colour;
-}
-
-void Controller::setBackingFader (float gain)
-{
-    backingLevel = juce::jlimit (0.0f, 4.0f, gain);
-    applyBackingLevel();
-    levelsDirty = true;
-}
-
-void Controller::applyBackingLevel()
-{
-    // Live sends out the guitar alone, whatever the backing's fader says.
-    host.session().stems().setLevel (currentMode == Mode::live ? 0.0f : backingLevel);
-}
-
-void Controller::applyStemMix()
-{
-    applyBackingLevel();
-    for (int i = 0; i < (int) doc.song().stems.size(); ++i)
-    {
-        const auto mix = stemMix (i);
-        host.session().stems().setStemGain (i, mix.mute ? 0.0f : mix.gain);
-    }
-}
-
 void Controller::loadBackingAndTake()
 {
     const int generation = ++loadGeneration;
-    applyStemMix();
+    faders.applyStemMix();
 
     // What is already in memory is newer than what is on disk, which may still be being written.
     const bool wantStems = currentMode != Mode::live && ! doc.song().stems.empty();
@@ -1289,7 +1189,7 @@ void Controller::restoreState (guitarrero::SongState state)
 {
     doc.restore (std::move (state));
     pushSongToSession (false);
-    applyStemMix();
+    faders.applyStemMix();
     if (! doc.data().switches.empty())
         host.session().selectSlot (guitarrero::slotAt (doc.data().switches, juce::jmax (0.0, position())));
     rebuildLaunchList();
@@ -1298,7 +1198,7 @@ void Controller::restoreState (guitarrero::SongState state)
 
 bool Controller::hasUnsavedChanges() const
 {
-    return doc.edits().dirty() || levelsDirty || ! editedTones.empty() || store.anyParkedUnsaved();
+    return doc.edits().dirty() || faders.levelsUnsaved() || ! editedTones.empty() || store.anyParkedUnsaved();
 }
 
 void Controller::save()

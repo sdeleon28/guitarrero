@@ -16,6 +16,7 @@
 #include "Bouncer.h"
 #include "RigSettings.h"
 #include "Library.h"
+#include "Mixer.h"
 #include "SongDocument.h"
 #include "SongStore.h"
 
@@ -180,20 +181,9 @@ public:
     /// the tone stays in the library. The bars the song played it in are silent
     /// from now on, at once if the song is playing one.
     bool removeSlot (int slot);
-    float slotFader (int slot) const;
-    void setSlotFader (int slot, float gain);
 
-    /// The level of the tones as a group, on top of each slot's own: what goes
-    /// out to the front of house, the master in live mode. It belongs to the
-    /// setlist (to the app with no setlist chosen), so a tone at a level sounds
-    /// the same in every song of the set.
-    float guitarFader() const noexcept { return guitarLevel; }
-    void setGuitarFader (float gain);
-
-    /// The level of the backing's stems as a group, on top of each stem's own;
-    /// the setlist's too.
-    float backingFader() const noexcept { return backingLevel; }
-    void setBackingFader (float gain);
+    /// The faders of the song's tones and stems, and of the tones and the backing as groups.
+    Mixer& mixer() noexcept { return faders; }
 
     /// The running chain of a slot, or nullptr for an empty slot.
     std::shared_ptr<guitarrero::Chain> slotChain (int slot) const;
@@ -390,12 +380,6 @@ public:
     Mode mode() const noexcept { return currentMode; }
     void setMode (Mode newMode);
     bool areStemsLoading() const noexcept { return stemsLoading; }
-    guitarrero::StemMix stemMix (int stemIndex) const;
-    void setStemMix (int stemIndex, guitarrero::StemMix mix);
-
-    /// The colour of a stem's fader: the player's choice, else the one the song
-    /// came with, else guitarrero::noColour.
-    std::uint32_t stemColour (int stemIndex) const;
 
     // --- program change -----------------------------------------------------------
 
@@ -449,8 +433,6 @@ private:
     void pushSongToSession (bool reload);
     void rebuildLaunchList();
     void loadBackingAndTake();
-    void applyStemMix();
-    void applyBackingLevel();
     void applyGuitarSource();
     void finishTake();
     void startTakeFrom (double beat);
@@ -477,10 +459,7 @@ private:
 
     std::set<std::string> editedTones;
 
-    // The groups' levels, as the current setlist keeps them; saved along with the song's data.
-    float guitarLevel = 1.0f, backingLevel = 1.0f;
-    bool levelsDirty = false;
-    void loadLevels();
+    Mixer faders { lib, props, host.session(), doc };
     void saveLevels();
 
     Mode currentMode = Mode::practice;
