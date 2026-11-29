@@ -281,8 +281,8 @@ void MixScreen::bounceClicked()
     using Kind = Controller::BounceKind;
     juce::PopupMenu menu;
     menu.addSectionHeader ("Bounce the song");
-    menu.addItem (1, "Full mix", controller.hasSong() && (controller.hasTake() || ! controller.song().stems.empty()));
-    menu.addItem (2, "Guitar only", controller.hasSong() && controller.hasTake());
+    menu.addItem (1, "Full mix", controller.hasSong() && (controller.arranger().hasTake() || ! controller.song().stems.empty()));
+    menu.addItem (2, "Guitar only", controller.hasSong() && controller.arranger().hasTake());
     juce::Component::SafePointer<MixScreen> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (bounceButton), [safe] (int result)
     {

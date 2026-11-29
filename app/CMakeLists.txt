@@ -19,6 +19,7 @@ juce_add_gui_app(Guitarrero
 
 target_sources(Guitarrero PRIVATE
     Source/AudioHost.cpp
+    Source/Arranger.cpp
     Source/Bouncer.cpp
     Source/Controller.cpp
     Source/Library.cpp
@@ -91,6 +92,7 @@ if(GUITARRERO_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
     target_sources(guitarrero_app_tests PRIVATE
         Source/AudioHost.cpp
+        Source/Arranger.cpp
         Source/Bouncer.cpp
         Source/Controller.cpp
         Source/Library.cpp
@@ -155,6 +157,7 @@ if(GUITARRERO_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
     target_sources(guitarrero_plugin_tests PRIVATE
         Source/AudioHost.cpp
+        Source/Arranger.cpp
         Source/Bouncer.cpp
         Source/Controller.cpp
         Source/Library.cpp

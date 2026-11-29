@@ -90,7 +90,7 @@ public:
                         if (auto* play = dynamic_cast<PerformScreen*> (child))
                         {
                             const auto lane = valueOf ("--curves");
-                            const Controller::Lane focused { lane.upToFirstOccurrenceOf (":", false, false).getIntValue(),
+                            const Arranger::Lane focused { lane.upToFirstOccurrenceOf (":", false, false).getIntValue(),
                                                              lane.fromFirstOccurrenceOf (":", false, false).toStdString() };
                             play->drawLanes (lane.contains (":") ? &focused : nullptr);
                         }

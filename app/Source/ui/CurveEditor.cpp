@@ -52,10 +52,10 @@ void CurveEditor::refresh()
     range = controller.playhead().range();
 
     // A lane that went (its tone taken out, its block removed) gives way to another.
-    if (! controller.laneExists (lane))
+    if (! controller.arranger().laneExists (lane))
     {
         lane = {};
-        const auto moving = controller.lanesIn (range);
+        const auto moving = controller.arranger().lanesIn (range);
         if (! moving.empty())
             lane = moving.front();
         else
@@ -64,7 +64,7 @@ void CurveEditor::refresh()
             const auto& switches = controller.songData().switches;
             const int slot = switches.empty() ? controller.tones().liveSlot() : guitarrero::slotAt (switches, range.start);
             if (const auto* tone = controller.tones().slotTone (slot); tone != nullptr && tone->mod.isSet()
-                                                               && controller.laneExists ({ slot, tone->mod.control }))
+                                                               && controller.arranger().laneExists ({ slot, tone->mod.control }))
                 lane = { slot, tone->mod.control };
         }
     }
@@ -74,9 +74,9 @@ void CurveEditor::refresh()
     repaint();
 }
 
-void CurveEditor::focus (const Controller::Lane& laneToShow)
+void CurveEditor::focus (const Arranger::Lane& laneToShow)
 {
-    if (! controller.laneExists (laneToShow))
+    if (! controller.arranger().laneExists (laneToShow))
         return;
     lane = laneToShow;
     refresh();
@@ -86,13 +86,13 @@ void CurveEditor::rebuildChips()
 {
     // The lanes that move in the range, the one in focus, and the volume, always there to be drawn.
     shownLanes.clear();
-    for (const auto& moving : controller.lanesIn (range))
+    for (const auto& moving : controller.arranger().lanesIn (range))
         if (! moving.isVolume())
             shownLanes.push_back (moving);
     if (! lane.isVolume() && std::find (shownLanes.begin(), shownLanes.end(), lane) == shownLanes.end())
     {
         const auto at = std::find_if (shownLanes.begin(), shownLanes.end(),
-                                      [this] (const Controller::Lane& l) { return l.slot > lane.slot; });
+                                      [this] (const Arranger::Lane& l) { return l.slot > lane.slot; });
         shownLanes.insert (at, lane);
     }
     shownLanes.push_back ({});
@@ -121,15 +121,15 @@ void CurveEditor::rebuildChips()
         chips[(int) i]->setToggleState (shownLanes[i] == lane, juce::dontSendNotification);
 }
 
-juce::String CurveEditor::chipName (const Controller::Lane& shown) const
+juce::String CurveEditor::chipName (const Arranger::Lane& shown) const
 {
     if (shown.isVolume())
         return "Volume";
     return juce::String (letters[juce::jlimit (0, 3, shown.slot)]) + " " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + " "
-         + controller.laneName (shown);
+         + controller.arranger().laneName (shown);
 }
 
-juce::Colour CurveEditor::laneColour (const Controller::Lane& shown) const
+juce::Colour CurveEditor::laneColour (const Arranger::Lane& shown) const
 {
     const auto& slots = controller.songData().slots;
     if (! shown.isVolume() && shown.slot < (int) slots.size() && slots[(size_t) shown.slot].colour != guitarrero::noColour)
@@ -216,7 +216,7 @@ double CurveEditor::snapped (double beat) const noexcept
 
 float CurveEditor::shaped (float value) const noexcept
 {
-    const int steps = controller.laneSteps (lane);
+    const int steps = controller.arranger().laneSteps (lane);
     return steps >= 2 ? guitarrero::stepValue (guitarrero::stepOf (value, steps), steps) : near01 (value);
 }
 
@@ -264,7 +264,7 @@ void CurveEditor::resized()
         for (const auto& other : shownLanes)
         {
             if (other == lane || (int) miniLanes.size() >= maxMiniLanes
-                || (! other.isVolume() && controller.lanePoints (other).empty())
+                || (! other.isVolume() && controller.arranger().lanePoints (other).empty())
                 || (other.isVolume() && controller.songData().volume.empty()))
                 continue;
             miniLanes.push_back ({ other, {} });
@@ -368,7 +368,7 @@ void CurveEditor::paintToneBand (juce::Graphics& g, juce::Rectangle<float> area)
         const auto band = juce::Rectangle<float> (xOf (b), area.getY(), juce::jmax (1.0f, xOf (end) - xOf (b) - 1.0f), area.getHeight());
 
         const bool silent = slot == guitarrero::silentSlot;
-        const Controller::Lane ofSlot { slot, {} };
+        const Arranger::Lane ofSlot { slot, {} };
         auto fill = silent ? theme::background : laneColour (ofSlot) == theme::active ? theme::raised : laneColour (ofSlot).withAlpha (0.55f);
         if (! lane.isVolume() && slot == lane.slot)
             fill = fill.brighter (0.25f);
@@ -389,9 +389,9 @@ void CurveEditor::paintLane (juce::Graphics& g) const
     const auto& song = controller.song();
     const auto& data = controller.songData();
     const double to = viewEnd();
-    const int steps = controller.laneSteps (lane);
+    const int steps = controller.arranger().laneSteps (lane);
     const bool stepped = steps > 0;
-    const float base = controller.laneBase (lane);
+    const float base = controller.arranger().laneBase (lane);
     const auto colour = laneColour (lane);
 
     g.setColour (theme::surface);
@@ -450,7 +450,7 @@ void CurveEditor::paintLane (juce::Graphics& g) const
     }
 
     // The lane itself, or what the finger is making of it.
-    const auto points = previewing ? preview : controller.lanePoints (lane);
+    const auto points = previewing ? preview : controller.arranger().lanePoints (lane);
     const auto path = curvePath (points, base, stepped, laneArea);
     auto fill = path;
     fill.lineTo (laneArea.getRight(), laneArea.getBottom());
@@ -495,7 +495,7 @@ void CurveEditor::paintLane (juce::Graphics& g) const
     // The lane's name and where it stands: at the playhead while it is in view, else at the range's start.
     {
         const double at = now >= range.start && now <= range.end ? now : range.start;
-        const auto label = chipName (lane) + "   " + controller.laneReading (lane, guitarrero::valueAt (points, at, base, stepped));
+        const auto label = chipName (lane) + "   " + controller.arranger().laneReading (lane, guitarrero::valueAt (points, at, base, stepped));
         const auto font = theme::font (13.0f, true);
         const auto tag = juce::Rectangle<float> (juce::GlyphArrangement::getStringWidth (font, label) + 14.0f, 20.0f)
                              .withPosition (laneArea.getX() + 6.0f, laneArea.getY() + 6.0f);
@@ -509,7 +509,7 @@ void CurveEditor::paintLane (juce::Graphics& g) const
     // What the finger has, read in the control's own units, above it.
     if (gesture != Gesture::none)
     {
-        const auto reading = controller.laneReading (lane, fingerValue);
+        const auto reading = controller.arranger().laneReading (lane, fingerValue);
         const auto font = theme::font (13.0f, true);
         const float width = juce::GlyphArrangement::getStringWidth (font, reading) + 16.0f;
         auto bubble = juce::Rectangle<float> (width, 22.0f).withCentre ({ finger.x, finger.y - 34.0f });
@@ -529,7 +529,7 @@ void CurveEditor::paintMiniLanes (juce::Graphics& g) const
         g.setColour (theme::surface);
         g.fillRoundedRectangle (area, 4.0f);
         const auto colour = laneColour (other);
-        const auto path = curvePath (controller.lanePoints (other), controller.laneBase (other), controller.laneSteps (other) > 0,
+        const auto path = curvePath (controller.arranger().lanePoints (other), controller.arranger().laneBase (other), controller.arranger().laneSteps (other) > 0,
                                      area.reduced (0.0f, 1.0f));
         g.setColour (colour.withAlpha (0.8f));
         g.strokePath (path, juce::PathStrokeType (1.5f));
@@ -583,13 +583,13 @@ void CurveEditor::chooseLaneToAdd()
         if (std::find (order.begin(), order.end(), slot) == order.end())
             order.push_back (slot);
 
-    auto candidates = std::make_shared<std::vector<Controller::Lane>>();
-    const auto item = [&] (juce::PopupMenu& menu, const Controller::Lane& candidate, const juce::String& name)
+    auto candidates = std::make_shared<std::vector<Arranger::Lane>>();
+    const auto item = [&] (juce::PopupMenu& menu, const Arranger::Lane& candidate, const juce::String& name)
     {
-        if (! controller.laneExists (candidate))
+        if (! controller.arranger().laneExists (candidate))
             return;
         candidates->push_back (candidate);
-        menu.addItem ((int) candidates->size(), name, true, ! controller.lanePoints (candidate).empty());
+        menu.addItem ((int) candidates->size(), name, true, ! controller.arranger().lanePoints (candidate).empty());
     };
 
     juce::PopupMenu menu;
@@ -601,7 +601,7 @@ void CurveEditor::chooseLaneToAdd()
         juce::PopupMenu toneMenu;
         if (tone->mod.isSet())
         {
-            item (toneMenu, { slot, tone->mod.control }, "Mod strip: " + controller.laneName ({ slot, tone->mod.control }));
+            item (toneMenu, { slot, tone->mod.control }, "Mod strip: " + controller.arranger().laneName ({ slot, tone->mod.control }));
             toneMenu.addSeparator();
         }
         for (const auto& block : tone->chain)
@@ -613,7 +613,7 @@ void CurveEditor::chooseLaneToAdd()
             item (blockMenu, { slot, guitarrero::makeKey (block.id, "on") }, "On / Off");
             for (const auto& spec : type->params)
                 item (blockMenu, { slot, guitarrero::makeKey (block.id, spec.id) }, juce::String::fromUTF8 (spec.name));
-            const auto blockName = controller.laneName ({ slot, guitarrero::makeKey (block.id, "on") }).upToLastOccurrenceOf (" On", false, false);
+            const auto blockName = controller.arranger().laneName ({ slot, guitarrero::makeKey (block.id, "on") }).upToLastOccurrenceOf (" On", false, false);
             toneMenu.addSubMenu (blockName, blockMenu);
         }
         menu.addSubMenu (juce::String (letters[slot]) + "  " + juce::String::fromUTF8 (tone->name.c_str()), toneMenu);
@@ -654,8 +654,8 @@ void CurveEditor::chooseGrid()
 
 void CurveEditor::chooseShape()
 {
-    const bool stepped = controller.laneSteps (lane) > 0;
-    const bool has = ! controller.lanePoints (lane).empty();
+    const bool stepped = controller.arranger().laneSteps (lane) > 0;
+    const bool has = ! controller.arranger().lanePoints (lane).empty();
     juce::PopupMenu menu;
     menu.addSectionHeader ("Across the range");
     menu.addItem (1, "Ramp up", ! stepped);
@@ -675,18 +675,18 @@ void CurveEditor::chooseShape()
 
 void CurveEditor::applyShape (int shape)
 {
-    const bool stepped = controller.laneSteps (lane) > 0;
-    const auto points = controller.lanePoints (lane);
-    const float held = guitarrero::valueAt (points, range.start, controller.laneBase (lane), stepped);
+    const bool stepped = controller.arranger().laneSteps (lane) > 0;
+    const auto points = controller.arranger().lanePoints (lane);
+    const float held = guitarrero::valueAt (points, range.start, controller.arranger().laneBase (lane), stepped);
     bool done = false;
     juce::String what;
     switch (shape)
     {
-        case 1: done = controller.drawLane (lane, range, { { range.start, 0.0f }, { range.end, 1.0f } }); what = "rises across the range"; break;
-        case 2: done = controller.drawLane (lane, range, { { range.start, 1.0f }, { range.end, 0.0f } }); what = "falls across the range"; break;
-        case 3: done = controller.drawLane (lane, range, { { range.start, held } }); what = "holds across the range"; break;
-        case 4: done = controller.resetLane (lane, range); what = "is back to what came into the range"; break;
-        case 5: done = controller.setLanePoints (lane, {}); what = "is cleared from the whole song"; break;
+        case 1: done = controller.arranger().drawLane (lane, range, { { range.start, 0.0f }, { range.end, 1.0f } }); what = "rises across the range"; break;
+        case 2: done = controller.arranger().drawLane (lane, range, { { range.start, 1.0f }, { range.end, 0.0f } }); what = "falls across the range"; break;
+        case 3: done = controller.arranger().drawLane (lane, range, { { range.start, held } }); what = "holds across the range"; break;
+        case 4: done = controller.arranger().resetLane (lane, range); what = "is back to what came into the range"; break;
+        case 5: done = controller.arranger().setLanePoints (lane, {}); what = "is cleared from the whole song"; break;
         default: break;
     }
     if (done && onHint)
@@ -698,7 +698,7 @@ void CurveEditor::applyShape (int shape)
 
 int CurveEditor::pointNear (juce::Point<float> where) const
 {
-    const auto points = controller.lanePoints (lane);
+    const auto points = controller.arranger().lanePoints (lane);
     int found = -1;
     float nearest = handleReach;
     for (size_t i = 0; i < points.size(); ++i)
@@ -759,12 +759,12 @@ void CurveEditor::mouseDown (const juce::MouseEvent& e)
     if (! laneArea.contains (at))
         return;
 
-    const int steps = controller.laneSteps (lane);
+    const int steps = controller.arranger().laneSteps (lane);
     const bool stepped = steps > 0;
-    const float base = controller.laneBase (lane);
+    const float base = controller.arranger().laneBase (lane);
     const double beat = juce::jlimit (range.start, range.end - 1.0e-6, beatAt (at.x));
     const float value = shaped (valueAt (at.y));
-    const auto points = controller.lanePoints (lane);
+    const auto points = controller.arranger().lanePoints (lane);
     finger = at;
 
     // A second tap: on a point takes it away, anywhere else puts the cell under it back.
@@ -776,13 +776,13 @@ void CurveEditor::mouseDown (const juce::MouseEvent& e)
             {
                 auto edited = points;
                 edited.erase (edited.begin() + index);
-                controller.setLanePoints (lane, edited);
+                controller.arranger().setLanePoints (lane, edited);
             }
             return;
         }
         const double cell = grid() > 0.0 ? grid() : 1.0;
         const double from = range.start + std::floor ((beat - range.start) / cell) * cell;
-        controller.resetLane (lane, { from, juce::jmin (range.end, from + cell) });
+        controller.arranger().resetLane (lane, { from, juce::jmin (range.end, from + cell) });
         return;
     }
 
@@ -843,10 +843,10 @@ void CurveEditor::mouseDrag (const juce::MouseEvent& e)
     if (gesture == Gesture::none)
         return;
 
-    const int steps = controller.laneSteps (lane);
+    const int steps = controller.arranger().laneSteps (lane);
     const bool stepped = steps > 0;
-    const float base = controller.laneBase (lane);
-    const auto points = controller.lanePoints (lane);
+    const float base = controller.arranger().laneBase (lane);
+    const auto points = controller.arranger().lanePoints (lane);
     const double beat = juce::jlimit (range.start, range.end - 1.0e-6, beatAt (e.position.x));
     const float value = shaped (valueAt (e.position.y));
     finger = e.position;
@@ -910,8 +910,8 @@ void CurveEditor::mouseUp (const juce::MouseEvent&)
     {
         case Gesture::stroke:
         {
-            const auto drawn = guitarrero::drawnStretch (stroke, range, grid(), controller.laneSteps (lane));
-            controller.drawLane (lane, drawn.stretch, drawn.points);
+            const auto drawn = guitarrero::drawnStretch (stroke, range, grid(), controller.arranger().laneSteps (lane));
+            controller.arranger().drawLane (lane, drawn.stretch, drawn.points);
             break;
         }
         case Gesture::line:
@@ -919,13 +919,13 @@ void CurveEditor::mouseUp (const juce::MouseEvent&)
             {
                 const auto& first = lineFrom.beat < lineTo.beat ? lineFrom : lineTo;
                 const auto& second = lineFrom.beat < lineTo.beat ? lineTo : lineFrom;
-                controller.drawLane (lane, { first.beat, second.beat }, { first, second });
+                controller.arranger().drawLane (lane, { first.beat, second.beat }, { first, second });
             }
             break;
         case Gesture::point:
         case Gesture::segment:
             if (moved)
-                controller.setLanePoints (lane, preview);
+                controller.arranger().setLanePoints (lane, preview);
             break;
         case Gesture::none:
             break;

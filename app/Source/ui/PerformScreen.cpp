@@ -44,7 +44,7 @@ TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse
     // Settles the loop as it sounds; the other takes are deleted.
     commitButton.onClick = [this]
     {
-        const auto& groups = controller.takes().groups;
+        const auto& groups = controller.arranger().takes().groups;
         if (shownGroup < 0 || shownGroup >= (int) groups.size())
             return;
         const auto range = groups[(size_t) shownGroup].range;
@@ -54,7 +54,7 @@ TakeLanes::TakeLanes (Controller& controllerToUse) : controller (controllerToUse
         {
             if (safe == nullptr)
                 return;
-            if (safe->controller.commitTakes (range) == 0)
+            if (safe->controller.arranger().commitTakes (range) == 0)
             {
                 if (safe->onHint)
                     safe->onHint ("Stop recording to commit takes");
@@ -89,7 +89,7 @@ void TakeLanes::resized()
 
 juce::Rectangle<int> TakeLanes::laneArea (int take) const
 {
-    const auto& groups = controller.takes().groups;
+    const auto& groups = controller.arranger().takes().groups;
     if (shownGroup < 0 || shownGroup >= (int) groups.size())
         return {};
     const int count = (int) groups[(size_t) shownGroup].takes.size();
@@ -106,7 +106,7 @@ void TakeLanes::paint (juce::Graphics& g)
     g.setColour (theme::line);
     g.drawRoundedRectangle (bounds.reduced (0.5f), theme::corner, 1.0f);
 
-    const auto& groups = controller.takes().groups;
+    const auto& groups = controller.arranger().takes().groups;
     if (shownGroup < 0 || shownGroup >= (int) groups.size())
         return;
     const auto& group = groups[(size_t) shownGroup];
@@ -143,7 +143,7 @@ void TakeLanes::paint (juce::Graphics& g)
             g.setColour (theme::active);
             g.drawRoundedRectangle (wave.toFloat().reduced (0.5f), 5.0f, 1.5f);
         }
-        if (const auto peaks = controller.peaksOfTake (group.takes[(size_t) i]))
+        if (const auto peaks = controller.arranger().peaksOfTake (group.takes[(size_t) i]))
             ui::drawTakeWave (g, *peaks, group.range.start, song.bpm, wave.toFloat().reduced (4.0f, 2.0f), stretch.start, stretch.end,
                       (chosen ? theme::text : theme::dim).withAlpha (0.85f));
     }
@@ -151,7 +151,7 @@ void TakeLanes::paint (juce::Graphics& g)
 
 void TakeLanes::mouseUp (const juce::MouseEvent& e)
 {
-    const auto& groups = controller.takes().groups;
+    const auto& groups = controller.arranger().takes().groups;
     if (shownGroup < 0 || shownGroup >= (int) groups.size() || e.mouseWasDraggedSinceMouseDown())
         return;
 
@@ -162,7 +162,7 @@ void TakeLanes::mouseUp (const juce::MouseEvent& e)
             continue;
         const bool whole = e.getPosition().x < lane.getX() + laneNumberWidth;
         const auto range = whole ? groups[(size_t) shownGroup].range : stretch;
-        if (! controller.chooseTake (shownGroup, range, i))
+        if (! controller.arranger().chooseTake (shownGroup, range, i))
         {
             if (onHint)
                 onHint ("Stop recording to choose between takes");
@@ -190,7 +190,7 @@ void PadGrid::openLanes (int padIndex)
     if (padIndex < 0 || padIndex >= (int) pads.size())
         return;
     const auto& pad = pads[(size_t) padIndex];
-    const int group = controller.takes().groupAt (pad.startBeat);
+    const int group = controller.arranger().takes().groupAt (pad.startBeat);
     if (group < 0)
     {
         if (onHint)
@@ -271,12 +271,12 @@ void PadGrid::rebuild()
     movedPads.assign (pads.size(), false);
     if (! controller.songData().lanes.empty())
         for (size_t i = 0; i < pads.size(); ++i)
-            movedPads[i] = controller.anyControlMovesIn ({ pads[i].startBeat, pads[i].endBeat });
+            movedPads[i] = controller.arranger().anyControlMovesIn ({ pads[i].startBeat, pads[i].endBeat });
 
     // Takes still showing for a pad whose loop is gone (committed, or another song) are put away.
     if (lanes.isVisible())
     {
-        const int group = lanesPad >= 0 && lanesPad < (int) pads.size() ? controller.takes().groupAt (pads[(size_t) lanesPad].startBeat) : -1;
+        const int group = lanesPad >= 0 && lanesPad < (int) pads.size() ? controller.arranger().takes().groupAt (pads[(size_t) lanesPad].startBeat) : -1;
         if (group < 0)
             closeLanes();
         else
@@ -404,7 +404,7 @@ void PadGrid::resized()
     if (lanes.isVisible() && lanesPad >= 0 && lanesPad < count)
     {
         const auto pad = padBounds (lanesPad).toNearestInt();
-        const auto& groups = controller.takes().groups;
+        const auto& groups = controller.arranger().takes().groups;
         const int takes = lanes.group() >= 0 && lanes.group() < (int) groups.size() ? (int) groups[(size_t) lanes.group()].takes.size() : 1;
         const int width = juce::jmin (getWidth(), juce::jmax (pad.getWidth(), 300));
         const int below = getHeight() - pad.getBottom() - 4, above = pad.getY() - 4;
@@ -571,7 +571,7 @@ void PadGrid::paint (juce::Graphics& g)
             drawWaveform (g, *peaks, 0.0, waveArea, pad.startBeat, pad.endBeat, waveInk);
 
         // Which of a loop's takes the pad plays, top right: "T3", or "T1+3" where it changes.
-        const auto& takes = controller.takes();
+        const auto& takes = controller.arranger().takes();
         if (const int group = takes.groupAt (pad.startBeat); group >= 0 && bounds.getWidth() >= 24.0f)
         {
             juce::StringArray numbers;
@@ -830,8 +830,8 @@ void PadGrid::mouseDrag (const juce::MouseEvent& e)
         if (std::abs (offset.y) < 8 || std::abs (offset.y) < std::abs (offset.x))
             return;
         const auto& pad = pads[(size_t) pressedPad];
-        levelRange = controller.levelStretchFor ({ pad.startBeat, pad.endBeat });
-        levelFrom = controller.volumeAt (levelRange);
+        levelRange = controller.arranger().levelStretchFor ({ pad.startBeat, pad.endBeat });
+        levelFrom = controller.arranger().volumeAt (levelRange);
         settingLevel = true;
     }
 
@@ -844,7 +844,7 @@ void PadGrid::mouseDrag (const juce::MouseEvent& e)
 void PadGrid::commitLevel()
 {
     settingLevel = wheeling = false;
-    if (controller.setVolumeAcross (levelRange, levelNow))
+    if (controller.arranger().setVolumeAcross (levelRange, levelNow))
         flash (levelRange);
     repaint();
 }
@@ -860,8 +860,8 @@ void PadGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
             return;
         const auto& pad = pads[(size_t) index];
         pressedPad = index;
-        levelRange = controller.levelStretchFor ({ pad.startBeat, pad.endBeat });
-        levelFrom = levelNow = controller.volumeAt (levelRange);
+        levelRange = controller.arranger().levelStretchFor ({ pad.startBeat, pad.endBeat });
+        levelFrom = levelNow = controller.arranger().volumeAt (levelRange);
         settingLevel = wheeling = true;
     }
     // Fingers up turn it up; with natural scrolling the delta comes reversed.
@@ -994,7 +994,7 @@ juce::Rectangle<float> RangeColours::swatchBounds (int index) const
 
 void RangeColours::refresh()
 {
-    const auto colour = controller.rangeColour();
+    const auto colour = controller.arranger().rangeColour();
     if (colour != shown)
     {
         shown = colour;
@@ -1177,7 +1177,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     // With a range picked, a colour is given to its bars, as Bitwig colours a marker.
     rangeColours.onPick = [this] (std::uint32_t colour)
     {
-        if (controller.colourRange (colour))
+        if (controller.arranger().colourRange (colour))
             grid.flash (controller.playhead().range());
     };
 
@@ -1223,7 +1223,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     curves.onHint = [this] (const juce::String& line) { notify (line); };
     editedSlot.onDrawInSong = [this] (int slot, const std::string& key)
     {
-        const Controller::Lane lane { slot, key };
+        const Arranger::Lane lane { slot, key };
         drawLanes (&lane);
     };
 
@@ -1234,7 +1234,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
         button->setButtonText (in ? "Fade in" : "Fade out");
         button->getProperties().set (buttonStyle::twoLines, true);
         button->canHold = [this] { return controller.playhead().hasRange() && ! grid.isSelectingRange() && ! grid.isSelectingSection(); };
-        button->onHold = [this, in] { fadeRange (in ? Controller::Fade::in : Controller::Fade::out); };
+        button->onHold = [this, in] { fadeRange (in ? Arranger::Fade::in : Arranger::Fade::out); };
         button->onTap = [this, in] { notify ("Hold to fade the guitar " + juce::String (in ? "in" : "out") + " across the range"); };
         addChildComponent (button);
     }
@@ -1284,7 +1284,7 @@ void PerformScreen::changeListenerCallback (juce::ChangeBroadcaster*)
 
     // Takes kept from going round a loop are pointed out, the first time they appear.
     int count = 0;
-    for (const auto& group : controller.takes().groups)
+    for (const auto& group : controller.arranger().takes().groups)
         count += (int) group.takes.size();
     if (controller.song().id == shownTakesSong && count > shownTakeCount)
         notify (juce::String (count - shownTakeCount) + (count - shownTakeCount == 1 ? " take" : " takes")
@@ -1329,7 +1329,7 @@ void PerformScreen::setDrawing (bool shouldDraw)
     resized();
 }
 
-void PerformScreen::drawLanes (const Controller::Lane* lane)
+void PerformScreen::drawLanes (const Arranger::Lane* lane)
 {
     // With no range, the four bars the playhead is in: a phrase to start from.
     if (! controller.playhead().hasRange() && controller.hasSong())
@@ -1370,7 +1370,7 @@ void PerformScreen::addTile()
     const double from = song.sections.back().beat;
     const double end = from + (std::floor ((song.lengthBeats - from) / tile + 1.0e-6) + 1.0) * tile;
     const guitarrero::BeatRange added { song.lengthBeats, end };
-    if (! controller.setSongLength (end))
+    if (! controller.arranger().setSongLength (end))
     {
         if (controller.playhead().isTakeRecording())
             notify ("Not while a take records");
@@ -1392,7 +1392,7 @@ void PerformScreen::removeTile()
     }
     const guitarrero::BeatRange removed { end, controller.song().lengthBeats };
     const auto bars = barsOf (controller.song(), removed);
-    if (! controller.setSongLength (end))
+    if (! controller.arranger().setSongLength (end))
     {
         if (controller.playhead().isTakeRecording())
             notify ("Not while a take records");
@@ -1405,8 +1405,8 @@ void PerformScreen::giveRangeTo (int slot)
 {
     // Held on the tone that already plays the whole range, the bars are left silent.
     const auto range = controller.playhead().range();
-    const bool silencing = controller.rangePlays (slot);
-    if (! controller.giveRangeTo (silencing ? guitarrero::silentSlot : slot))
+    const bool silencing = controller.arranger().rangePlays (slot);
+    if (! controller.arranger().giveRangeTo (silencing ? guitarrero::silentSlot : slot))
         return;
 
     // Shown at once rather than when the change message comes round.
@@ -1429,7 +1429,7 @@ void PerformScreen::copyRange (double startBeat)
     const auto from = controller.playhead().range();
     const auto copy = [this, from, startBeat]
     {
-        const auto written = controller.copyRangeTo (startBeat);
+        const auto written = controller.arranger().copyRangeTo (startBeat);
         if (written.isEmpty())
         {
             notify ("Nothing copied");
@@ -1446,7 +1446,7 @@ void PerformScreen::copyRange (double startBeat)
 
     // Loops with takes where the copy lands are committed first, which deletes the takes they do not play.
     const guitarrero::BeatRange target { startBeat, startBeat + (from.end - from.start) };
-    if (! controller.hasTakesIn (target))
+    if (! controller.arranger().hasTakesIn (target))
     {
         copy();
         return;
@@ -1467,7 +1467,7 @@ bool PerformScreen::keyPressed (const juce::KeyPress& key)
     const auto range = controller.playhead().range();
     const auto clear = [this, range]
     {
-        if (! controller.clearTakeInRange())
+        if (! controller.arranger().clearTakeInRange())
         {
             notify ("No recorded guitar to clear");
             return;
@@ -1479,7 +1479,7 @@ bool PerformScreen::keyPressed (const juce::KeyPress& key)
         notify ("Recorded guitar cleared from " + bars);
     };
 
-    if (! controller.hasTakesIn (range))
+    if (! controller.arranger().hasTakesIn (range))
     {
         clear();
         return true;
@@ -1500,7 +1500,7 @@ void PerformScreen::commitTakes (guitarrero::BeatRange stretch)
     {
         if (safe == nullptr)
             return;
-        const int settled = safe->controller.commitTakes (stretch);
+        const int settled = safe->controller.arranger().commitTakes (stretch);
         if (settled == 0)
             safe->notify ("Stop recording to commit takes");
         else
@@ -1508,12 +1508,12 @@ void PerformScreen::commitTakes (guitarrero::BeatRange stretch)
     });
 }
 
-void PerformScreen::fadeRange (Controller::Fade fade)
+void PerformScreen::fadeRange (Arranger::Fade fade)
 {
     // Held on the fade the range already has, the guitar is back at full there.
     const auto range = controller.playhead().range();
-    const bool removing = controller.rangeFades (fade);
-    if (! controller.fadeRange (removing ? Controller::Fade::none : fade))
+    const bool removing = controller.arranger().rangeFades (fade);
+    if (! controller.arranger().fadeRange (removing ? Arranger::Fade::none : fade))
         return;
 
     grid.rebuild();
@@ -1523,7 +1523,7 @@ void PerformScreen::fadeRange (Controller::Fade fade)
     if (removing)
         notify ("The guitar is at full across the range again");
     else
-        notify (juce::String ("The guitar fades ") + (fade == Controller::Fade::in ? "in" : "out")
+        notify (juce::String ("The guitar fades ") + (fade == Arranger::Fade::in ? "in" : "out")
                 + " across the range; hold it again to take the fade off");
 }
 
@@ -1671,7 +1671,7 @@ juce::String PerformScreen::statusLine() const
     if (beat < 0.0)
         return "Counting in";
     if (controller.mode() == Controller::Mode::playback)
-        return (controller.hasTake() ? "Playing your take: " : "No take yet, press Rec to record one: ") + where;
+        return (controller.arranger().hasTake() ? "Playing your take: " : "No take yet, press Rec to record one: ") + where;
     return "Playing: " + where;
 }
 
@@ -1713,9 +1713,9 @@ void PerformScreen::refresh()
 
     // The fades are there to be held while a range is picked.
     const bool showFades = controller.playhead().hasRange() && ! grid.isSelectingRange();
-    fadeInButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::in), juce::dontSendNotification);
-    fadeOutButton.setToggleState (showFades && controller.rangeFades (Controller::Fade::out), juce::dontSendNotification);
-    const bool showCommit = showFades && controller.hasTakesIn (controller.playhead().range());
+    fadeInButton.setToggleState (showFades && controller.arranger().rangeFades (Arranger::Fade::in), juce::dontSendNotification);
+    fadeOutButton.setToggleState (showFades && controller.arranger().rangeFades (Arranger::Fade::out), juce::dontSendNotification);
+    const bool showCommit = showFades && controller.arranger().hasTakesIn (controller.playhead().range());
     copyButton.setToggleState (grid.isPickingCopy(), juce::dontSendNotification);
     curvesButton.setToggleState (drawing, juce::dontSendNotification);
     if (drawing && ! controller.playhead().hasRange())

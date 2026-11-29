@@ -47,7 +47,7 @@ SongScreen::SongScreen (Controller& controllerToUse) : controller (controllerToU
     clearAutomation.onClick = [this]
     {
         ui::confirm ("Clear tone changes and fades?", "Every tone change, control move and guitar fade of this song will be removed.", "Clear",
-                     [this] { controller.clearAutomation(); });
+                     [this] { controller.arranger().clearAutomation(); });
     };
     addAndMakeVisible (clearAutomation);
 

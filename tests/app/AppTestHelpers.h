@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
 
+#include "../../app/Source/Arranger.h"
 #include "../../app/Source/AudioHost.h"
 #include "../../app/Source/Controller.h"
 #include "../../app/Source/Library.h"

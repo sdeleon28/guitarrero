@@ -18,8 +18,8 @@ public:
     void refresh();
 
     /// Puts a lane in focus.
-    void focus (const Controller::Lane& lane);
-    const Controller::Lane& focusedLane() const noexcept { return lane; }
+    void focus (const Arranger::Lane& lane);
+    const Arranger::Lane& focusedLane() const noexcept { return lane; }
 
     /// Follows the playhead; call regularly while shown.
     void tick();
@@ -51,8 +51,8 @@ private:
     double grid() const;
     juce::String gridName() const;
 
-    juce::String chipName (const Controller::Lane& shown) const;
-    juce::Colour laneColour (const Controller::Lane& shown) const;
+    juce::String chipName (const Arranger::Lane& shown) const;
+    juce::Colour laneColour (const Arranger::Lane& shown) const;
 
     // Where things are: the beats shown and the value range, mapped onto the lane area.
     double viewEnd() const noexcept;
@@ -76,8 +76,8 @@ private:
     void endAudition();
 
     Controller& controller;
-    Controller::Lane lane;
-    std::vector<Controller::Lane> shownLanes;           // the chips, in order
+    Arranger::Lane lane;
+    std::vector<Arranger::Lane> shownLanes;           // the chips, in order
     guitarrero::BeatRange range;
     Tool tool = Tool::draw;
 
@@ -88,7 +88,7 @@ private:
     Segmented tools { { "Draw", "Line", "Points" } };
 
     juce::Rectangle<float> stripArea, laneArea, bandArea;
-    std::vector<std::pair<Controller::Lane, juce::Rectangle<float>>> miniLanes;
+    std::vector<std::pair<Arranger::Lane, juce::Rectangle<float>>> miniLanes;
 
     // A gesture in progress, drawn in place of the lane until the finger comes up.
     Gesture gesture = Gesture::none;

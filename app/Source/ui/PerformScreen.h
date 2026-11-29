@@ -248,7 +248,7 @@ public:
 
     /// Shows the range's lanes to draw on, with one in focus when given; with no range
     /// picked, the four bars around the playhead become the range.
-    void drawLanes (const Controller::Lane* lane = nullptr);
+    void drawLanes (const Arranger::Lane* lane = nullptr);
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -270,7 +270,7 @@ private:
 
     /// Held with a range picked: fades the guitar that way across it, or, if it
     /// already fades that way, puts it back at full.
-    void fadeRange (Controller::Fade fade);
+    void fadeRange (Arranger::Fade fade);
 
     /// Asks, then settles the takes in a stretch as they sound.
     void commitTakes (guitarrero::BeatRange stretch);
