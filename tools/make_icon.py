@@ -27,29 +27,33 @@ def background():
 
 
 def letter_mask():
-    """A bold D: straight spine on the left, semicircular bowl on the right."""
+    """A bold geometric G: a ring open at the upper right, with a bar coming in from its right side."""
     mask = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(mask)
-    left, right, top, bottom = S * 0.23, S * 0.81, S * 0.19, S * 0.81
-    stroke = S * 0.10
-    bowl = S * 0.275  # horizontal radius of the bowl
+    cx, cy = S * 0.5, S * 0.5
+    outer, stroke = S * 0.31, S * 0.10
+    inner = outer - stroke
+    d.ellipse((cx - outer, cy - outer, cx + outer, cy + outer), fill=255)
+    d.ellipse((cx - inner, cy - inner, cx + inner, cy + inner), fill=0)
+    # Open the ring between one and three o'clock, cut flat at the bar's top edge
+    d.pieslice((cx - outer * 1.2, cy - outer * 1.2, cx + outer * 1.2, cy + outer * 1.2), -52, 0, fill=0)
+    # The bar, kept inside the ring's outline
+    bar_left, bar_height = cx + S * 0.075, stroke * 0.8
+    bar = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(bar).rectangle((bar_left, cy, cx + outer, cy + bar_height), fill=255)
+    disc = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(disc).ellipse((cx - outer, cy - outer, cx + outer, cy + outer), fill=255)
+    mask = ImageChops.lighter(mask, ImageChops.multiply(bar, disc))
+    return mask, (cx - inner, cy - inner, bar_left, cy + inner), cy + bar_height / 2
 
-    def shape(l, t, r, b, rx, fill):
-        d.rectangle((l, t, r - rx, b), fill=fill)
-        d.ellipse((r - 2 * rx, t, r, b), fill=fill)
 
-    shape(left, top, right, bottom, bowl, 255)
-    shape(left + stroke, top + stroke, right - stroke, bottom - stroke, bowl - stroke, 0)
-    return mask, (left + stroke, top + stroke, right - stroke, bottom - stroke)
-
-
-def wave_mask(inner):
-    """A sine wave driven into clipping, left to right: the sound of the app in one line."""
+def wave_mask(inner, mid):
+    """A sine wave driven into clipping, left to right, running into the bar of the G."""
     mask = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(mask)
     l, t, r, b = inner
-    x0, x1 = l + S * 0.055, r - S * 0.085
-    mid, amp = (t + b) / 2, S * 0.105
+    x0, x1 = l + S * 0.05, r - S * 0.035
+    amp = S * 0.09
     radius = S * 0.014
     steps = 4000
     for i in range(steps + 1):
@@ -64,8 +68,8 @@ def wave_mask(inner):
 
 def main():
     img = background()
-    letter, inner = letter_mask()
-    wave = wave_mask(inner)
+    letter, inner, mid = letter_mask()
+    wave = wave_mask(inner, mid)
 
     hot = gradient((255, 196, 64), (255, 44, 110))      # amber to magenta
     cool = gradient((255, 244, 214), (255, 170, 190))   # the wave: almost white
