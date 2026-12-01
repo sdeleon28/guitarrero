@@ -46,7 +46,7 @@ target_sources(Guitarrero PRIVATE
     Source/ui/Widgets.cpp)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    target_sources(Guitarrero PRIVATE Source/AudioRouting.mm)
+    target_sources(Guitarrero PRIVATE Source/AudioRouting.mm Source/ui/Haptics.mm)
 endif()
 
 # Every capture and processed cabinet in the assets folder is bundled. To add an

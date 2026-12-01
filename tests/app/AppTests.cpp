@@ -3,6 +3,7 @@
 #include "guitarrero/Presets.h"
 #include "../../app/Source/AudioRouting.h"
 #include "../../app/Source/ui/HeaderLayout.h"
+#include "../../app/Source/ui/PadPress.h"
 
 #include <thread>
 
@@ -3602,4 +3603,64 @@ TEST_CASE ("Header: wide, it is one row, and a little narrower the title takes a
 
     needs.rangeTools = true;
     checkFitsApart (ui::layoutHeader (narrower, needs), narrower, needs.cornerWidth);
+}
+
+// --- Pad presses ----------------------------------------------------------------------
+
+TEST_CASE ("Pad press: a finger dragged without holding scrolls, and sets no level")
+{
+    ui::PadPress press;
+    using Outcome = ui::PadPress::Outcome;
+    press.begin (1000, true);
+    CHECK (! press.drag (0.0f, 5.0f));
+    CHECK (! press.drag (0.0f, 40.0f));
+    CHECK (! press.tick (1000 + ui::PadPress::holdMilliseconds));     // too late: it is scrolling
+    CHECK (! press.drag (0.0f, 120.0f));
+    CHECK (press.end() == Outcome::none);
+}
+
+TEST_CASE ("Pad press: a finger held still arms the pad, and past the dead zone sets the level without a jump")
+{
+    ui::PadPress press;
+    using Outcome = ui::PadPress::Outcome;
+    press.begin (1000, true);
+    CHECK (! press.drag (2.0f, 3.0f));                                 // a wobble
+    CHECK (! press.tick (1000 + ui::PadPress::holdMilliseconds - 1));
+    CHECK (press.tick (1000 + ui::PadPress::holdMilliseconds));
+    CHECK (press.isArmed());
+    CHECK (! press.tick (5000));                                       // armed once
+
+    CHECK (! press.drag (0.0f, -ui::PadPress::deadZone));
+    CHECK (! press.drag (30.0f, -20.0f));                              // more across than up
+    CHECK (press.drag (0.0f, -ui::PadPress::deadZone - 10.0f));
+    CHECK_NEAR (press.levelTravel(), -10.0f, 1.0e-4f);
+    CHECK (press.end() == Outcome::level);
+}
+
+TEST_CASE ("Pad press: held and let go without a drag shows the takes; let go before the hold it is a tap")
+{
+    ui::PadPress press;
+    using Outcome = ui::PadPress::Outcome;
+    press.begin (0, true);
+    press.tick (ui::PadPress::holdMilliseconds);
+    press.drag (0.0f, 6.0f);
+    CHECK (press.end() == Outcome::takes);
+
+    press.begin (0, true);
+    press.tick (100);
+    CHECK (press.end() == Outcome::tap);
+}
+
+TEST_CASE ("Pad press: a mouse dragged up or down sets the level at once; sideways it does nothing")
+{
+    ui::PadPress press;
+    using Outcome = ui::PadPress::Outcome;
+    press.begin (0, false);
+    CHECK (press.drag (0.0f, 20.0f));
+    CHECK_NEAR (press.levelTravel(), 20.0f, 1.0e-4f);
+    CHECK (press.end() == Outcome::level);
+
+    press.begin (0, false);
+    CHECK (! press.drag (30.0f, 4.0f));
+    CHECK (press.end() == Outcome::none);
 }

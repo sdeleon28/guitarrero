@@ -3,6 +3,7 @@
 #include "../Controller.h"
 #include "CurveEditor.h"
 #include "HeaderLayout.h"
+#include "PadPress.h"
 #include "ToneBuilder.h"
 #include "ToneHosts.h"
 #include "Widgets.h"
@@ -40,11 +41,13 @@ private:
 };
 
 /// The song laid out as pads, one per bar or group of bars, coloured by
-/// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it;
-/// dragging one up or down turns the guitar up or down across it, or across the
-/// whole range when the pad lies in it. The reference take's waveform is drawn
-/// across the pads, and grows on them as it is recorded. Holding a pad of a loop
-/// that has takes drops them down from it, to choose between.
+/// section the way GroupCtl paints the Launchpad. Tapping a pad plays from it. Held
+/// still a moment and then dragged up or down (with a mouse, just dragged; on a
+/// trackpad, panned with Option), it turns the guitar up or down across it, or across
+/// the whole range when the pad lies in it; a finger dragged without the hold scrolls.
+/// The reference take's waveform is drawn across the pads, and grows on them as it is
+/// recorded. Held and let go, a pad of a loop that has takes drops them down from it,
+/// to choose between.
 class PadGrid final : public juce::Component
 {
 public:
@@ -101,8 +104,8 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
-    /// A two-finger pan up or down over a pad does what a drag does; the level is
-    /// kept once the fingers have been still for a moment.
+    /// With Option, a two-finger pan up or down over a pad does what a drag does, and the
+    /// level is kept once the fingers have been still for a moment; without it, it scrolls.
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
@@ -143,11 +146,10 @@ private:
     double copyGrabbedAt = 0.0;
     guitarrero::BeatRange copyTarget() const;
 
-    // A press on a pad: a tap when let go where it went down, a level when dragged up or
-    // down, the pad's takes when held still.
+    // A press on a pad: a tap, a level or the pad's takes, as PadPress tells them apart.
     int pressedPad = -1;
-    juce::uint32 pressedAt = 0;
-    bool pressMoved = false, pressHeld = false;
+    ui::PadPress press;
+    void endPress();
     TakeLanes lanes;
     int lanesPad = -1;
     bool settingLevel = false;

@@ -1,4 +1,5 @@
 #include "PerformScreen.h"
+#include "Haptics.h"
 
 using guitarrero::ToneRack;
 
@@ -16,8 +17,6 @@ namespace
             return "Intro";
         return juce::String::fromUTF8 (name.c_str());
     }
-
-    constexpr juce::uint32 holdMilliseconds = 450;
 
     juce::String barsOf (const guitarrero::Song& song, guitarrero::BeatRange range)
     {
@@ -442,12 +441,16 @@ void PadGrid::tick()
 {
     ++blink;
 
-    // A pad held still for a moment drops its takes down.
-    if (pressedPad >= 0 && ! pressMoved && ! pressHeld && ! settingLevel && ! wheeling
-        && juce::Time::getMillisecondCounter() - pressedAt >= holdMilliseconds)
+    // A pad held still for a moment is armed: a drag up or down now sets its level, and
+    // the pads stop scrolling under the finger.
+    if (pressedPad >= 0 && press.tick (juce::Time::getMillisecondCounter()))
     {
-        pressHeld = true;
-        openLanes (pressedPad);
+        setViewportIgnoreDragFlag (true);
+        const auto& pad = pads[(size_t) pressedPad];
+        levelRange = controller.arranger().levelStretchFor ({ pad.startBeat, pad.endBeat });
+        levelFrom = levelNow = controller.arranger().volumeAt (levelRange);
+        haptics::armed();
+        repaint();
     }
 
     if (wheeling && juce::Time::getMillisecondCounter() - lastWheelAt > 400)
@@ -597,8 +600,8 @@ void PadGrid::paint (juce::Graphics& g)
         lastSection = pad.section;
 
         // The guitar's volume across the pad: what it is turned down by is shaded, a fade a wedge.
-        // While a level is being dragged, the pads it covers show it.
-        const bool levelling = settingLevel && pad.startBeat >= levelRange.start - 1.0e-6 && pad.endBeat <= levelRange.end + 1.0e-6;
+        // While a level is being dragged, or a pad is armed for one, the pads it covers show it.
+        const bool levelling = (settingLevel || press.isArmed()) && pad.startBeat >= levelRange.start - 1.0e-6 && pad.endBeat <= levelRange.end + 1.0e-6;
         const std::vector<juce::Point<float>> levelShape { { 0.0f, levelNow }, { 1.0f, levelNow } };
         if (const auto& shape = levelling ? levelShape : volumeShapes[(size_t) i];
             ! shape.empty() && ! (levelling && levelNow >= guitarrero::fullVolume))
@@ -685,15 +688,15 @@ void PadGrid::paint (juce::Graphics& g)
 
         const bool pendingSeek = i == shownPendingPad && pulse;
         const bool anchor = selectingRange && i == rangeAnchor && pulse;
-        if (pendingSeek || anchor)
+        if (pendingSeek || anchor || (levelling && ! wheeling))
         {
             g.setColour (theme::active);
             g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 2.5f);
         }
     }
 
-    // While a level is dragged, what it comes to, over the pad being dragged.
-    if (settingLevel && pressedPad >= 0)
+    // While a level is dragged, or a pad armed for one, what it comes to, over the pad.
+    if ((settingLevel || press.isArmed()) && pressedPad >= 0)
     {
         const float gain = guitarrero::volumeGain (levelNow);
         const juce::String reading = gain <= 0.0f ? juce::String ("Mute")
@@ -723,7 +726,7 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
 {
     pressedPad = -1;
     settingLevel = false;
-    pressMoved = pressHeld = false;
+    endPress();
 
     // With takes showing, a press anywhere else only puts them away.
     if (lanes.isVisible())
@@ -783,7 +786,7 @@ void PadGrid::mouseDown (const juce::MouseEvent& e)
     if (! selectingRange)
     {
         pressedPad = index;     // played when let go, unless it turns into a drag or is held
-        pressedAt = juce::Time::getMillisecondCounter();
+        press.begin (juce::Time::getMillisecondCounter(), e.source.isTouch());
         return;
     }
 
@@ -820,15 +823,10 @@ void PadGrid::mouseDrag (const juce::MouseEvent& e)
         return;
 
     const auto offset = e.getOffsetFromDragStart();
-    if (std::abs (offset.x) > 8 || std::abs (offset.y) > 8)
-        pressMoved = true;
-    if (pressHeld)
+    if (! press.drag ((float) offset.x, (float) offset.y))
         return;
     if (! settingLevel)
     {
-        // Up or down a little more than a finger wobbles, and more up than across.
-        if (std::abs (offset.y) < 8 || std::abs (offset.y) < std::abs (offset.x))
-            return;
         const auto& pad = pads[(size_t) pressedPad];
         levelRange = controller.arranger().levelStretchFor ({ pad.startBeat, pad.endBeat });
         levelFrom = controller.arranger().volumeAt (levelRange);
@@ -837,20 +835,33 @@ void PadGrid::mouseDrag (const juce::MouseEvent& e)
 
     // The whole travel of the pedal in about the height of a phone's pad grid.
     constexpr float pixelsForFullTravel = 180.0f;
-    levelNow = juce::jlimit (0.0f, guitarrero::fullVolume, levelFrom - (float) offset.y / pixelsForFullTravel);
+    levelNow = juce::jlimit (0.0f, guitarrero::fullVolume, levelFrom - press.levelTravel() / pixelsForFullTravel);
     repaint();
+}
+
+void PadGrid::endPress()
+{
+    press.cancel();
+    setViewportIgnoreDragFlag (false);
 }
 
 void PadGrid::commitLevel()
 {
     settingLevel = wheeling = false;
-    if (controller.arranger().setVolumeAcross (levelRange, levelNow))
+    // A level brought back to where it was is no edit.
+    if (std::abs (levelNow - levelFrom) > 1.0e-3f && controller.arranger().setVolumeAcross (levelRange, levelNow))
         flash (levelRange);
     repaint();
 }
 
 void PadGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
+    // Without Option a pan scrolls the pads, even over one.
+    if (! e.mods.isAltDown() && ! wheeling)
+    {
+        Component::mouseWheelMove (e, wheel);
+        return;
+    }
     if (selectingRange || (settingLevel && ! wheeling))
         return;
     if (! wheeling)
@@ -889,17 +900,24 @@ void PadGrid::mouseUp (const juce::MouseEvent&)
 
     const int index = pressedPad;
     pressedPad = -1;
-    if (pressHeld)
-    {
-        pressHeld = false;      // the hold showed the takes; letting go plays nothing
-        return;
-    }
+    const auto outcome = press.end();
+    endPress();
     if (settingLevel)
     {
         commitLevel();
         return;
     }
-    if (index >= 0 && index < (int) pads.size())
+    repaint();      // takes down the armed look
+    if (index < 0 || index >= (int) pads.size())
+        return;
+    if (outcome == ui::PadPress::Outcome::takes)
+    {
+        // Held and let go without a drag: the takes, where the loop has some.
+        if (controller.arranger().takes().groupAt (pads[(size_t) index].startBeat) >= 0)
+            openLanes (index);
+        return;
+    }
+    if (outcome == ui::PadPress::Outcome::tap)
     {
         shiftAnchor = pads[(size_t) index].startBeat;
         controller.playhead().padTapped (pads[(size_t) index].startBeat);
@@ -1064,7 +1082,7 @@ PerformScreen::PerformScreen (Controller& controllerToUse, std::function<void()>
     : controller (controllerToUse), showMix (std::move (openMix)), grid (controllerToUse), modStrip (controllerToUse.tones()),
       editedSlot (controllerToUse.tones()), editor (editedSlot), curves (controllerToUse), rangeColours (controllerToUse.arranger())
 {
-    // Two-finger pans over the pads set levels, so the grid scrolls by its bar and follows the playhead.
+    // Two-finger pans scroll the pads; with Option, over a pad, they set its level instead.
     gridView.setViewedComponent (&grid, false);
     gridView.setScrollBarsShown (true, false);
     gridView.setScrollBarThickness (12);
