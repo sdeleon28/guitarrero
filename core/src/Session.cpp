@@ -122,6 +122,8 @@ void Session::prepare (double newSampleRate, int maxBlockSize)
     clickLength = std::max (1, (int) (clickSeconds * sampleRate));
     guitarGain = 0.0f;                                                      // the guitar fades in, if it is to be heard at all
     guitarGainStep = (float) (1.0 - std::exp (-1.0 / (0.004 * sampleRate)));
+    masterSmooth.setTimeConstant (sampleRate, 0.02);
+    masterSmooth.reset (masterTarget.load (std::memory_order_relaxed));
 }
 
 void Session::loadSong (std::shared_ptr<const PreparedSong> song)
@@ -240,11 +242,13 @@ void Session::process (const float* input, float* outLeft, float* outRight, int 
         pos += span.numSamples;
     }
 
+    const float master = masterTarget.load (std::memory_order_relaxed);
     float peak = 0.0f;
     for (int i = 0; i < numSamples; ++i)
     {
-        outLeft[i] = softLimit (outLeft[i]);
-        outRight[i] = softLimit (outRight[i]);
+        const float gain = masterSmooth.process (master);
+        outLeft[i] = softLimit (outLeft[i] * gain);
+        outRight[i] = softLimit (outRight[i] * gain);
         peak = std::max (peak, std::max (std::fabs (outLeft[i]), std::fabs (outRight[i])));
     }
     if (peak > outputPeak.load (std::memory_order_relaxed))

@@ -236,6 +236,17 @@ which the Mac app, the prep tool and GroupCtl share.
    A project with a single tempo can instead be bounced once, from the start
    of the timeline, with the stems directly in the folder: each is cut to
    every song.
+
+   The clips that launch the songs from the band's master session come from
+   the same folders:
+
+       just prep midi ~/bounces/MySet
+
+   writes `~/bounces/MySet/midi/<song folder>.mid` for every song folder whose
+   name starts with a number: a bar holding one thirty-second note of that
+   number on channel 16 (`--channel` for another), at the song's tempo. Drop
+   each where its song starts in the master session. In REAPER, leave
+   *Chase MIDI note-ons in project* off.
 2. **From stems you already have:** `just prep stems <folder> --title "Song" --bpm 120`
 3. **From a finished mix,** split into stems with demucs:
    `just prep split song.wav --title "Song"`

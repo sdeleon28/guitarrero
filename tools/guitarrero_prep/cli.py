@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Read a Bitwig markers export written by GroupCtl. Markers named '{ Title' and "
                     "'}' delimit songs and the markers between them are sections; a project with no "
                     "{ } pair is a single song titled after the project. A song whose title starts "
-                    "with a number, such as '01-TA-INCENDIAO', is launched by the program change of "
+                    "with a number, such as '01-TA-INCENDIAO', is launched by the note of "
                     "that number.")
     bitwig.add_argument("markers", metavar="MARKERS_JSON", type=Path)
     bitwig.add_argument("--stems", metavar="DIR", type=Path,
@@ -65,6 +65,15 @@ def build_parser() -> argparse.ArgumentParser:
                                     "demucs (htdemucs), then continue like 'stems'."
                         ).add_argument("audio", metavar="AUDIO_FILE", type=Path)
 
+    midi = commands.add_parser(
+        "midi", help="clips that launch the songs from the master session",
+        description="For every folder of stems in PROJECT_DIR whose name starts with a number, "
+                    "write PROJECT_DIR/midi/<folder>.mid: one bar holding a short note of that "
+                    "number, which launches the song in the app when placed where it starts in "
+                    "the master session.")
+    midi.add_argument("project", metavar="PROJECT_DIR", type=Path)
+    midi.add_argument("--channel", metavar="N", type=int, default=16, help="MIDI channel (default: 16)")
+
     commands.add_parser("list", parents=[common], help="print the songs and setlists in the library",
                         description="Print the songs and setlists in the library.")
     return parser
@@ -72,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    library_dir = args.library.expanduser()
+    library_dir = args.library.expanduser() if hasattr(args, "library") else None
     try:
         if args.command == "bitwig":
             from . import bitwig
@@ -86,6 +95,9 @@ def main(argv=None) -> int:
                 songprep.run_stems(args.dir, library_dir, args.title, **options)
             else:
                 songprep.run_split(args.audio, library_dir, args.title, **options)
+        elif args.command == "midi":
+            from . import midi
+            midi.run(args.project, args.channel)
         elif args.command == "list":
             from . import library
             print(library.describe(library_dir))

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <functional>
@@ -169,6 +170,11 @@ public:
     /// (output plus input latency), so the take can be written that much earlier.
     void setRecordLatencySamples (int samples) noexcept { recordLatency.store (samples < 0 ? 0 : samples, std::memory_order_relaxed); }
 
+    /// The level of everything that goes out, guitar, backing and click together,
+    /// as a linear gain from 0 to 4 (+12 dB). Glides to avoid zipper noise.
+    void setMasterLevel (float gain) noexcept { masterTarget.store (std::clamp (gain, 0.0f, 4.0f), std::memory_order_relaxed); }
+    float masterLevel() const noexcept { return masterTarget.load (std::memory_order_relaxed); }
+
     // --- audio thread ------------------------------------------------------
 
     /// Mono in, stereo out. The outputs may be the same memory as the input.
@@ -203,7 +209,7 @@ private:
     std::atomic<double> windowStart { -std::numeric_limits<double>::infinity() };
     std::atomic<double> windowEnd { std::numeric_limits<double>::infinity() };
     std::atomic<int> guitarSource { 0 }, recordLatency { 0 };
-    std::atomic<float> outputPeak { 0.0f };
+    std::atomic<float> outputPeak { 0.0f }, masterTarget { 1.0f };
 
     // Audio thread state
     double sampleRate = 48000.0;
@@ -217,6 +223,7 @@ private:
     int clickLeft = 0, clickLength = 1;
     double clickPhase = 0.0, clickStep = 0.0;
     float guitarGain = 0.0f, guitarGainStep = 0.002f;   // the kill switch closing and opening without a click
+    OnePole masterSmooth;
     std::vector<float> guitar;
 };
 

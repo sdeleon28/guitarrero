@@ -258,6 +258,12 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
     };
     addChildComponent (backingStrip);
 
+    // Unity in the middle is the output as it was; the rest of its travel turns all of it down or up.
+    masterStrip.setName ("Master");
+    masterStrip.setTint (theme::text);
+    masterStrip.onMove = [this] (float v) { controller.mixer().setMasterFader (faderToGain (v)); };
+    addAndMakeVisible (masterStrip);
+
     bounceButton.onClick = [this] { bounceClicked(); };
     addAndMakeVisible (bounceButton);
 
@@ -462,6 +468,9 @@ void MixScreen::refresh()
         backingStrip.setValue (gainToFader (controller.mixer().backingFader()));
     backingStrip.setDimmed (live);
 
+    if (! masterStrip.isBeingDragged())
+        masterStrip.setValue (gainToFader (controller.mixer().masterFader()));
+
     showBounce();
     const auto before = note;
     note = bounceNote.isNotEmpty() ? bounceNote
@@ -480,6 +489,7 @@ void MixScreen::paint (juce::Graphics& g)
     g.fillRoundedRectangle (groupArea.toFloat(), theme::corner);
     if (! backingArea.isEmpty())
         g.fillRoundedRectangle (backingArea.toFloat(), theme::corner);
+    g.fillRoundedRectangle (masterArea.toFloat(), theme::corner);
 
     if (note.isNotEmpty())
     {
@@ -498,18 +508,25 @@ void MixScreen::resized()
 
     // Every strip is as wide as the others, and as wide as there is room for.
     // The backing's group fader only stands when there is backing to move.
+    // The master stands alone at the right, in a panel of its own.
     const int backingCount = stemCount > 0 ? stemCount + 1 : 0;
     const int backingFixed = stemCount > 0 ? 2 * padding + masterGap + stripGap * (stemCount - 1) : 0;
-    const int fixed = sectionGap + 2 * padding + masterGap + stripGap * (ToneRack::numSlots - 1) + backingFixed;
-    const int stripWidth = juce::jlimit (30, 84, (area.getWidth() - fixed) / (backingCount + groupCount));
+    const int masterFixed = sectionGap + 2 * padding;
+    const int fixed = sectionGap + 2 * padding + masterGap + stripGap * (ToneRack::numSlots - 1) + backingFixed + masterFixed;
+    const int stripWidth = juce::jlimit (30, 84, (area.getWidth() - fixed) / (backingCount + groupCount + 1));
     const int groupWidth = 2 * padding + groupCount * stripWidth + stripGap * (ToneRack::numSlots - 1) + masterGap;
     const int backingWidth = stemCount > 0 ? backingFixed + backingCount * stripWidth : 0;
+    const int masterWidth = 2 * padding + stripWidth;
 
     // The first row is the captions', and clears the mute button's corner.
     auto header = area.removeFromTop (ui::cornerHeight);
+    masterArea = area.removeFromRight (masterWidth);
+    area.removeFromRight (sectionGap);
     auto group = area.removeFromRight (groupWidth);
     area.removeFromRight (sectionGap);
-    guitarsCaption.setBounds (header.removeFromRight (groupWidth).withTrimmedLeft (padding).withTrimmedRight (ui::cornerWidth));
+    const auto guitarsHeader = header.removeFromRight (masterWidth + sectionGap + groupWidth)
+                                     .withLeft (group.getX() + padding);
+    guitarsCaption.setBounds (guitarsHeader.withRight (juce::jmin (group.getRight(), getWidth() - ui::cornerWidth)));
     header.removeFromRight (sectionGap);
     backingCaption.setBounds (header.removeFromLeft (70 + padding).withTrimmedLeft (padding));
     bounceButton.setBounds (header.removeFromRight (92).withSizeKeepingCentre (92, ui::muteHeight));
@@ -535,4 +552,6 @@ void MixScreen::resized()
         group.removeFromLeft (stripGap);
     }
     groupStrip.setBounds (group.removeFromRight (stripWidth));
+
+    masterStrip.setBounds (masterArea.reduced (padding));
 }

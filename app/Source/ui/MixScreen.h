@@ -48,7 +48,8 @@ private:
 };
 
 /// The mixer: the backing's stems and the song's tones, each a group with a
-/// fader of its own on top of a fader for each of its channels.
+/// fader of its own on top of a fader for each of its channels, and a master
+/// on top of everything that goes out.
 class MixScreen final : public juce::Component, private juce::ChangeListener, private juce::Timer
 {
 public:
@@ -78,13 +79,13 @@ private:
     Caption backingCaption { "Backing" }, guitarsCaption { "Guitars" };
     juce::OwnedArray<MixerStrip> stemStrips;
     std::array<MixerStrip, (size_t) guitarrero::ToneRack::numSlots> toneStrips;
-    MixerStrip groupStrip, backingStrip;
+    MixerStrip groupStrip, backingStrip, masterStrip;
 
     juce::TextButton bounceButton { "Bounce" };
     bool wasBouncing = false;
     juce::String bounceNote;            // where the last bounce went, until something else needs saying
 
     juce::String note;                  // why there is nothing to mix, or nothing to hear of it
-    juce::Rectangle<int> noteArea, groupArea, backingArea;
+    juce::Rectangle<int> noteArea, groupArea, backingArea, masterArea;
     std::string shownSong;
 };

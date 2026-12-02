@@ -169,6 +169,8 @@ def song_folders(tmp_path):
     (folder / "self esteem" / "tempo.txt").write_text("160,0 bpm\n")
     (folder / "self esteem" / "notes.txt").write_text("not audio")
     (folder / ".hidden").mkdir()
+    (folder / "midi").mkdir()      # the clips that launch the songs, written by the midi command
+    (folder / "midi" / "CANCION N 1.mid").write_bytes(b"MThd")
     return folder
 
 
@@ -244,7 +246,7 @@ def test_markers_only_reimport_keeps_the_tempo_of_the_audio(tmp_path, library, s
     assert read_json(library / "songs" / "self-esteem" / "song.json")["bpm"] == 160.0
 
 
-def test_a_song_is_launched_by_the_program_change_its_title_starts_with(tmp_path, library, capsys):
+def test_a_song_is_launched_by_the_note_its_title_starts_with(tmp_path, library, capsys):
     markers = write_markers(tmp_path / "rocio.json", [
         {"beat": 0.0, "name": "{ 01-TA-INCENDIAO"}, {"beat": 8.0, "name": "}"},
         {"beat": 8.0, "name": "{ 09-DESTELLO"}, {"beat": 16.0, "name": "}"},
@@ -256,7 +258,7 @@ def test_a_song_is_launched_by_the_program_change_its_title_starts_with(tmp_path
     assert read_json(library / "songs" / "09-destello" / "song.json")["programChange"] == 9
     assert "programChange" not in read_json(library / "songs" / "bises" / "song.json")
     out = capsys.readouterr().out
-    assert "09-destello: 120 bpm, program change 9, 8 beats" in out
+    assert "09-destello: 120 bpm, note 9, 8 beats" in out
     assert "bises: 120 bpm, 8 beats" in out
 
 

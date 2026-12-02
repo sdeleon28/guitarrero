@@ -47,6 +47,14 @@ public:
     /// Live sends out the guitar alone, whatever the backing's fader says.
     void setBackingHeard (bool heard);
 
+    // --- the master ---------------------------------------------------------------------------
+
+    /// The level of everything that goes out, on top of the groups: unity leaves the output
+    /// as it was, and it goes down to silence or up to +12 dB. It belongs to the device, as
+    /// the room it plays in does, not to a setlist.
+    float masterFader() const noexcept { return masterLevel; }
+    void setMasterFader (float gain);
+
     /// Takes up the groups' levels a setlist keeps (empty for none).
     void loadLevels (const std::string& setlistId);
 
@@ -63,6 +71,6 @@ private:
     guitarrero::Session& session;
     SongDocument& doc;
 
-    float guitarLevel = 1.0f, backingLevel = 1.0f;
+    float guitarLevel = 1.0f, backingLevel = 1.0f, masterLevel = 1.0f;
     bool levelsDirty = false, backingHeard = true;
 };

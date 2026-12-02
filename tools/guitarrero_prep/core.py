@@ -96,9 +96,9 @@ def parse_tempo(text: str) -> float | None:
 
 
 def title_program_change(title: str) -> int | None:
-    """The program change that launches a song, which is the number its title starts with:
+    """The MIDI note that launches a song, which is the number its title starts with:
     1 for '01-TA-INCENDIAO', 9 for '09 Destello'. None for a title that starts with no number,
-    or with one that is not a program change (1 to 127)."""
+    or with one that is no note (1 to 127)."""
     match = re.match(r"\s*(\d+)(?![0-9A-Za-z]|[.,]\d)", title)
     program = int(match[1]) if match else 0
     return program if 1 <= program <= 127 else None

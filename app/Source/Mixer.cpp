@@ -3,6 +3,9 @@
 Mixer::Mixer (Library& libraryToUse, juce::PropertiesFile* settingsFile, guitarrero::Session& sessionToUse, SongDocument& document)
     : lib (libraryToUse), props (settingsFile), session (sessionToUse), doc (document)
 {
+    if (props != nullptr)
+        masterLevel = juce::jlimit (0.0f, 4.0f, (float) props->getDoubleValue ("masterLevel", 1.0));
+    session.setMasterLevel (masterLevel);
 }
 
 // --- the song's channels -------------------------------------------------------------------
@@ -82,6 +85,16 @@ void Mixer::setBackingHeard (bool heard)
 void Mixer::applyBackingLevel()
 {
     session.stems().setLevel (backingHeard ? backingLevel : 0.0f);
+}
+
+// --- the master ------------------------------------------------------------------------------
+
+void Mixer::setMasterFader (float gain)
+{
+    masterLevel = juce::jlimit (0.0f, 4.0f, gain);
+    session.setMasterLevel (masterLevel);
+    if (props != nullptr)
+        props->setValue ("masterLevel", masterLevel);
 }
 
 void Mixer::loadLevels (const std::string& setlistId)

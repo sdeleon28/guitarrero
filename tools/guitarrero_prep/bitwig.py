@@ -43,7 +43,8 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
         if stems_dir is not None:
             from . import audio  # numpy/soundfile only when there is audio to cut
             files = audio.list_audio_files(stems_dir)
-            folders = audio.list_folders(stems_dir)
+            # The project's launching clips live beside its songs' stems.
+            folders = [f for f in audio.list_folders(stems_dir) if f.name != "midi"]
             if files and folders:
                 raise PrepError(f"{stems_dir} holds both audio files and folders: give either bounces "
                                 "of the whole timeline or one folder of stems per song")
@@ -89,7 +90,7 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
                                    length_beats, core.span_sections(span, length_beats), entries,
                                    program_change=program)
             changed = library.write_song(library_dir, song, stems)
-            say(f"  {song_id}: {bpm:g} bpm, " + (f"program change {program}, " if program else "")
+            say(f"  {song_id}: {bpm:g} bpm, " + (f"note {program}, " if program else "")
                 + f"{length_beats:g} beats, {len(song['sections'])} sections, "
                 f"{len(entries)} stems" + (" kept" if stems is None and entries else "")
                 + ("" if changed else " (unchanged)"))

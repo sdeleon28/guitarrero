@@ -693,6 +693,35 @@ TEST_CASE ("Session: guitar and backing together never exceed full scale")
     CHECK (reported < 1.0f);
 }
 
+TEST_CASE ("Session: the master level moves everything that goes out, guitar and backing together")
+{
+    const auto play = [] (float master)
+    {
+        auto session = makeSession();
+        session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
+        session->stems().setStems (stemSet ({ flatStem (10.0, 0.05f) }));
+        session->setMasterLevel (master);
+        session->transport().play (0.0);
+        const auto out = run (*session, sine (220.0, sr, 19200, 0.02f));
+        return rms (out.l.data() + 9600, 9600);
+    };
+
+    const double unity = play (1.0f);
+    CHECK (unity > 0.001);
+    CHECK_NEAR (db (play (0.5f)) - db (unity), -6.02, 0.3);
+    CHECK_NEAR (db (play (2.0f)) - db (unity), 6.02, 0.5);
+    CHECK (db (play (0.0f)) < -100.0);
+}
+
+TEST_CASE ("Session: the master level keeps to its range")
+{
+    auto session = makeSession();
+    session->setMasterLevel (9.0f);
+    CHECK_NEAR (session->masterLevel(), 4.0, 1e-6);
+    session->setMasterLevel (-1.0f);
+    CHECK_NEAR (session->masterLevel(), 0.0, 1e-6);
+}
+
 TEST_CASE ("Session: the output can be written over the input")
 {
     const auto in = pluck (110.0, sr, 9600, 0.25f);
