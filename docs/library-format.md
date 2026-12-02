@@ -7,7 +7,7 @@ identical by syncing, so anything can be edited on either device.
     <library>/
       songs/<song-id>/song.json     the imported song: tempo, structure, stems (written by the prep tool)
       songs/<song-id>/<stem>.flac   audio referenced by song.json
-      songs/<song-id>/user.json     what the app adds to a song: tones, automation, mix, program change
+      songs/<song-id>/user.json     what the app adds to a song: tones, automation, mix, launching note
       songs/<song-id>/takes/guitar.flac   the reference take: the dry guitar recorded against the song (24-bit mono, frame 0 on beat 0)
       songs/<song-id>/takes/takes.json    takes recorded round loops, still to be chosen between
       songs/<song-id>/takes/<group>-<n>.flac   one of those takes (24-bit mono, frame 0 on its loop's first beat)
@@ -56,10 +56,11 @@ libraries.
 - `audioOffsetSeconds` is the position inside the audio files where beat 0
   falls (0 for Bitwig exports; non-zero when tempo was detected from a mix).
   All stems of a song share length, sample rate and offset.
-- `programChange` (optional, 1..127) is the program change the song was
-  imported with. The prep tool gives one to a song of a Bitwig project whose
+- `programChange` (optional, 1..127) is the number of the MIDI note that
+  launches the song, as it was imported (the name is kept from when songs were
+  launched by program change). The prep tool gives one to a song of a Bitwig project whose
   title starts with a number, which is that number: `01-TA-INCENDIAO` is
-  launched by program change 1 and `09-DESTELLO` by 9. It launches the song
+  launched by note 1 and `09-DESTELLO` by 9. It launches the song
   unless the player gave it another in the app, which keeps its choice in
   `user.json`.
 - `role` is one of `drums`, `bass`, `vocals`, `guitar`, `keys`, `click`,
@@ -118,9 +119,9 @@ keeps its tones and automation.
 }
 ```
 
-- `programChange` (1..127) launches the song. Without it the song answers to
-  the one its `song.json` gives it, and without that to its position in the
-  active setlist (first song = 1). Program change 0 stops.
+- `programChange` (1..127) is the note that launches the song. Without it the
+  song answers to the one its `song.json` gives it, and without that to its
+  position in the active setlist (first song = 1). Note 0 launches nothing.
 - `slots` are the song's tones, at most four, each naming a tone from the
   library. `fader` is the slot's mix level and is not automatable.
 - `guitars` and `backing` are the groups of the mixer. Their levels belong

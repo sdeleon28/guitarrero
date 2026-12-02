@@ -14,7 +14,7 @@ namespace guitarrero
 {
 
 /// What arrives over MIDI while the guitar plays: the band's rig launching songs with
-/// program changes, and the player's expression pedal moving the live tone's mod control.
+/// notes, and the player's expression pedal moving the live tone's mod control.
 ///
 /// programChange() and controller() are called on the MIDI thread: they read only what
 /// the message thread prepared for them beforehand, touch no files and build nothing.
@@ -26,7 +26,7 @@ public:
 
     // --- launching songs ---------------------------------------------------------------
 
-    /// The songs of the setlist, ready to play, with the program change each was given
+    /// The songs of the setlist, ready to play, with the number each was given
     /// (0 for none) and its tempo, all in setlist order.
     struct LaunchList
     {
@@ -37,26 +37,30 @@ public:
 
     void setLaunchList (std::shared_ptr<const LaunchList> list);
 
-    /// The program change that launches a song of the list: its own, or its position;
+    /// The note that launches a song of the list: its own number, or its position;
     /// 0 when another song has claimed its position's number.
     int programFor (int indexInList) const;
 
     /// The channels listened to, bit 0 for channel 1; 0 for every channel.
+    /// Channel 16 by default, kept apart from what mixers and pedals listen to.
+    static constexpr std::uint32_t defaultChannels = 1u << 15;
     std::uint32_t channels() const noexcept { return channelMask.load(); }
     void setChannels (std::uint32_t mask) noexcept { channelMask.store (mask & 0xffffu); }
 
-    /// How long after a program change the band's first beat falls, in milliseconds.
-    /// Negative when the program change arrives after the beat: the song then starts that far in.
+    /// How long after the launching note the band's first beat falls, in milliseconds.
+    /// Negative when the note arrives after the beat: the song then starts that far in.
     double launchDelayMs() const noexcept { return launchDelay.load(); }
     void setLaunchDelayMs (double ms) noexcept;
 
-    /// Loads the song a program change asks for into the session and plays it, counting in
-    /// for the launch delay. Program 0 launches nothing and stops nothing. Returns the song's
-    /// place in the list, or -1 when nothing was launched. MIDI thread.
-    int programChange (int channel, int program);
+    /// A note-on arrived: loads the song whose number is the note into the session and plays
+    /// it, counting in for the launch delay. A note is an event, sent only when the master
+    /// session's playhead crosses it, unlike a program change, which DAWs send again whenever
+    /// playback starts. Note 0 launches nothing and stops nothing. Returns the song's place in
+    /// the list, or -1 when nothing was launched. MIDI thread.
+    int launch (int channel, int note);
 
-    /// The last program change received, whether it launched anything or not; -1 for none yet.
-    int lastProgram() const noexcept { return lastProgramNumber.load(); }
+    /// The last launching note received on any channel, whether it launched anything or not; -1 for none yet.
+    int lastNote() const noexcept { return lastNoteNumber.load(); }
     int lastChannel() const noexcept { return lastChannelNumber.load(); }
 
     // --- the mod control --------------------------------------------------------------
@@ -109,9 +113,9 @@ private:
 
     mutable std::mutex launchLock;
     std::shared_ptr<const LaunchList> launches;
-    std::atomic<std::uint32_t> channelMask { 0 };
+    std::atomic<std::uint32_t> channelMask { defaultChannels };
     std::atomic<double> launchDelay { 0.0 };
-    std::atomic<int> lastProgramNumber { -1 }, lastChannelNumber { 0 };
+    std::atomic<int> lastNoteNumber { -1 }, lastChannelNumber { 0 };
 
     mutable std::mutex modLock;
     std::shared_ptr<const ModTargets> targets;

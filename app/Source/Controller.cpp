@@ -29,7 +29,7 @@ Controller::Controller (AudioHost& audioHost, Library& libraryToUse, juce::Prope
     faders.setBackingHeard (currentMode != Mode::live);
     faders.loadLevels (setlistId);
     head.allowRecording (currentMode == Mode::playback);
-    host.onProgramChange = [this] (int channel, int program) { handleProgramChange (channel, program); };
+    host.onLaunchNote = [this] (int channel, int note) { handleLaunchNote (channel, note); };
     host.onController = [this] (int channel, int controller, int value) { handleController (channel, controller, value); };
     bouncer.onFinished = [this] { sendChangeMessage(); };
     desk.onChainsChanged = [this] (bool everySong)
@@ -66,7 +66,7 @@ Controller::~Controller()
     bouncer.cancel();
     stopTimer();
     cancelPendingUpdate();
-    host.onProgramChange = nullptr;
+    host.onLaunchNote = nullptr;
     host.onController = nullptr;
     head.finishTake();
 
@@ -391,19 +391,19 @@ void Controller::loadBackingAndTake()
     });
 }
 
-// --- program change --------------------------------------------------------------------------------
+// --- launching notes -------------------------------------------------------------------------------
 
 void Controller::handleController (int /*channel*/, int controller, int value)
 {
     remote.controller (controller, value);
 }
 
-void Controller::handleProgramChange (int channel, int program)
+void Controller::handleLaunchNote (int channel, int note)
 {
     if (host.getClickChannel() >= 0)
         host.clickMeter().arm();
 
-    const int index = remote.programChange (channel, program);
+    const int index = remote.launch (channel, note);
     if (index < 0)
         return;
     launchedIndex.store (index);
@@ -412,7 +412,7 @@ void Controller::handleProgramChange (int channel, int program)
 
 void Controller::handleAsyncUpdate()
 {
-    // A program change launched a song on the MIDI thread; catch the interface up.
+    // A note launched a song on the MIDI thread; catch the interface up.
     const int index = launchedIndex.exchange (-1);
     const auto songs = songList();
     if (index < 0 || index >= (int) songs.size())

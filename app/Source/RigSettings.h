@@ -31,24 +31,27 @@ public:
     /// The input the guitar is on. Choosing another mutes the guitar until the player unmutes.
     void setGuitarChannel (int index);
 
-    /// The input the band's click comes in on, to time program changes against; -1 for none.
+    /// The input the band's click comes in on, to time launching notes against; -1 for none.
     void setClickChannel (int index);
     void setBufferSize (int samples);
     void setInputDevice (const juce::String& id);
 
     // --- MIDI ----------------------------------------------------------------------------
-    std::uint32_t programChannels() const noexcept { return remote.channels(); }
-    void setProgramChannels (std::uint32_t mask);
+    std::uint32_t launchChannels() const noexcept { return remote.channels(); }
+    void setLaunchChannels (std::uint32_t mask);
 
-    /// How long after a program change the band's first beat falls, in milliseconds.
+    /// How long after the launching note the band's first beat falls, in milliseconds.
     double launchDelayMs() const noexcept { return remote.launchDelayMs(); }
     void setLaunchDelayMs (double ms);
 
     int expressionController() const noexcept { return remote.expressionController(); }
     void setExpressionController (int controllerNumber);
 
+    /// A note's number with its name as Reaper shows it, middle C being C4: "9 (A-1)".
+    static juce::String noteName (int note);
+
     /// What came in last, for the settings screen.
-    juce::String lastProgramChange() const;
+    juce::String lastLaunchReceived() const;
     juce::String lastControllerReceived() const;
 
     // --- the tuner -------------------------------------------------------------------------

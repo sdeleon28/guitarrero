@@ -38,22 +38,22 @@ void MidiRemote::setLaunchDelayMs (double ms) noexcept
     launchDelay.store (std::clamp (ms, -5000.0, 10000.0));
 }
 
-int MidiRemote::programChange (int channel, int program)
+int MidiRemote::launch (int channel, int note)
 {
     lastChannelNumber.store (channel);
-    lastProgramNumber.store (program);
+    lastNoteNumber.store (note);
     if (! listensToChannel (channelMask.load(), channel))
         return -1;
 
     const auto list = launchList();
     if (list == nullptr)
         return -1;
-    const int index = songForProgram (list->programs, program);
+    const int index = songForProgram (list->programs, note);
     if (index < 0)
         return -1;
 
-    // The band's first beat falls a known time from the program change. After it, count in for
-    // that long; before it, because the program change took a while to get here, start that far in.
+    // The band's first beat falls a known time from the note. After it, count in for
+    // that long; before it, because the note took a while to get here, start that far in.
     const double bpm = list->bpms[(size_t) index];
     session.loadSong (list->songs[(size_t) index]);
     session.transport().play (-launchDelay.load() / 1000.0 * bpm / 60.0);

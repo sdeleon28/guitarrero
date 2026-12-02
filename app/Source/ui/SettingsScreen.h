@@ -10,7 +10,7 @@
 /// chosen is not called when the player cancels.
 void askHowToStartSyncing (const SyncService::Outcome& outcome, std::function<void (guitarrero::SyncStart)> chosen);
 
-/// Device settings: the audio input, program changes, sync and the library.
+/// Device settings: the audio input, the notes that launch songs, sync and the library.
 class SettingsScreen final : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
 public:
@@ -40,7 +40,7 @@ private:
     void chooseInput();
     void chooseGuitarChannel();
     void chooseBuffer();
-    void chooseProgramChannels();
+    void chooseLaunchChannels();
     void chooseClickChannel();
     void startSync (std::optional<guitarrero::SyncStart> start = std::nullopt);
     Row& row (const juce::String& name);
@@ -54,7 +54,7 @@ private:
     std::unique_ptr<Content> content;
     std::vector<Row> rows;
 
-    juce::TextButton inputButton, channelButton, bufferButton, programChannelsButton, clickButton,
+    juce::TextButton inputButton, channelButton, bufferButton, launchChannelsButton, clickButton,
                      useMeasuredButton { "Use it" }, delayDown { "-" }, delayUp { "+" },
                      pedalDown { "-" }, pedalUp { "+" },
                      hostButton, codeButton, syncButton { "Sync now" }, reloadButton { "Reload" };

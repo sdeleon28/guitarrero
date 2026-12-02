@@ -29,7 +29,7 @@
 /// reach through it: the playhead, the arranger, the tones and the mixer. It sends a
 /// change message whenever something other than the playhead changes.
 ///
-/// Used from the message thread, except handleProgramChange() and handleController().
+/// Used from the message thread, except handleLaunchNote() and handleController().
 class Controller final : public juce::ChangeBroadcaster,
                          private juce::Timer,
                          private juce::AsyncUpdater
@@ -48,7 +48,7 @@ public:
     guitarrero::Session& session() noexcept { return host.session(); }
 
     /// A setlist or the tone library was edited through the library directly:
-    /// brings the song list, the program change list and the screens up to date.
+    /// brings the song list, the list of launching notes and the screens up to date.
     void libraryEdited();
 
     /// Reads the library from disk again (after a sync or an import) and
@@ -76,7 +76,7 @@ public:
     const guitarrero::Song& song() const noexcept { return doc.song(); }
     const guitarrero::SongUserData& songData() const noexcept { return doc.data(); }
 
-    /// The program change that launches a song of the current list: its own
+    /// The note that launches a song of the current list: its own number
     /// (the player's, or else the one it was imported with), or its position;
     /// 0 when another song has claimed its position's number.
     int programFor (int indexInList) const;
@@ -135,11 +135,11 @@ public:
     void setMode (Mode newMode);
     bool areStemsLoading() const noexcept { return stemsLoading; }
 
-    // --- program change -----------------------------------------------------------
+    // --- launching notes ------------------------------------------------------------
 
-    /// Launches the song a program change asks for; program 0 is ignored.
+    /// Launches the song whose number a note-on is; note 0 is ignored.
     /// Called on the MIDI thread; does no file access and waits for nothing.
-    void handleProgramChange (int channel, int program);
+    void handleLaunchNote (int channel, int note);
 
     // --- the rig ----------------------------------------------------------------------
 
@@ -209,9 +209,9 @@ private:
     Arranger arrange { host, doc, head, *this };
     Mixer faders { lib, props, host.session(), doc };
 
-    // Program changes and the expression pedal, on the MIDI thread.
+    // Launching notes and the expression pedal, on the MIDI thread.
     guitarrero::MidiRemote remote { host.session() };
-    std::atomic<int> launchedIndex { -1 };      // a song a program change launched, for the interface to catch up with
+    std::atomic<int> launchedIndex { -1 };      // a song a note launched, for the interface to catch up with
     RigSettings rig { host, remote, props };
     Tones desk { lib, host, remote, doc, *this };
 

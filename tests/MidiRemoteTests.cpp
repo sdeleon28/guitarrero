@@ -36,7 +36,7 @@ namespace
                             freshChains (resources(), sr));
     }
 
-    /// Three songs, the second with a program change of its own: 7.
+    /// Three songs, the second with a number of its own: 7.
     std::shared_ptr<MidiRemote::LaunchList> threeSongs (const Tone& tone)
     {
         auto list = std::make_shared<MidiRemote::LaunchList>();
@@ -54,7 +54,7 @@ namespace
     }
 }
 
-TEST_CASE ("MidiRemote: a program change launches its song, counting in for the launch delay")
+TEST_CASE ("MidiRemote: a note launches its song, counting in for the launch delay")
 {
     Session session;
     session.prepare (sr, blockSize);
@@ -63,7 +63,7 @@ TEST_CASE ("MidiRemote: a program change launches its song, counting in for the 
     remote.setLaunchList (threeSongs (tone));
     remote.setLaunchDelayMs (500.0);       // a beat at 120 bpm
 
-    CHECK (remote.programChange (1, 7) == 1);
+    CHECK (remote.launch (16, 7) == 1);
     REQUIRE (session.song() != nullptr);
     CHECK (session.song()->id == "two");
     runBlock (session);
@@ -71,12 +71,12 @@ TEST_CASE ("MidiRemote: a program change launches its song, counting in for the 
     CHECK (std::abs (session.transport().position() - (-1.0 + blockSize / sr * 2.0)) < 1.0e-6);
 
     // A song without a program of its own answers to its place; one claimed elsewhere answers to nothing.
-    CHECK (remote.programChange (1, 3) == 2);
+    CHECK (remote.launch (16, 3) == 2);
     CHECK (session.song()->id == "three");
-    CHECK (remote.programChange (1, 2) == -1);
-    CHECK (remote.programChange (1, 0) == -1);      // 0 launches nothing, and stops nothing either
+    CHECK (remote.launch (16, 2) == -1);
+    CHECK (remote.launch (16, 0) == -1);      // 0 launches nothing, and stops nothing either
     CHECK (session.song()->id == "three");
-    CHECK (remote.lastProgram() == 0);
+    CHECK (remote.lastNote() == 0);
 }
 
 TEST_CASE ("MidiRemote: only the channels listened to launch songs, and without a list nothing does")
@@ -84,19 +84,20 @@ TEST_CASE ("MidiRemote: only the channels listened to launch songs, and without 
     Session session;
     session.prepare (sr, blockSize);
     MidiRemote remote (session);
-    CHECK (remote.programChange (1, 1) == -1);
-    CHECK (remote.lastProgram() == 1);
+    CHECK (remote.launch (16, 1) == -1);
+    CHECK (remote.lastNote() == 1);
 
     const Tone tone = modTone();
     remote.setLaunchList (threeSongs (tone));
+    CHECK (remote.channels() == (1u << 15));    // channel 16 by default
     remote.setChannels (1u << 9);       // channel 10
-    CHECK (remote.programChange (1, 1) == -1);
+    CHECK (remote.launch (16, 1) == -1);
     CHECK (session.song() == nullptr);
-    CHECK (remote.programChange (10, 1) == 0);
+    CHECK (remote.launch (10, 1) == 0);
     CHECK (remote.lastChannel() == 10);
 }
 
-TEST_CASE ("MidiRemote: each song of the list is told which program change launches it")
+TEST_CASE ("MidiRemote: each song of the list is told which note launches it")
 {
     Session session;
     MidiRemote remote (session);

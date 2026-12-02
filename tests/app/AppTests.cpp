@@ -1659,13 +1659,13 @@ TEST_CASE ("AudioHost: mutes when the audio stops going through what the player 
     CHECK (host.isMuted());
 }
 
-TEST_CASE ("Controller: a program change launches its song from the MIDI thread")
+TEST_CASE ("Controller: a note launches its song from the MIDI thread")
 {
     Rig rig;
     auto& controller = *rig.controller;
     controller.rigSettings().setLaunchDelayMs (500.0);
 
-    std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
+    std::thread midi ([&controller] { controller.handleLaunchNote (16, 2); });
     midi.join();
 
     // The engine is already on the new song before the interface hears of it.
@@ -1674,34 +1674,34 @@ TEST_CASE ("Controller: a program change launches its song from the MIDI thread"
     CHECK (controller.playhead().position() < 0.0);             // counting in to the band's first beat
     CHECK (controller.songIndex() == 1);
     CHECK (controller.song().id == "song-2");
-    CHECK (controller.rigSettings().lastProgramChange().contains ("program 2"));
+    CHECK (controller.rigSettings().lastLaunchReceived().contains ("note 2 (D-1) on channel 16"));
 
     runAudio (*rig.host, 0.6);
     CHECK (controller.playhead().position() > 0.0);
     CHECK_NEAR (controller.playhead().position(), 0.4, 0.15);   // 0.7 s played, 0.5 s of it count-in, at 2 beats a second
 
-    // Program 0 and a program nobody answers to do nothing: the song plays on.
-    std::thread zero ([&controller] { controller.handleProgramChange (1, 0); });
+    // Note 0 and a note nobody answers to do nothing: the song plays on.
+    std::thread zero ([&controller] { controller.handleLaunchNote (16, 0); });
     zero.join();
     runAudio (*rig.host, 0.1);
     CHECK (controller.playhead().isPlaying());
     CHECK (controller.song().id == "song-2");
 
-    std::thread stray ([&controller] { controller.handleProgramChange (1, 99); });
+    std::thread stray ([&controller] { controller.handleLaunchNote (16, 99); });
     stray.join();
     runAudio (*rig.host, 0.1);
     CHECK (controller.playhead().isPlaying());
     CHECK (controller.song().id == "song-2");
 }
 
-TEST_CASE ("Controller: a program change is timed against the click once the click is connected")
+TEST_CASE ("Controller: a launching note is timed against the click once the click is connected")
 {
     Rig rig;
     auto& controller = *rig.controller;
     auto& meter = rig.host->clickMeter();
-    const auto programChange = [&controller]
+    const auto sendNote = [&controller]
     {
-        std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
+        std::thread midi ([&controller] { controller.handleLaunchNote (16, 2); });
         midi.join();
     };
     const auto feed = [&meter] (const std::vector<float>& input, int from, int to)
@@ -1711,12 +1711,12 @@ TEST_CASE ("Controller: a program change is timed against the click once the cli
     };
 
     // With no input given to the click there is nothing to time.
-    programChange();
+    sendNote();
     feed (std::vector<float> (4800, 0.0f), 0, 4800);
     CHECK (! meter.isWaiting());
     CHECK (meter.attemptCount() == 0);
 
-    // The click starts a second in at 150 bpm; the program change sent with it arrives 163 ms later.
+    // The click starts a second in at 150 bpm; the note sent with it arrives 163 ms later.
     controller.rigSettings().setClickChannel (1);
     std::vector<float> click (48000 * 6, 0.0f);
     for (int beat = 0; 48000 + beat * 19200 < (int) click.size(); ++beat)
@@ -1725,7 +1725,7 @@ TEST_CASE ("Controller: a program change is timed against the click once the cli
 
     const int arrives = 48000 + 7824;
     feed (click, 0, arrives);
-    programChange();
+    sendNote();
     CHECK (meter.isWaiting() || meter.attemptCount() == 0);
     feed (click, arrives, (int) click.size());
     CHECK (meter.attemptCount() == 1);
@@ -1736,16 +1736,16 @@ TEST_CASE ("Controller: a program change is timed against the click once the cli
     CHECK_NEAR (measured.bpm, 150.0, 0.05);
 }
 
-TEST_CASE ("Controller: a program change that arrives late starts its song that far in")
+TEST_CASE ("Controller: a note that arrives late starts its song that far in")
 {
     Rig rig;
     auto& controller = *rig.controller;
 
-    // The program change takes 250 ms to get here: the band is already half a beat into the song.
+    // The note takes 250 ms to get here: the band is already half a beat into the song.
     controller.rigSettings().setLaunchDelayMs (-250.0);
     CHECK_NEAR (controller.rigSettings().launchDelayMs(), -250.0, 1e-9);
 
-    std::thread midi ([&controller] { controller.handleProgramChange (1, 2); });
+    std::thread midi ([&controller] { controller.handleLaunchNote (16, 2); });
     midi.join();
     runAudio (*rig.host, 0.1);
     CHECK (controller.playhead().isPlaying());
@@ -1759,21 +1759,58 @@ TEST_CASE ("Controller: a program change that arrives late starts its song that 
     CHECK_NEAR (controller.rigSettings().launchDelayMs(), 10000.0, 1e-9);
 }
 
-TEST_CASE ("Controller: program changes on channels it is not listening to are ignored")
+TEST_CASE ("Controller: notes on channels it is not listening to are ignored")
 {
     Rig rig;
     auto& controller = *rig.controller;
-    controller.rigSettings().setProgramChannels (1u << 4);         // channel 5 only
+    controller.rigSettings().setLaunchChannels (1u << 4);         // channel 5 only
 
-    controller.handleProgramChange (1, 3);
+    controller.handleLaunchNote (16, 3);
     runAudio (*rig.host, 0.1);
     CHECK (! controller.playhead().isPlaying());
     CHECK (controller.songIndex() == 0);
 
-    controller.handleProgramChange (5, 3);
+    controller.handleLaunchNote (5, 3);
     runAudio (*rig.host, 0.1);
     CHECK (controller.playhead().isPlaying());
     CHECK (controller.songIndex() == 2);
+}
+
+TEST_CASE ("Controller: it listens on channel 16 unless told otherwise")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK (controller.rigSettings().launchChannels() == (1u << 15));
+
+    controller.handleLaunchNote (1, 3);
+    runAudio (*rig.host, 0.1);
+    CHECK (! controller.playhead().isPlaying());
+    CHECK (controller.rigSettings().lastLaunchReceived() == "note 3 (D#-1) on channel 1");
+
+    controller.handleLaunchNote (16, 3);
+    runAudio (*rig.host, 0.1);
+    CHECK (controller.playhead().isPlaying());
+    CHECK (controller.songIndex() == 2);
+}
+
+TEST_CASE ("AudioHost: only a note-on launches; program changes, note-offs and velocity 0 do not")
+{
+    AudioHost host;
+    std::vector<std::pair<int, int>> launches;
+    host.onLaunchNote = [&launches] (int channel, int note) { launches.emplace_back (channel, note); };
+    int controllers = 0;
+    host.onController = [&controllers] (int, int, int) { ++controllers; };
+
+    host.receiveMidi (juce::MidiMessage::programChange (16, 3));
+    host.receiveMidi (juce::MidiMessage::noteOff (16, 3));
+    host.receiveMidi (juce::MidiMessage::noteOn (16, 3, (juce::uint8) 0));
+    host.receiveMidi (juce::MidiMessage::allNotesOff (16));
+    CHECK (launches.empty());
+
+    host.receiveMidi (juce::MidiMessage::noteOn (16, 9, (juce::uint8) 1));
+    REQUIRE (launches.size() == 1);
+    CHECK (launches[0] == std::make_pair (16, 9));
+    CHECK (controllers == 1);       // all notes off is a controller message, for the pedal to ignore
 }
 
 TEST_CASE ("Controller: the reference take is recorded in playback, saved, and played back through the tones")
@@ -3102,6 +3139,7 @@ TEST_CASE ("RigSettings: what the player sets is kept, within bounds, and is the
     {
         guitarrero::MidiRemote remote (host.session());
         RigSettings rig (host, remote, &file);
+        CHECK (rig.launchChannels() == (1u << 15));         // channel 16 when nothing was chosen
         CHECK (rig.expressionController() == 11);
         CHECK (rig.tunerReference() == 440.0);
 
@@ -3117,7 +3155,7 @@ TEST_CASE ("RigSettings: what the player sets is kept, within bounds, and is the
         rig.setInputTrim (2.0f);
         rig.setLaunchDelayMs (-60000.0);
         rig.setExpressionController (900);
-        rig.setProgramChannels (1u << 4);
+        rig.setLaunchChannels (1u << 4);
         rig.setTunerReference (500.0);
         rig.setClickChannel (1);
         pump (50);
@@ -3127,7 +3165,7 @@ TEST_CASE ("RigSettings: what the player sets is kept, within bounds, and is the
         CHECK (rig.launchDelayMs() == -5000.0);
         CHECK (remote.launchDelayMs() == -5000.0);
         CHECK (rig.expressionController() == 127);
-        CHECK (rig.programChannels() == (1u << 4));
+        CHECK (rig.launchChannels() == (1u << 4));
         CHECK (rig.tunerReference() == 466.0);
         CHECK (changes > 0);
     }

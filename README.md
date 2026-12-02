@@ -3,7 +3,7 @@
 A live guitar rig for iPhone: plug an audio interface into the phone, bring a
 guitar, and the phone does the rest of the set. It holds your setlists, follows
 each song from start to finish, switches your tones where you told it to
-switch, and launches the right song when the band's rig sends a program change.
+switch, and launches the right song when the band's rig sends its note.
 
 The same app runs on the Mac, where songs are prepared, and the two keep one
 library of songs, setlists and tones in sync.
@@ -180,11 +180,15 @@ library of songs, setlists and tones in sync.
   after the end. It runs in the background, showing how far along it is
   (tap it to stop), and writes to `bounces/` in the library, which is not
   synced; on the Mac the file is shown in the Finder.
-- **Program changes** launch songs: program N plays the Nth song of the
-  setlist (or the song that was given that number, when it was imported or
-  in the app); program 0 is ignored. With the
+- **Notes** launch songs: a note-on of note N, on channel 16 unless another
+  is chosen in Settings, plays the Nth song of the setlist (or the song that
+  was given that number, when it was imported or in the app); note 0 is
+  ignored, and so are velocity, note-offs and program changes. A note is sent
+  only when the master session's playhead crosses it, where a DAW sends the
+  last program change again every time playback starts, and mixers take
+  program changes as scene changes. With the
   band's click on a spare input, the app measures how late (or early) a
-  program change arrives against the click's own grid: move it by that much
+  note arrives against the click's own grid: move it by that much
   in the master session, or let the app start the song that far in.
 - **Tuner**, which silences the guitar while it is open.
 - **Kill switch.** The red button in the corner of every screen silences the
@@ -216,7 +220,7 @@ which the Mac app, the prep tool and GroupCtl share.
    song. Markers become sections and keep their colours. Each song has its own
    `tempo.txt`, holding just a number such as `92.5`, so the project may change
    tempo from one song to the next. A song whose title starts with a number
-   is launched by the program change of that number, `01-TA-INCENDIAO` by 1
+   is launched by the note of that number, `01-TA-INCENDIAO` by 1
    and `03-FLISSA` by 3, unless it is given another in the app. A song with no
    folder is skipped: bounce a few songs at a time and run the command again
    as more are ready. Leave `--stems` out to bring in the structure of every
@@ -281,8 +285,8 @@ after seven days.
 - `core/` everything that can be tested without a framework: the blocks a
   tone is made of (`core/src/blocks`, one file each) and the chain that runs
   them, the tone rack, the transport, songs and their pad layout, automation,
-  stem playback, the session that ties them together, program change
-  handling, the tuner and the sync logic
+  stem playback, the session that ties them together, launching
+  songs by note, the tuner and the sync logic
 - `tests/` unit tests in plain C++; `tests/app/` tests of the app layer
 - `app/` JUCE application: audio and MIDI devices, the library on disk, the
   controller, the sync service, and the interface under `app/Source/ui`

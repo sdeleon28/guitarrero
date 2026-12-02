@@ -6,7 +6,8 @@ RigSettings::RigSettings (AudioHost& audioHost, guitarrero::MidiRemote& midiRemo
     if (props != nullptr)
     {
         trim = (float) props->getDoubleValue ("inputTrim", 0.5);
-        remote.setChannels ((std::uint32_t) props->getIntValue ("programChannels", 0));
+        // A key of its own: the channels chosen for program changes do not carry over to notes.
+        remote.setChannels ((std::uint32_t) props->getIntValue ("launchChannels", (int) guitarrero::MidiRemote::defaultChannels));
         remote.setLaunchDelayMs (props->getDoubleValue ("launchDelayMs", 0.0));
         remote.setExpressionController (props->getIntValue ("expressionController", 11));
         host.tuner().setReference (props->getDoubleValue ("tunerReference", 440.0));
@@ -74,11 +75,11 @@ void RigSettings::setInputDevice (const juce::String& id)
 
 // --- MIDI ----------------------------------------------------------------------------
 
-void RigSettings::setProgramChannels (std::uint32_t mask)
+void RigSettings::setLaunchChannels (std::uint32_t mask)
 {
     remote.setChannels (mask);
     if (props != nullptr)
-        props->setValue ("programChannels", (int) remote.channels());
+        props->setValue ("launchChannels", (int) remote.channels());
     sendChangeMessage();
 }
 
@@ -98,12 +99,17 @@ void RigSettings::setExpressionController (int controllerNumber)
     sendChangeMessage();
 }
 
-juce::String RigSettings::lastProgramChange() const
+juce::String RigSettings::noteName (int note)
 {
-    const int program = remote.lastProgram();
-    if (program < 0)
+    return juce::String (note) + " (" + juce::MidiMessage::getMidiNoteName (note, true, true, 4) + ")";
+}
+
+juce::String RigSettings::lastLaunchReceived() const
+{
+    const int note = remote.lastNote();
+    if (note < 0)
         return "none yet";
-    return "program " + juce::String (program) + " on channel " + juce::String (remote.lastChannel());
+    return "note " + noteName (note) + " on channel " + juce::String (remote.lastChannel());
 }
 
 juce::String RigSettings::lastControllerReceived() const

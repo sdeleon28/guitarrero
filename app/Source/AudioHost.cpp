@@ -170,8 +170,14 @@ juce::StringArray AudioHost::getMidiInputNames() const
 
 void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
 {
-    if (message.isProgramChange() && onProgramChange)
-        onProgramChange (message.getChannel(), message.getProgramChangeNumber());
+    receiveMidi (message);
+}
+
+void AudioHost::receiveMidi (const juce::MidiMessage& message)
+{
+    // Velocity 0 is a note-off; note-offs and program changes launch nothing.
+    if (message.isNoteOn() && onLaunchNote)
+        onLaunchNote (message.getChannel(), message.getNoteNumber());
     else if (message.isController() && onController)
         onController (message.getChannel(), message.getControllerNumber(), message.getControllerValue());
 }

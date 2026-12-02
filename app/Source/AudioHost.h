@@ -57,17 +57,21 @@ public:
     int getInputChannel() const noexcept { return inputChannel.load(); }
 
     /// The interface input carrying the band's click, used only to measure how
-    /// a program change lines up with the click. -1 when not in use.
+    /// the note launching a song lines up with the click. -1 when not in use.
     void setClickChannel (int index) noexcept { clickChannel.store (index); }
     int getClickChannel() const noexcept { return clickChannel.load(); }
 
-    /// Called on the MIDI thread for every program change, with the channel
-    /// (1..16) and the program number (0..127) as sent.
-    std::function<void (int channel, int program)> onProgramChange;
+    /// Called on the MIDI thread for every note-on (velocity above 0), with the
+    /// channel (1..16) and the note number (0..127) as sent.
+    std::function<void (int channel, int note)> onLaunchNote;
 
     /// Called on the MIDI thread for every controller message, with the channel
     /// (1..16), the controller number and its value (0..127).
     std::function<void (int channel, int controller, int value)> onController;
+
+    /// Hands an incoming MIDI message to onLaunchNote or onController; the rest is dropped.
+    /// Called on the MIDI thread.
+    void receiveMidi (const juce::MidiMessage& message);
 
     /// Names of the MIDI inputs the app is listening to.
     juce::StringArray getMidiInputNames() const;

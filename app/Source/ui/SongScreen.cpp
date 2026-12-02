@@ -74,13 +74,13 @@ void SongScreen::visibilityChanged()
 
 void SongScreen::mouseUp (const juce::MouseEvent& e)
 {
-    // Tapping the program number lets it be typed, which beats pressing + forty times.
+    // Tapping the note number lets it be typed, which beats pressing + forty times.
     if (! programArea.contains (e.getPosition()) || ! controller.hasSong())
         return;
 
     const int own = controller.songData().programChange;
     const bool imported = controller.song().programChange > 0;
-    ui::askForText ("Program change for this song (1 to 127, or 0 for "
+    ui::askForText ("Note that launches this song (1 to 127, or 0 for "
                         + juce::String (imported ? "the one it was imported with" : "its place in the setlist") + ")",
                     own > 0 ? juce::String (own) : juce::String(), [this] (juce::String entered)
     {
@@ -186,10 +186,10 @@ void SongScreen::refresh()
     const int imported = controller.song().programChange;
     const int index = controller.songIndex();
     programText = ! hasSong ? juce::String ("No song loaded")
-                : own > 0 ? "Program " + juce::String (own)
-                : imported > 0 ? "Program " + juce::String (imported) + " (as imported)"
-                : controller.programFor (index) > 0 ? "Program " + juce::String (index + 1) + " (its place in the setlist)"
-                : juce::String ("None: another song uses program " + juce::String (index + 1));
+                : own > 0 ? "Note " + RigSettings::noteName (own)
+                : imported > 0 ? "Note " + RigSettings::noteName (imported) + " (as imported)"
+                : controller.programFor (index) > 0 ? "Note " + RigSettings::noteName (index + 1) + " (its place in the setlist)"
+                : juce::String ("None: another song uses note " + juce::String (index + 1));
     programDown.setEnabled (hasSong && own > 0);
     programUp.setEnabled (hasSong && own < 127);
 

@@ -105,9 +105,9 @@ SettingsScreen::SettingsScreen (RigSettings& rigToUse, const Library& libraryToS
     add ("Buffer", &bufferButton);
     add ("Audio");
 
-    caption ("Program change");
+    caption ("Launching songs");
     add ("MIDI inputs");
-    add ("Listen on", &programChannelsButton);
+    add ("Listen on", &launchChannelsButton);
     add ("Last received");
     add ("Start", &delayUp, &delayDown);
     add ("Click is on", &clickButton);
@@ -129,7 +129,7 @@ SettingsScreen::SettingsScreen (RigSettings& rigToUse, const Library& libraryToS
     inputButton.onClick = [this] { chooseInput(); };
     channelButton.onClick = [this] { chooseGuitarChannel(); };
     bufferButton.onClick = [this] { chooseBuffer(); };
-    programChannelsButton.onClick = [this] { chooseProgramChannels(); };
+    launchChannelsButton.onClick = [this] { chooseLaunchChannels(); };
     clickButton.onClick = [this] { chooseClickChannel(); };
 
     trimBar.format = [] (float v) { return juce::String (guitarrero::readings::decibels (-18.0f + 36.0f * v)); };
@@ -153,7 +153,7 @@ SettingsScreen::SettingsScreen (RigSettings& rigToUse, const Library& libraryToS
 
     useMeasuredButton.onClick = [this]
     {
-        // A program change that arrives late is made up for by starting the song that far in.
+        // A note that arrives late is made up for by starting the song that far in.
         const auto measured = rig.audio().clickMeter().last();
         if (measured.valid)
             rig.setLaunchDelayMs (-std::round (measured.lateMs));
@@ -251,13 +251,13 @@ void SettingsScreen::refresh()
     const auto midi = audio.getMidiInputNames();
     row ("MIDI inputs").reading = midi.isEmpty() ? juce::String ("None connected") : midi.joinIntoString (", ");
 
-    const auto mask = rig.programChannels();
+    const auto mask = rig.launchChannels();
     juce::StringArray channels;
     for (int channel = 1; channel <= 16; ++channel)
         if ((mask & (1u << (channel - 1))) != 0)
             channels.add (juce::String (channel));
-    programChannelsButton.setButtonText (channels.isEmpty() ? juce::String ("Every channel") : "Channel " + channels.joinIntoString (", "));
-    row ("Last received").reading = rig.lastProgramChange();
+    launchChannelsButton.setButtonText (channels.isEmpty() ? juce::String ("Every channel") : "Channel " + channels.joinIntoString (", "));
+    row ("Last received").reading = rig.lastLaunchReceived();
 
     const int firstBeat = juce::roundToInt (rig.launchDelayMs());
     row ("Start").reading = firstBeat > 0 ? "after " + juce::String (firstBeat) + " ms"
@@ -285,7 +285,7 @@ void SettingsScreen::refresh()
     else if (meter.attemptCount() == 0)
     {
         reading = "Nothing yet";
-        advice = "Send a program change with the song's first click";
+        advice = "Send a song's note with its first click";
     }
     else if (! measured.valid)
     {
@@ -295,12 +295,12 @@ void SettingsScreen::refresh()
     else if (late == 0)
     {
         reading = "On the click" + tempo;
-        advice = "Nothing: the program change arrives with the first click";
+        advice = "Nothing: the note arrives with the first click";
     }
     else
     {
         reading = juce::String (std::abs (late)) + (late > 0 ? " ms late" : " ms early") + tempo;
-        advice = "Send the program change " + juce::String (std::abs (late)) + (late > 0 ? " ms earlier" : " ms later") + ", or press Use it";
+        advice = "Send the note " + juce::String (std::abs (late)) + (late > 0 ? " ms earlier" : " ms later") + ", or press Use it";
     }
     row ("Measured").reading = reading;
     row ("To fix it").reading = advice;
@@ -438,23 +438,23 @@ void SettingsScreen::chooseBuffer()
     });
 }
 
-void SettingsScreen::chooseProgramChannels()
+void SettingsScreen::chooseLaunchChannels()
 {
     juce::PopupMenu menu;
-    const auto mask = rig.programChannels();
+    const auto mask = rig.launchChannels();
     menu.addItem (100, "Every channel", true, mask == 0);
     menu.addSeparator();
     for (int channel = 1; channel <= 16; ++channel)
         menu.addItem (channel, "Channel " + juce::String (channel), true, (mask & (1u << (channel - 1))) != 0);
 
     juce::Component::SafePointer<SettingsScreen> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (programChannelsButton), [safe] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (launchChannelsButton), [safe] (int result)
     {
         if (safe == nullptr || result <= 0)
             return;
         // Picking a channel adds it to, or takes it out of, the ones listened to.
-        const auto current = safe->rig.programChannels();
-        safe->rig.setProgramChannels (result == 100 ? 0u : current ^ (1u << (result - 1)));
+        const auto current = safe->rig.launchChannels();
+        safe->rig.setLaunchChannels (result == 100 ? 0u : current ^ (1u << (result - 1)));
     });
 }
 
