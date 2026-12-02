@@ -1382,6 +1382,27 @@ TEST_CASE ("Controller: the groups' levels belong to the setlist, the same in ev
     CHECK_NEAR (reopened.findSetlist (setId)->guitarLevel, 0.5, 1e-6);
 }
 
+TEST_CASE ("Controller: the master starts at unity and moves everything that goes out, whatever the setlist")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    CHECK_NEAR (controller.mixer().masterFader(), 1.0, 1e-6);
+    CHECK_NEAR (controller.session().masterLevel(), 1.0, 1e-6);
+
+    controller.mixer().setMasterFader (0.5f);
+    CHECK_NEAR (controller.session().masterLevel(), 0.5, 1e-6);
+
+    // It is not one of the levels a setlist keeps.
+    const auto setId = rig.library->createSetlist ("Niceto");
+    controller.libraryEdited();
+    controller.selectSetlist (setId);
+    CHECK_NEAR (controller.mixer().masterFader(), 0.5, 1e-6);
+    CHECK_NEAR (controller.session().masterLevel(), 0.5, 1e-6);
+
+    controller.mixer().setMasterFader (9.0f);
+    CHECK_NEAR (controller.mixer().masterFader(), 4.0, 1e-6);
+}
+
 TEST_CASE ("Controller: a tone can be moved to another slot or copied into one")
 {
     Rig rig;
