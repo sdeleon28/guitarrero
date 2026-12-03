@@ -4,70 +4,122 @@
 
 using namespace guitarrero;
 
-TEST_CASE ("LaunchFlash: two bars of 4/4 count 1, 3, then 1 2 3 4")
+namespace
 {
-    const auto countAt = [] (double beat) { return launchFlashAt (beat, -8.0, 4.0).count; };
-    CHECK (countAt (-8.0) == 1);
-    CHECK (countAt (-7.5) == 1);
-    CHECK (countAt (-7.0) == 0);
-    CHECK (countAt (-6.0) == 3);
-    CHECK (countAt (-5.0) == 0);
-    CHECK (countAt (-4.0) == 1);
-    CHECK (countAt (-3.0) == 2);
-    CHECK (countAt (-2.0) == 3);
-    CHECK (countAt (-1.0) == 4);
-    CHECK (countAt (-0.5) == 4);
+    // Launched at beat 0 of a song whose band starts at beat 8, after two bars of preamble.
+    LaunchFlash inPreamble (double beat) { return launchFlashAt (beat, 0.0, 8.0, 4.0); }
 
-    // The name shows the whole count-in, also between counted beats, and is gone with the song.
-    CHECK (launchFlashAt (-7.0, -8.0, 4.0).showing);
-    CHECK (launchFlashAt (-7.0, -8.0, 4.0).title > 0.0f);
-    CHECK (! launchFlashAt (0.0, -8.0, 4.0).showing);
-    CHECK (! launchFlashAt (3.0, -8.0, 4.0).showing);
+    Song songOpeningWith (const std::string& title, const std::string& firstSection, double secondAt)
+    {
+        Song song;
+        song.title = title;
+        song.lengthBeats = 200.0;
+        song.sections = { { firstSection, 0.0, 0xd89c0e }, { "intro", secondAt, 0x44c8fe } };
+        return song;
+    }
 }
 
-TEST_CASE ("LaunchFlash: each counted beat pulses, bright on the beat and dying down over it")
+TEST_CASE ("LaunchFlash: a song's preamble is its opening section named after it, up to four bars")
 {
-    const auto onBeat = launchFlashAt (-6.0, -8.0, 4.0);
-    const auto later = launchFlashAt (-4.6, -8.0, 4.0);     // into the uncounted beat after it
-    const auto lateInBeat = launchFlashAt (-5.05, -8.0, 4.0);
-    CHECK (onBeat.title == 1.0f);
-    CHECK (onBeat.countLevel == 1.0f);
-    CHECK (lateInBeat.title < onBeat.title);
-    CHECK (later.countLevel == 0.0f);
-    CHECK (later.title > 0.0f);
-    CHECK (later.title < onBeat.title);
+    CHECK (preambleEnd (songOpeningWith ("01-TA-INCENDIAO", "01-TA-INCENDIAO", 8.0)) == 8.0);
+    CHECK (preambleEnd (songOpeningWith ("Flissa", " flissa ", 8.0)) == 8.0);
+    CHECK (preambleEnd (songOpeningWith ("Flissa", "intro", 8.0)) == 0.0);
+    CHECK (preambleEnd (songOpeningWith ("Flissa", "Flissa", 20.0)) == 0.0);    // five bars: the song itself
+
+    auto alone = songOpeningWith ("Flissa", "Flissa", 8.0);
+    alone.sections.pop_back();
+    CHECK (preambleEnd (alone) == 0.0);
 }
 
-TEST_CASE ("LaunchFlash: it fades out over the count-in's last beat")
+TEST_CASE ("LaunchFlash: two bars of 4/4 count 1, 3, then 1 2 3 4, each count shown until the next")
 {
-    CHECK (launchFlashAt (-1.5, -8.0, 4.0).backdrop == 1.0f);
-    CHECK_NEAR (launchFlashAt (-0.5, -8.0, 4.0).backdrop, 0.5, 1e-6);
-    CHECK (launchFlashAt (-0.01, -8.0, 4.0).title < 0.05f);
+    CHECK (inPreamble (0.0).count == 1);
+    CHECK (inPreamble (1.5).count == 1);
+    CHECK (inPreamble (2.0).count == 3);
+    CHECK (inPreamble (3.9).count == 3);
+    CHECK (inPreamble (4.0).count == 1);
+    CHECK (inPreamble (5.0).count == 2);
+    CHECK (inPreamble (6.0).count == 3);
+    CHECK (inPreamble (7.0).count == 4);
+    CHECK (inPreamble (7.5).count == 4);
+
+    // Gone as the band starts.
+    CHECK (inPreamble (7.9).showing);
+    CHECK (! inPreamble (8.0).showing);
+    CHECK (! inPreamble (12.0).showing);
+
+    // The same before beat 0, for a launch that counts in ahead of the song.
+    CHECK (launchFlashAt (-8.0, -8.0, 0.0, 4.0).count == 1);
+    CHECK (launchFlashAt (-6.0, -8.0, 0.0, 4.0).count == 3);
+    CHECK (launchFlashAt (-1.0, -8.0, 0.0, 4.0).count == 4);
+    CHECK (! launchFlashAt (0.0, -8.0, 0.0, 4.0).showing);
 }
 
-TEST_CASE ("LaunchFlash: a shorter count-in counts only the beats it has; 3/4 counts 1, 3, then 1 2 3")
+TEST_CASE ("LaunchFlash: each count pulses, bright as it comes and dying down until the next")
 {
-    CHECK (launchFlashAt (-3.0, -3.0, 4.0).count == 2);
-    CHECK (launchFlashAt (-1.0, -3.0, 4.0).count == 4);
-    CHECK (launchFlashAt (-4.0, -3.0, 4.0).count == 0);        // before the launch: nothing
-    CHECK (! launchFlashAt (-4.0, -3.0, 4.0).showing);
+    CHECK (inPreamble (0.0).title == 1.0f);
+    CHECK (inPreamble (0.0).countLevel == 1.0f);
 
-    // A launch a little late on its first beat still counts it.
-    CHECK (launchFlashAt (-7.98, -7.98, 4.0).count == 1);
+    // The half-note counts die down over two beats, without a jump on the beat between.
+    CHECK (inPreamble (0.9).title > inPreamble (1.1).title);
+    CHECK (std::abs (inPreamble (0.999).title - inPreamble (1.001).title) < 0.01f);
+    CHECK (inPreamble (1.9).title < inPreamble (2.0).title);
 
-    CHECK (launchFlashAt (-6.0, -6.0, 3.0).count == 1);
-    CHECK (launchFlashAt (-5.0, -6.0, 3.0).count == 0);
-    CHECK (launchFlashAt (-4.0, -6.0, 3.0).count == 3);
-    CHECK (launchFlashAt (-3.0, -6.0, 3.0).count == 1);
-    CHECK (launchFlashAt (-2.0, -6.0, 3.0).count == 2);
-    CHECK (launchFlashAt (-1.0, -6.0, 3.0).count == 3);
+    // Each new count lights up again, the quarter notes dying down within their beat.
+    CHECK (inPreamble (4.9).title < inPreamble (5.0).title);
+    CHECK (inPreamble (5.0).title > inPreamble (5.5).title);
+    CHECK (inPreamble (5.99).title < 0.5f * inPreamble (5.0).title);
+}
+
+TEST_CASE ("LaunchFlash: the name and count fade to black over the whole count-in, the screen behind covered until the band starts")
+{
+    // Each count is a little dimmer than the one before.
+    float last = 2.0f;
+    for (double count : { 0.0, 2.0, 4.0, 5.0, 6.0, 7.0 })
+    {
+        CHECK (inPreamble (count).title < last);
+        last = inPreamble (count).title;
+    }
+    CHECK (last > 0.4f);                                    // the 4 still shows well
+    CHECK (inPreamble (7.97).title < 0.1f);
+
+    for (double beat : { 0.0, 3.0, 6.5, 7.7 })
+        CHECK (inPreamble (beat).backdrop == 1.0f);
+    CHECK (inPreamble (7.9).backdrop < 1.0f);
+}
+
+TEST_CASE ("LaunchFlash: a launch into the count-in counts only the beats left")
+{
+    // Launched late, on the second bar.
+    CHECK (launchFlashAt (4.0, 4.0, 8.0, 4.0).count == 1);
+    CHECK (launchFlashAt (7.0, 4.0, 8.0, 4.0).count == 4);
+    CHECK (! launchFlashAt (3.0, 4.0, 8.0, 4.0).showing);
+
+    // A note that arrived late started the song a little way in: its first count still shows.
+    CHECK (launchFlashAt (0.3, 0.3, 8.0, 4.0).count == 1);
+
+    // Launched between counts: the name, dim, until the next count.
+    const auto between = launchFlashAt (1.0, 1.0, 8.0, 4.0);
+    CHECK (between.showing);
+    CHECK (between.count == 0);
+    CHECK (launchFlashAt (2.0, 1.0, 8.0, 4.0).count == 3);
+}
+
+TEST_CASE ("LaunchFlash: 3/4 counts 1, 3, then 1 2 3")
+{
+    CHECK (launchFlashAt (0.0, 0.0, 6.0, 3.0).count == 1);
+    CHECK (launchFlashAt (1.0, 0.0, 6.0, 3.0).count == 1);
+    CHECK (launchFlashAt (2.0, 0.0, 6.0, 3.0).count == 3);
+    CHECK (launchFlashAt (3.0, 0.0, 6.0, 3.0).count == 1);
+    CHECK (launchFlashAt (4.0, 0.0, 6.0, 3.0).count == 2);
+    CHECK (launchFlashAt (5.0, 0.0, 6.0, 3.0).count == 3);
 }
 
 TEST_CASE ("LaunchFlash: a song launched without a count-in flashes its name for a beat")
 {
-    CHECK (launchFlashAt (4.0, 4.0, 4.0).showing);
-    CHECK (launchFlashAt (4.0, 4.0, 4.0).count == 0);
-    CHECK (launchFlashAt (4.5, 4.0, 4.0).title < launchFlashAt (4.0, 4.0, 4.0).title);
-    CHECK (! launchFlashAt (5.0, 4.0, 4.0).showing);
-    CHECK (launchFlashAt (-0.5, -0.5, 4.0).showing);
+    CHECK (launchFlashAt (4.0, 4.0, 0.0, 4.0).showing);
+    CHECK (launchFlashAt (4.0, 4.0, 0.0, 4.0).count == 0);
+    CHECK (launchFlashAt (4.5, 4.0, 0.0, 4.0).title < launchFlashAt (4.0, 4.0, 0.0, 4.0).title);
+    CHECK (! launchFlashAt (5.0, 4.0, 0.0, 4.0).showing);
+    CHECK (launchFlashAt (0.2, 0.2, 0.0, 4.0).showing);
 }

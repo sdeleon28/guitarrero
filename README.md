@@ -191,8 +191,10 @@ library of songs, setlists and tones in sync.
   note arrives against the click's own grid: move it by that much
   in the master session, or let the app start the song that far in.
   While a song a note launched counts in, its name covers the screen, white
-  on black, pulsing on the beats the band counts (1, 3, 1 2 3 4 with two bars
-  of 4/4) with the count under it, and fades out into the song.
+  on black, pulsing with the count the band plays (1, 3, 1 2 3 4 with two bars
+  of 4/4) and the count under it, fading to black until the band starts. The
+  count-in is the song's preamble, the bars that open it as a section named
+  after it, as GroupCtl names it; or the launch delay before beat 0.
 - **Tuner**, which silences the guitar while it is open.
 - **Kill switch.** The red button in the corner of every screen silences the
   guitar, and only the guitar: the backing keeps playing. The app starts muted

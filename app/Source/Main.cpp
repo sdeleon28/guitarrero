@@ -65,7 +65,8 @@ public:
 
         // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>] [--range <from>-<to>] [--curves [<slot>:<key>]]"
         // "[--launch-flash <beat>]" renders one screen to an image and exits; the range is in beats, and
-        // the launch flash is shown as it is at that beat of a two-bar count-in (-8 for its first in 4/4).
+        // the launch flash is shown as it is at that beat of a song launched from beat 0 (its count-in is
+        // the song's preamble, or two bars).
         if (snapshot)
         {
             const auto target = juce::File::getCurrentWorkingDirectory().getChildFile (valueOf ("--snapshot"));
