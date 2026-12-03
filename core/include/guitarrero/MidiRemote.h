@@ -61,6 +61,9 @@ public:
 
     /// The last launching note received on any channel, whether it launched anything or not; -1 for none yet.
     int lastNote() const noexcept { return lastNoteNumber.load(); }
+
+    /// The beat the last song launched started playing from: negative while it counts in.
+    double lastLaunchBeat() const noexcept { return launchBeat.load(); }
     int lastChannel() const noexcept { return lastChannelNumber.load(); }
 
     // --- the mod control --------------------------------------------------------------
@@ -114,7 +117,7 @@ private:
     mutable std::mutex launchLock;
     std::shared_ptr<const LaunchList> launches;
     std::atomic<std::uint32_t> channelMask { defaultChannels };
-    std::atomic<double> launchDelay { 0.0 };
+    std::atomic<double> launchDelay { 0.0 }, launchBeat { 0.0 };
     std::atomic<int> lastNoteNumber { -1 }, lastChannelNumber { 0 };
 
     mutable std::mutex modLock;

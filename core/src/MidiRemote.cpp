@@ -55,8 +55,10 @@ int MidiRemote::launch (int channel, int note)
     // The band's first beat falls a known time from the note. After it, count in for
     // that long; before it, because the note took a while to get here, start that far in.
     const double bpm = list->bpms[(size_t) index];
+    const double from = -launchDelay.load() / 1000.0 * bpm / 60.0;
+    launchBeat.store (from);
     session.loadSong (list->songs[(size_t) index]);
-    session.transport().play (-launchDelay.load() / 1000.0 * bpm / 60.0);
+    session.transport().play (from);
     return index;
 }
 

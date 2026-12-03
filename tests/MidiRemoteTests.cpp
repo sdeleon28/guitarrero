@@ -64,6 +64,7 @@ TEST_CASE ("MidiRemote: a note launches its song, counting in for the launch del
     remote.setLaunchDelayMs (500.0);       // a beat at 120 bpm
 
     CHECK (remote.launch (16, 7) == 1);
+    CHECK (remote.lastLaunchBeat() == -1.0);
     REQUIRE (session.song() != nullptr);
     CHECK (session.song()->id == "two");
     runBlock (session);

@@ -420,6 +420,7 @@ void Controller::handleAsyncUpdate()
 
     currentIndex = index;
     loadSong (songs[(size_t) index], true);
+    ++launches;
 }
 
 void Controller::audioStarted()

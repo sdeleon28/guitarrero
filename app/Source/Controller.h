@@ -141,6 +141,13 @@ public:
     /// Called on the MIDI thread; does no file access and waits for nothing.
     void handleLaunchNote (int channel, int note);
 
+    /// How many songs notes have launched, counted once the interface has caught up with
+    /// each, so the screens can flash its name while it counts in.
+    int launchCount() const noexcept { return launches; }
+
+    /// The beat the last song a note launched started from: negative while it counts in.
+    double launchBeat() const noexcept { return remote.lastLaunchBeat(); }
+
     // --- the rig ----------------------------------------------------------------------
 
     /// The audio interface, MIDI and tuner settings, which belong to no song.
@@ -212,6 +219,7 @@ private:
     // Launching notes and the expression pedal, on the MIDI thread.
     guitarrero::MidiRemote remote { host.session() };
     std::atomic<int> launchedIndex { -1 };      // a song a note launched, for the interface to catch up with
+    int launches = 0;
     RigSettings rig { host, remote, props };
     Tones desk { lib, host, remote, doc, *this };
 

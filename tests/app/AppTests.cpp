@@ -1696,6 +1696,8 @@ TEST_CASE ("Controller: a note launches its song from the MIDI thread")
     CHECK (controller.songIndex() == 1);
     CHECK (controller.song().id == "song-2");
     CHECK (controller.rigSettings().lastLaunchReceived().contains ("note 2 (D-1) on channel 16"));
+    CHECK (controller.launchCount() == 1);                      // for the screens to flash its name while it counts in
+    CHECK_NEAR (controller.launchBeat(), -1.0, 1e-9);           // half a second at 120 bpm
 
     runAudio (*rig.host, 0.6);
     CHECK (controller.playhead().position() > 0.0);
@@ -1713,6 +1715,7 @@ TEST_CASE ("Controller: a note launches its song from the MIDI thread")
     runAudio (*rig.host, 0.1);
     CHECK (controller.playhead().isPlaying());
     CHECK (controller.song().id == "song-2");
+    CHECK (controller.launchCount() == 1);
 }
 
 TEST_CASE ("Controller: a launching note is timed against the click once the click is connected")

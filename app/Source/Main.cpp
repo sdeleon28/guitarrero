@@ -64,7 +64,8 @@ public:
         });
 
         // Development aid: "--snapshot <file.png> [--screen <name>] [--size <w>x<h>] [--range <from>-<to>] [--curves [<slot>:<key>]]"
-        // renders one screen to an image and exits; the range is in beats.
+        // "[--launch-flash <beat>]" renders one screen to an image and exits; the range is in beats, and
+        // the launch flash is shown as it is at that beat of a two-bar count-in (-8 for its first in 4/4).
         if (snapshot)
         {
             const auto target = juce::File::getCurrentWorkingDirectory().getChildFile (valueOf ("--snapshot"));
@@ -114,6 +115,9 @@ public:
                 };
                 visit (component);
             }
+
+            if (has ("--launch-flash"))
+                component.previewLaunchFlash (valueOf ("--launch-flash").getDoubleValue());
 
             const auto image = component.createComponentSnapshot (component.getLocalBounds(), true, 2.0f);
             target.deleteFile();

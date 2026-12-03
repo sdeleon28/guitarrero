@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 
+#include "ui/LaunchFlashOverlay.h"
 #include "ui/MixScreen.h"
 #include "ui/PerformScreen.h"
 #include "ui/SetlistsScreen.h"
@@ -116,6 +117,9 @@ MainComponent::MainComponent (Controller& controllerToUse, SyncService& syncToUs
     addAndMakeVisible (saveButton);
     showSaveState();
 
+    launchFlash = std::make_unique<LaunchFlashOverlay> (controller);
+    addChildComponent (*launchFlash);
+
     catchUpOverlay = std::make_unique<CatchUpOverlay> (sync);
     addChildComponent (*catchUpOverlay);
 
@@ -155,6 +159,11 @@ void MainComponent::showScreen (Screen screen)
         railButtons[(size_t) i].setToggleState (i == screen, juce::dontSendNotification);
     }
     resized();
+}
+
+void MainComponent::previewLaunchFlash (double beat)
+{
+    launchFlash->preview (beat);
 }
 
 void MainComponent::timerCallback()
@@ -257,6 +266,8 @@ void MainComponent::resized()
         if (screen != nullptr)
             screen->setBounds (area);
 
+    if (launchFlash != nullptr)
+        launchFlash->setBounds (getLocalBounds());
     if (catchUpOverlay != nullptr)
         catchUpOverlay->setBounds (getLocalBounds());
 }

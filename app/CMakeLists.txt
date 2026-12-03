@@ -33,6 +33,7 @@ target_sources(Guitarrero PRIVATE
     Source/Tones.cpp
     Source/SyncService.cpp
     Source/ui/BlockScope.cpp
+    Source/ui/LaunchFlashOverlay.cpp
     Source/ui/MixScreen.cpp
     Source/ui/CurveEditor.cpp
     Source/ui/PerformScreen.cpp
