@@ -92,4 +92,8 @@ std::string uniqueSlug (const std::string& text, const std::vector<std::string>&
 /// on 6 stays as it is, "Flissa" on 3 reads "3   Flissa"). Program 0 is none.
 std::string headedTitle (const std::string& title, int program);
 
+/// A tempo as the screens show it: whole tempos without decimals ("120 bpm"),
+/// others to one decimal ("92.5 bpm").
+std::string tempoLabel (double bpm);
+
 } // namespace guitarrero

@@ -317,4 +317,12 @@ std::string headedTitle (const std::string& title, int program)
     return std::to_string (program) + "   " + title;
 }
 
+std::string tempoLabel (double bpm)
+{
+    const double tenths = std::round (bpm * 10.0);
+    const auto whole = (long long) (tenths / 10.0);
+    const int decimal = (int) std::llround (tenths - (double) whole * 10.0);
+    return std::to_string (whole) + (decimal != 0 ? "." + std::to_string (decimal) : std::string()) + " bpm";
+}
+
 } // namespace guitarrero

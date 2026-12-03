@@ -281,3 +281,11 @@ TEST_CASE ("Song: the heading leaves out a program change the title already star
     CHECK (headedTitle ("1979", 19) == "19   1979");
     CHECK (headedTitle ("06-BONJOUR", 0) == "06-BONJOUR");
 }
+
+TEST_CASE ("Song: the tempo label leaves out the decimal of a whole tempo")
+{
+    CHECK (tempoLabel (120.0) == "120 bpm");
+    CHECK (tempoLabel (92.5) == "92.5 bpm");
+    CHECK (tempoLabel (89.96) == "90 bpm");
+    CHECK (tempoLabel (133.333) == "133.3 bpm");
+}

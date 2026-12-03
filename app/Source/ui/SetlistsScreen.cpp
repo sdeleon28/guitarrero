@@ -208,7 +208,7 @@ void SetlistsScreen::refresh()
     for (int i = 0; i < (int) songs.size(); ++i)
     {
         const auto& song = *songs[(size_t) i];
-        juce::String detail = juce::String (song.bpm, song.bpm == std::floor (song.bpm) ? 0 : 1) + " bpm   "
+        juce::String detail = juce::String (guitarrero::tempoLabel (song.bpm)) + "   "
                               + juce::String (song.numBars()) + " bars";
         if (! song.stems.empty())
             detail += "   " + juce::String ((int) song.stems.size()) + " stems";
