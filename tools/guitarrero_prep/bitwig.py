@@ -12,9 +12,13 @@ from .core import PrepError
 
 def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
         setlist_name: str | None = None, replace_setlist: bool = False, say=print,
-        only: list[str] | None = None) -> dict:
+        only: list[str] | None = None, anchor: str | None = None) -> dict:
     """`only` names the songs to import, the rest of the project being left as it is; every
     song is imported without it.
+
+    A song already in the library whose sections all moved by the same number of beats, as
+    when bars are added at its start, has its takes, tones and automation moved with them;
+    `anchor` names the section that says how far, for when the others moved differently.
 
     Returns {'songs': [ids of the project's songs in the library, in timeline order],
     'setlist': id or None}."""
@@ -89,11 +93,17 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
             song = core.build_song(song_id, span.title, bpm, project.time_signature,
                                    length_beats, core.span_sections(span, length_beats), entries,
                                    program_change=program)
+            folder = library.songs_dir(library_dir) / song_id
+            previous = library.read_json(folder / "song.json")
+            shift = _shift(previous, song, anchor, say)
             changed = library.write_song(library_dir, song, stems)
             say(f"  {song_id}: {bpm:g} bpm, " + (f"note {program}, " if program else "")
                 + f"{length_beats:g} beats, {len(song['sections'])} sections, "
                 f"{len(entries)} stems" + (" kept" if stems is None and entries else "")
                 + ("" if changed else " (unchanged)"))
+            if shift is not None:
+                from . import shift as shifting
+                shifting.shift_song(folder, shift[0], shift[1], bpm, song["sections"], say)
 
     setlist_id = None
     if has_songs:
@@ -108,6 +118,20 @@ def run(markers_path: Path, library_dir: Path, stems_dir: Path | None = None,
             say(f"  setlist {setlist_id}: {len(in_library)} songs"
                 + ("" if outcome == "written" else " (unchanged)"))
     return {"songs": in_library, "setlist": setlist_id}
+
+
+def _shift(previous, song: dict, anchor: str | None, say) -> tuple[float, float] | None:
+    """How far the bars of a song already in the library moved, and where its anchor was."""
+    from . import shift as shifting
+    if not isinstance(previous, dict) or not isinstance(previous.get("sections"), list):
+        return None
+    old = [s for s in previous["sections"] if isinstance(s, dict)]
+    found = shifting.find_shift(old, song["sections"], anchor)
+    if found is None and anchor is None and shifting.moved_unevenly(old, song["sections"]):
+        say(f"    warning: the sections of '{song['title']}' moved by different numbers of beats; "
+            "its takes, tones and automation stay where they were (pass --anchor SECTION to move "
+            "them as far as that section moved)")
+    return found
 
 
 def _chosen(only: list[str] | None, spans, song_ids: list[str]) -> set[str] | None:

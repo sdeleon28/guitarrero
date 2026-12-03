@@ -50,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "stems, leaving the other songs as they are and their folders of stems "
                              "unread, so only this song's stems have to be on the disk; give it "
                              "again for each further song")
+    bitwig.add_argument("--anchor", metavar="SECTION",
+                        help="for a song already in the library that gained or lost bars at its "
+                             "start: move its takes, tones and automation as far as this section "
+                             "moved (by default they move when every section moved alike)")
     bitwig.add_argument("--setlist", metavar="NAME", help="setlist name (default: the project name)")
     bitwig.add_argument("--replace-setlist", action="store_true",
                         help="overwrite the setlist if it already exists (by default an existing "
@@ -86,7 +90,7 @@ def main(argv=None) -> int:
         if args.command == "bitwig":
             from . import bitwig
             bitwig.run(args.markers, library_dir, args.stems, args.setlist, args.replace_setlist,
-                       only=args.songs)
+                       only=args.songs, anchor=args.anchor)
         elif args.command in ("stems", "split"):
             from . import songprep
             options = dict(bpm=args.bpm, offset=args.offset, sections_file=args.sections,
