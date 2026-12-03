@@ -5,6 +5,7 @@ add_executable(guitarrero_tests
     BounceTests.cpp
     ChainCacheTests.cpp
     EditHistoryTests.cpp
+    LaunchFlashTests.cpp
     LfoTests.cpp
     MidiRemoteTests.cpp
     TransposeTests.cpp
