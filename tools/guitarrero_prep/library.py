@@ -110,7 +110,7 @@ def write_setlist(library: Path, setlist: dict, replace: bool = False) -> str:
     if path.exists() and not replace:
         return "kept"
     # The group faders' levels are set in the app; a replaced setlist keeps them.
-    previous = read_json(path) if path.exists() else None
+    previous = _read_json(path) if path.exists() else None
     if isinstance(previous, dict) and isinstance(previous.get("levels"), dict) and "levels" not in setlist:
         setlist = {**setlist, "levels": previous["levels"]}
     return "written" if write_json_atomic(path, setlist) else "unchanged"
@@ -119,7 +119,7 @@ def write_setlist(library: Path, setlist: dict, replace: bool = False) -> str:
 def existing_stems(library: Path, song_id: str) -> list[dict]:
     """Stem entries of a song already in the library whose audio files are still there."""
     folder = songs_dir(library) / song_id
-    song = read_json(folder / "song.json")
+    song = _read_json(folder / "song.json")
     stems = song.get("stems") if isinstance(song, dict) else None
     return [s for s in stems or []
             if isinstance(s, dict) and isinstance(s.get("file"), str) and (folder / s["file"]).is_file()]
@@ -131,7 +131,7 @@ def has_song(library: Path, song_id: str) -> bool:
 
 def existing_bpm(library: Path, song_id: str) -> float | None:
     """Tempo of a song already in the library."""
-    song = read_json(songs_dir(library) / song_id / "song.json")
+    song = _read_json(songs_dir(library) / song_id / "song.json")
     try:
         bpm = float(song.get("bpm"))
     except (AttributeError, TypeError, ValueError):
@@ -139,8 +139,7 @@ def existing_bpm(library: Path, song_id: str) -> float | None:
     return bpm if bpm > 0 else None
 
 
-def read_json(path: Path):
-    """A JSON file's contents, or None if it cannot be read."""
+def _read_json(path: Path):
     try:
         with open(path, encoding="utf-8") as handle:
             return json.load(handle)
@@ -155,7 +154,7 @@ def read_songs(library: Path) -> list[tuple[Path, dict]]:
     if root.is_dir():
         for folder in sorted(root.iterdir()):
             if folder.is_dir() and core.is_valid_id(folder.name):
-                song = read_json(folder / "song.json")
+                song = _read_json(folder / "song.json")
                 if isinstance(song, dict):
                     songs.append((folder, song))
     return songs
@@ -166,7 +165,7 @@ def read_setlists(library: Path) -> list[dict]:
     setlists = []
     if root.is_dir():
         for path in sorted(root.glob("*.json")):
-            data = read_json(path)
+            data = _read_json(path)
             if core.is_valid_id(path.stem) and isinstance(data, dict):
                 songs = data.get("songs")
                 setlists.append({

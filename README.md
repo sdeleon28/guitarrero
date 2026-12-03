@@ -238,13 +238,6 @@ which the Mac app, the prep tool and GroupCtl share.
    The folders of the other songs are not read, so only that song's stems have
    to be on the disk: the rest can stay in the cloud, or not be bounced yet.
 
-   A song brought in again after bars were added at its start, such as a new
-   intro before the one it had, keeps what was recorded and drawn on it where
-   it was played: when every section it had moved by the same number of beats,
-   its reference take gets that much silence in front and its tone switches,
-   automation, volume and loops move with the sections. When they moved by
-   different amounts, `--anchor intro` says which section to follow.
-
    A project with a single tempo can instead be bounced once, from the start
    of the timeline, with the stems directly in the folder: each is cut to
    every song.

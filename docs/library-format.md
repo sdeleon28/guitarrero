@@ -93,13 +93,8 @@ libraries.
 
 ## songs/<id>/user.json
 
-Written by the app. Re-importing a song keeps its tones and automation; the
-prep tool only moves what is placed on beats, along with the takes, when the
-song comes back with bars added or taken away at its start (every section it
-had moved by the same number of beats, or as far as the one named with
-`--anchor`). The reference take then gets that much silence in front (or loses
-as much from its start), a switch or point on beat 0 stays there too, and a
-`structure` takes the new sections in front of the first one that moved.
+Written by the app only; the prep tool never touches it, so re-importing a song
+keeps its tones and automation.
 
 ```json
 {
