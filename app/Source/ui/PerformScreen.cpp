@@ -1836,21 +1836,36 @@ void PerformScreen::paint (juce::Graphics& g)
     const auto title = juce::String::fromUTF8 (controller.song().title.c_str());
 
     const auto heading = juce::String::fromUTF8 (guitarrero::headedTitle (title.toStdString(), controller.programFor (index)).c_str());
+    const auto tempo = juce::String (guitarrero::tempoLabel (controller.song().bpm));
 
-    // The title over the status, or, on a line of its own, the title with the status after it.
+    // The title, its tempo after it in smaller, dimmer type, over the status; or, on a
+    // line of its own, the title and tempo with the status after them.
     // On one line, a short title leaves the status the rest of the line.
     const bool oneLine = header.getHeight() < 40;
     auto size = juce::jmin (24.0f, (float) (oneLine ? header.getHeight() : header.getHeight() * 3 / 5) * 0.8f);
-    const int titleWidth = (int) juce::GlyphArrangement::getStringWidth (theme::font (size, true), heading) + 16;
+    const auto headingWidth = [&] (float s)
+    {
+        return juce::GlyphArrangement::getStringWidth (theme::font (s, true), heading) + 10.0f
+               + juce::GlyphArrangement::getStringWidth (theme::font (s * 0.6f), tempo);
+    };
+    const int titleWidth = (int) headingWidth (size) + 16;
     auto titleRow = oneLine ? header.removeFromLeft (juce::jmin (titleWidth, header.getWidth() * 3 / 5))
                             : header.removeFromTop (header.getHeight() * 3 / 5);
 
     // Short of room, the title gets smaller before it gets cut.
-    while (size > 14.0f && juce::GlyphArrangement::getStringWidth (theme::font (size, true), heading) > (float) titleRow.getWidth())
+    while (size > 14.0f && headingWidth (size) > (float) titleRow.getWidth())
         size -= 1.0f;
     g.setColour (theme::text);
     g.setFont (theme::font (size, true));
     g.drawText (heading, titleRow, juce::Justification::centredLeft, true);
+
+    const int tempoX = titleRow.getX() + (int) juce::GlyphArrangement::getStringWidth (theme::font (size, true), heading) + 10;
+    if (tempoX < titleRow.getRight())
+    {
+        g.setColour (theme::dim);
+        g.setFont (theme::font (size * 0.6f));
+        g.drawText (tempo, titleRow.withLeft (tempoX), juce::Justification::centredLeft, true);
+    }
 
     g.setColour (controller.playhead().isTakeRecording() ? theme::record : theme::dim);
     g.setFont (theme::font (14.0f));
