@@ -418,6 +418,8 @@ void Controller::handleAsyncUpdate()
     if (index < 0 || index >= (int) songs.size())
         return;
 
+    // The band's rig is playing the set: go live before the song loads, so no backing reaches the PA.
+    setMode (Mode::live);
     currentIndex = index;
     loadSong (songs[(size_t) index], true);
     ++launches;

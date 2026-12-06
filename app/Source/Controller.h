@@ -137,7 +137,8 @@ public:
 
     // --- launching notes ------------------------------------------------------------
 
-    /// Launches the song whose number a note-on is; note 0 is ignored.
+    /// Launches the song whose number a note-on is; note 0 is ignored. A song launched
+    /// this way puts the app in live mode, so its backing never reaches the PA.
     /// Called on the MIDI thread; does no file access and waits for nothing.
     void handleLaunchNote (int channel, int note);
 

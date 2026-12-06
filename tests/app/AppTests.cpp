@@ -1718,6 +1718,25 @@ TEST_CASE ("Controller: a note launches its song from the MIDI thread")
     CHECK (controller.launchCount() == 1);
 }
 
+TEST_CASE ("Controller: a song launched by a note goes live and leaves its backing out")
+{
+    Rig rig;
+    auto& controller = *rig.controller;
+    REQUIRE (controller.mode() == Controller::Mode::practice);
+    CHECK (pumpUntil ([&] { return ! controller.areStemsLoading(); }, 10000));
+    REQUIRE (controller.session().stems().stems() != nullptr);
+
+    std::thread midi ([&controller] { controller.handleLaunchNote (16, 2); });
+    midi.join();
+    CHECK (pumpUntil ([&] { return controller.launchCount() == 1; }, 2000));
+
+    CHECK (controller.mode() == Controller::Mode::live);
+    CHECK (controller.song().id == "song-2");
+    CHECK_NEAR (controller.session().stems().getLevel(), 0.0, 1e-6);
+    pump (300);
+    CHECK (controller.session().stems().stems() == nullptr);
+}
+
 TEST_CASE ("Controller: a launching note is timed against the click once the click is connected")
 {
     Rig rig;

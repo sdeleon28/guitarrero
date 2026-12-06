@@ -186,7 +186,8 @@ library of songs, setlists and tones in sync.
 - **Notes** launch songs: a note-on of note N, on channel 16 unless another
   is chosen in Settings, plays the Nth song of the setlist (or the song that
   was given that number, when it was imported or in the app); note 0 is
-  ignored, and so are velocity, note-offs and program changes. A note is sent
+  ignored, and so are velocity, note-offs and program changes. A song a note
+  launches puts the app in live mode, so no backing reaches the PA. A note is sent
   only when the master session's playhead crosses it, where a DAW sends the
   last program change again every time playback starts, and mixers take
   program changes as scene changes. With the
