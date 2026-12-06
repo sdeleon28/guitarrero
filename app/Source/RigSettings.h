@@ -34,6 +34,10 @@ public:
     /// The input the band's click comes in on, to time launching notes against; -1 for none.
     void setClickChannel (int index);
     void setBufferSize (int samples);
+
+    /// Whether the output is the whole mix summed on the left only, rather than stereo.
+    bool monoOutput() const noexcept { return host.isMonoOutput(); }
+    void setMonoOutput (bool mono);
     void setInputDevice (const juce::String& id);
 
     // --- MIDI ----------------------------------------------------------------------------

@@ -103,6 +103,7 @@ SettingsScreen::SettingsScreen (RigSettings& rigToUse, const Library& libraryToS
     add ("Guitar is on", &channelButton);
     add ("", &trimBar);
     add ("Buffer", &bufferButton);
+    add ("Output", &outputButton);
     add ("Audio");
 
     caption ("Launching songs");
@@ -129,6 +130,7 @@ SettingsScreen::SettingsScreen (RigSettings& rigToUse, const Library& libraryToS
     inputButton.onClick = [this] { chooseInput(); };
     channelButton.onClick = [this] { chooseGuitarChannel(); };
     bufferButton.onClick = [this] { chooseBuffer(); };
+    outputButton.onClick = [this] { chooseOutputMode(); };
     launchChannelsButton.onClick = [this] { chooseLaunchChannels(); };
     clickButton.onClick = [this] { chooseClickChannel(); };
 
@@ -239,6 +241,7 @@ void SettingsScreen::refresh()
     inputButton.setButtonText (audio.getInputDeviceName());
     channelButton.setButtonText ("Input " + juce::String (audio.getInputChannel() + 1));
     bufferButton.setButtonText (juce::String (status.bufferSize) + " samples");
+    outputButton.setButtonText (rig.monoOutput() ? "Mono, on the left" : "Stereo");
     if (! trimBar.isBeingDragged())
         trimBar.setValue (rig.inputTrim());
 
@@ -435,6 +438,20 @@ void SettingsScreen::chooseBuffer()
     {
         if (safe != nullptr && result > 0)
             safe->rig.setBufferSize (result);
+    });
+}
+
+void SettingsScreen::chooseOutputMode()
+{
+    juce::PopupMenu menu;
+    menu.addItem (1, "Stereo", true, ! rig.monoOutput());
+    menu.addItem (2, "Mono, on the left", true, rig.monoOutput());
+
+    juce::Component::SafePointer<SettingsScreen> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (outputButton), [safe] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->rig.setMonoOutput (result == 2);
     });
 }
 

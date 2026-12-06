@@ -10,6 +10,7 @@ RigSettings::RigSettings (AudioHost& audioHost, guitarrero::MidiRemote& midiRemo
         remote.setChannels ((std::uint32_t) props->getIntValue ("launchChannels", (int) guitarrero::MidiRemote::defaultChannels));
         remote.setLaunchDelayMs (props->getDoubleValue ("launchDelayMs", 0.0));
         remote.setExpressionController (props->getIntValue ("expressionController", 11));
+        host.setMonoOutput (props->getBoolValue ("monoOutput", false));
         host.tuner().setReference (props->getDoubleValue ("tunerReference", 440.0));
     }
     host.session().rack().setInputTrim (trim);
@@ -62,6 +63,14 @@ void RigSettings::setBufferSize (int samples)
     host.setBufferSize (samples);
     if (props != nullptr)
         props->setValue ("bufferSize", samples);
+    sendChangeMessage();
+}
+
+void RigSettings::setMonoOutput (bool mono)
+{
+    host.setMonoOutput (mono);
+    if (props != nullptr)
+        props->setValue ("monoOutput", mono);
     sendChangeMessage();
 }
 

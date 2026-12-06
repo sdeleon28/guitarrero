@@ -96,6 +96,16 @@ public:
     void setBufferSize (int samples);
     int getBufferSize() const;
 
+    /// Mono puts the whole mix, left and right summed, on the first output and leaves the
+    /// second silent, for a PA or monitor fed from one side that would otherwise lose
+    /// half of it. Stereo sends left and right to the first two outputs.
+    void setMonoOutput (bool mono) noexcept { monoOutput.store (mono); }
+    bool isMonoOutput() const noexcept { return monoOutput.load(); }
+
+    /// Writes n samples of the stereo mix to the device's outputs, from offset pos.
+    static void writeOutputs (const float* left, const float* right, float* const* outputs, int numOutputs,
+                              int pos, int n, bool mono);
+
     /// True when the input is the built-in microphone, where monitoring through speakers would feed back.
     bool isUsingBuiltInMic() const;
 
@@ -140,6 +150,7 @@ private:
     juce::AudioDeviceManager deviceManager;
     std::atomic<int> inputChannel { 0 }, clickChannel { -1 };
     std::atomic<int> activeInputs { 0 };
+    std::atomic<bool> monoOutput { false };
     std::vector<float> scratchLeft, scratchRight, silence;
     juce::CriticalSection routeLock;
     juce::String lastRoute, preferredInputId;

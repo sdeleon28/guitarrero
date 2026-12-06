@@ -40,6 +40,7 @@ private:
     void chooseInput();
     void chooseGuitarChannel();
     void chooseBuffer();
+    void chooseOutputMode();
     void chooseLaunchChannels();
     void chooseClickChannel();
     void startSync (std::optional<guitarrero::SyncStart> start = std::nullopt);
@@ -54,7 +55,7 @@ private:
     std::unique_ptr<Content> content;
     std::vector<Row> rows;
 
-    juce::TextButton inputButton, channelButton, bufferButton, launchChannelsButton, clickButton,
+    juce::TextButton inputButton, channelButton, bufferButton, outputButton, launchChannelsButton, clickButton,
                      useMeasuredButton { "Use it" }, delayDown { "-" }, delayUp { "+" },
                      pedalDown { "-" }, pedalUp { "+" },
                      hostButton, codeButton, syncButton { "Sync now" }, reloadButton { "Reload" };

@@ -3201,6 +3201,7 @@ TEST_CASE ("RigSettings: what the player sets is kept, within bounds, and is the
         rig.setLaunchChannels (1u << 4);
         rig.setTunerReference (500.0);
         rig.setClickChannel (1);
+        rig.setMonoOutput (true);
         pump (50);
         rig.removeChangeListener (&counter);
 
@@ -3224,6 +3225,40 @@ TEST_CASE ("RigSettings: what the player sets is kept, within bounds, and is the
     CHECK (again.tunerReference() == 466.0);
     again.applyToDevice();
     CHECK (host.getClickChannel() == 1);
+    CHECK (again.monoOutput());
+    CHECK (host.isMonoOutput());
+}
+
+TEST_CASE ("AudioHost: mono puts both sides summed on the left output and leaves the right silent")
+{
+    const std::vector<float> left { 1.0f, 0.5f, -1.0f, 0.25f }, right { 0.0f, 0.5f, 1.0f, -0.25f };
+    const auto render = [&] (int outputs, bool mono)
+    {
+        std::vector<std::vector<float>> bufs ((size_t) outputs, std::vector<float> (4, 9.0f));
+        std::vector<float*> ptrs;
+        for (auto& b : bufs)
+            ptrs.push_back (b.data());
+        AudioHost::writeOutputs (left.data(), right.data(), ptrs.data(), outputs, 0, 4, mono);
+        return bufs;
+    };
+
+    const auto mono = render (2, true);
+    for (size_t i = 0; i < 4; ++i)
+    {
+        CHECK (mono[0][i] == 0.5f * (left[i] + right[i]));
+        CHECK (mono[1][i] == 0.0f);
+    }
+
+    const auto stereo = render (2, false);
+    CHECK (stereo[0] == left);
+    CHECK (stereo[1] == right);
+
+    const auto more = render (4, true);
+    CHECK (more[2][0] == 0.0f);
+    CHECK (more[3][3] == 0.0f);
+
+    // A single output is always the sum, whatever the setting.
+    CHECK (render (1, false)[0][0] == 0.5f);
 }
 
 // --- Bouncer ------------------------------------------------------------------------------

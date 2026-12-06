@@ -332,6 +332,33 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* device)
     audioSession.setRecordLatencySamples (device->getInputLatencyInSamples() + device->getOutputLatencyInSamples());
 }
 
+void AudioHost::writeOutputs (const float* left, const float* right, float* const* outputs, int numOutputs,
+                              int pos, int n, bool mono)
+{
+    // One output cannot carry two sides, so it carries both summed, as mono does on the first.
+    if ((mono || numOutputs == 1) && numOutputs > 0)
+    {
+        for (int ch = 0; ch < numOutputs; ++ch)
+            if (outputs[ch] != nullptr && ch > 0)
+                std::memset (outputs[ch] + pos, 0, (size_t) n * sizeof (float));
+
+        if (outputs[0] != nullptr)
+            for (int i = 0; i < n; ++i)
+                outputs[0][pos + i] = 0.5f * (left[i] + right[i]);
+        return;
+    }
+
+    for (int ch = 0; ch < numOutputs; ++ch)
+    {
+        if (outputs[ch] == nullptr)
+            continue;
+        if (ch < 2)
+            std::memcpy (outputs[ch] + pos, ch == 0 ? left : right, (size_t) n * sizeof (float));
+        else
+            std::memset (outputs[ch] + pos, 0, (size_t) n * sizeof (float));
+    }
+}
+
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChannelData, int numInputChannels,
                                                   float* const* outputChannelData, int numOutputChannels,
                                                   int numSamples, const juce::AudioIODeviceCallbackContext&)
@@ -353,23 +380,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* inputChann
         pitchTuner.push (in, n);
         audioSession.process (in, scratchLeft.data(), scratchRight.data(), n);
 
-        if (numOutputChannels == 1 && outputChannelData[0] != nullptr)
-        {
-            for (int i = 0; i < n; ++i)
-                outputChannelData[0][pos + i] = 0.5f * (scratchLeft[(size_t) i] + scratchRight[(size_t) i]);
-        }
-        else
-        {
-            for (int ch = 0; ch < numOutputChannels; ++ch)
-            {
-                if (outputChannelData[ch] == nullptr)
-                    continue;
-                if (ch < 2)
-                    std::memcpy (outputChannelData[ch] + pos, ch == 0 ? scratchLeft.data() : scratchRight.data(),
-                                 (size_t) n * sizeof (float));
-                else
-                    std::memset (outputChannelData[ch] + pos, 0, (size_t) n * sizeof (float));
-            }
-        }
+        writeOutputs (scratchLeft.data(), scratchRight.data(), outputChannelData, numOutputChannels, pos, n,
+                      monoOutput.load (std::memory_order_relaxed));
     }
 }
