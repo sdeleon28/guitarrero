@@ -13,7 +13,7 @@ namespace
     constexpr double punchFadeSeconds = 0.005; // how long a punch in or out crossfades into the take
     constexpr double monitorFadeSeconds = 0.004;
     constexpr double clickSeconds = 0.035;
-    constexpr float clickLevel = 0.3f;
+    constexpr float clickPeak = 0.3f;
     constexpr double farAway = 1.0e12;         // beats: an end of the window that is not set
 
     /// Transparent below the knee, then eases into a hard ceiling just under full scale.
@@ -414,8 +414,10 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
 
     backing.render (span, outLeft, outRight, n);
 
-    // --- the count-in's click, on the beats before the song starts ----------------
-    if (span.playing && countInClick.load (std::memory_order_relaxed))
+    // --- the click: the count-in's on the beats before the song, the metronome's on every beat ---
+    const bool countIn = countInClick.load (std::memory_order_relaxed);
+    const float metronome = clickTarget.load (std::memory_order_relaxed);
+    if (span.playing && (countIn || metronome > 0.0f || clickLeft > 0))
     {
         if (starting)
             nextClickBeat = std::ceil (span.startBeat - 1.0e-9);
@@ -425,7 +427,9 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
             const double at = span.startBeat + (double) i * span.beatsPerSample;
             if (at >= nextClickBeat - 1.0e-9)
             {
-                if (nextClickBeat < -1.0e-9)
+                const bool counting = countIn && nextClickBeat < -1.0e-9;
+                const float gain = counting ? 1.0f : metronome;
+                if (gain > 0.0f)
                 {
                     // The first beat of each bar is higher, so the count can be followed by ear.
                     const double inBar = std::fmod (nextClickBeat, barBeats);
@@ -433,13 +437,14 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
                     clickStep = 2.0 * 3.14159265358979323846 * (downbeat ? 1600.0 : 1000.0) / sampleRate;
                     clickPhase = 0.0;
                     clickLeft = clickLength;
+                    clickGain = gain;
                 }
                 nextClickBeat += 1.0;
             }
             if (clickLeft > 0)
             {
                 const float envelope = (float) clickLeft / (float) clickLength;
-                const float s = clickLevel * envelope * envelope * (float) std::sin (clickPhase);
+                const float s = clickGain * clickPeak * envelope * envelope * (float) std::sin (clickPhase);
                 clickPhase += clickStep;
                 --clickLeft;
                 outLeft[i] += s;
@@ -450,6 +455,7 @@ void Session::processSpan (const Transport::Span& span, const CompiledAutomation
     else
     {
         clickLeft = 0;
+        nextClickBeat = std::ceil (span.startBeat - 1.0e-9);
     }
 
     wasPlaying = span.playing;

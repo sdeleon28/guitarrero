@@ -41,6 +41,13 @@ void Mixer::setStemMix (int stemIndex, guitarrero::StemMix mix)
     session.stems().setStemGain (stemIndex, mix.mute ? 0.0f : mix.gain);
 }
 
+void Mixer::setClickMix (guitarrero::StemMix mix)
+{
+    mix.gain = juce::jlimit (0.0f, 4.0f, mix.gain);
+    doc.tweak ("click", [mix] (guitarrero::SongUserData& data) { data.click = mix; });
+    applyBackingLevel();
+}
+
 std::uint32_t Mixer::stemColour (int stemIndex) const
 {
     const auto& stems = doc.song().stems;
@@ -84,7 +91,10 @@ void Mixer::setBackingHeard (bool heard)
 
 void Mixer::applyBackingLevel()
 {
-    session.stems().setLevel (backingHeard ? backingLevel : 0.0f);
+    const float level = backingHeard ? backingLevel : 0.0f;
+    session.stems().setLevel (level);
+    const auto click = doc.data().click;
+    session.setClickLevel (click.mute ? 0.0f : click.gain * level);
 }
 
 // --- the master ------------------------------------------------------------------------------

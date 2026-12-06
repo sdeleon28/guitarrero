@@ -94,6 +94,7 @@ struct SongUserData
     std::vector<AutomationLane> lanes;
     std::vector<AutomationPoint> volume;         // the guitar's volume pedal; empty for full throughout
     std::map<std::string, StemMix> stems;        // keyed by stem file
+    StemMix click { 1.0f, true };                // the metronome's fader, the first of the backing; silent until unmuted
     std::map<double, std::string> sectionNames;  // the player's names for sections, keyed by their beat
     std::optional<SongStructure> structure;      // in place of the imported song's length and sections
     std::string extra;                           // unknown keys, kept for writing back

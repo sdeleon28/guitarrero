@@ -148,7 +148,10 @@ library of songs, setlists and tones in sync.
   in every song of the set: the guitars' is what goes to the front of house
   (in live mode, the master), the backing's sets the song against it. A stem's fader takes its
   colour from its name when the song is imported (bass blue, vox cyan, click
-  yellow and so on); tap a fader's name to give it another.
+  yellow and so on); tap a fader's name to give it another. The backing's
+  first fader is a click, made by the app on every beat at the song's tempo
+  with nothing to import: it starts muted, keeps its level per song, sits
+  under the backing's group fader and, like the backing, is not heard live.
 - **Reference take.** In Playback, press Rec and then Play (or a pad) to
   record your dry guitar against the song, over what was there; stopping, or
   pressing Rec again, saves it. Recording counts in for two bars: the backing

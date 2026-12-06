@@ -163,6 +163,12 @@ public:
     /// the kill switch, as the backing is not.
     void setCountInClick (bool shouldClick) noexcept { countInClick.store (shouldClick, std::memory_order_relaxed); }
 
+    /// The metronome: a click synthesised on every beat while the song plays, at this
+    /// linear gain (0 for none, up to 4). Like the count-in, it is not silenced by the
+    /// kill switch; where they meet, the count-in's click is the one heard.
+    void setClickLevel (float gain) noexcept { clickTarget.store (std::clamp (gain, 0.0f, 4.0f), std::memory_order_relaxed); }
+    float clickLevel() const noexcept { return clickTarget.load (std::memory_order_relaxed); }
+
     /// True once anything has been written to the take since this was last asked.
     bool takeWasWritten() noexcept { return takeWritten.exchange (false, std::memory_order_relaxed); }
 
@@ -209,7 +215,7 @@ private:
     std::atomic<double> windowStart { -std::numeric_limits<double>::infinity() };
     std::atomic<double> windowEnd { std::numeric_limits<double>::infinity() };
     std::atomic<int> guitarSource { 0 }, recordLatency { 0 };
-    std::atomic<float> outputPeak { 0.0f }, masterTarget { 1.0f };
+    std::atomic<float> outputPeak { 0.0f }, masterTarget { 1.0f }, clickTarget { 0.0f };
 
     // Audio thread state
     double sampleRate = 48000.0;
@@ -222,6 +228,7 @@ private:
     double nextClickBeat = 0.0;
     int clickLeft = 0, clickLength = 1;
     double clickPhase = 0.0, clickStep = 0.0;
+    float clickGain = 0.0f;             // of the click sounding, taken when it starts so a move of its fader never cuts one
     float guitarGain = 0.0f, guitarGainStep = 0.002f;   // the kill switch closing and opening without a click
     OnePole masterSmooth;
     std::vector<float> guitar;

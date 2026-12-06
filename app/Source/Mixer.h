@@ -4,7 +4,7 @@
 
 #include "SongDocument.h"
 
-/// The faders: each slot's tone and each of the backing's stems, and on top of them the
+/// The faders: each slot's tone, the click and each of the backing's stems, and on top of them the
 /// tones and the backing as groups.
 ///
 /// A slot's and a stem's level belong to the song, as steps to undo. The groups' levels
@@ -29,6 +29,11 @@ public:
     /// The colour of a stem's fader: the player's choice, else the one the song came with,
     /// else guitarrero::noColour.
     std::uint32_t stemColour (int stemIndex) const;
+
+    /// The metronome's fader, the first of the backing: under the backing's group fader,
+    /// so it is not heard live either. A song's click is silent until unmuted.
+    guitarrero::StemMix clickMix() const { return doc.data().click; }
+    void setClickMix (guitarrero::StemMix mix);
 
     /// Gives the stems playing the song's levels.
     void applyStemMix();

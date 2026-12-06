@@ -47,7 +47,7 @@ private:
     bool dragging = false, dimmed = false;
 };
 
-/// The mixer: the backing's stems and the song's tones, each a group with a
+/// The mixer: a click and the backing's stems, and the song's tones, each a group with a
 /// fader of its own on top of a fader for each of its channels, and a master
 /// on top of everything that goes out.
 class MixScreen final : public juce::Component, private juce::ChangeListener, private juce::Timer
@@ -79,7 +79,7 @@ private:
     Caption backingCaption { "Backing" }, guitarsCaption { "Guitars" };
     juce::OwnedArray<MixerStrip> stemStrips;
     std::array<MixerStrip, (size_t) guitarrero::ToneRack::numSlots> toneStrips;
-    MixerStrip groupStrip, backingStrip, masterStrip;
+    MixerStrip clickStrip, groupStrip, backingStrip, masterStrip;
 
     juce::TextButton bounceButton { "Bounce" };
     bool wasBouncing = false;

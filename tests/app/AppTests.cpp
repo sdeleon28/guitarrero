@@ -3482,6 +3482,35 @@ TEST_CASE ("Mixer: a channel's move is one step of the song, the groups' levels 
     CHECK (mixer.backingFader() == 0.5f);
 }
 
+TEST_CASE ("Mixer: the click is a fader of the song, under the backing's, and silent live")
+{
+    TempFolder temp;
+    addSong (temp.folder, "song-1", "Song 1");
+    Library library (temp.folder);
+    library.scan();
+    guitarrero::Session session;
+    SongDocument doc (library, session);
+    Mixer mixer (library, nullptr, session, doc);
+    doc.open (*library.findSong ("song-1"), guitarrero::SongEdits());
+    mixer.applyStemMix();
+
+    CHECK (mixer.clickMix().mute);
+    CHECK (session.clickLevel() == 0.0f);
+
+    mixer.setClickMix ({ 0.8f, false });
+    CHECK (session.clickLevel() == 0.8f);
+    mixer.setBackingFader (0.5f);
+    CHECK_NEAR (session.clickLevel(), 0.4, 1e-6);
+    mixer.setBackingHeard (false);
+    CHECK (session.clickLevel() == 0.0f);
+    mixer.setBackingHeard (true);
+
+    doc.restore (doc.edits().history.undo (doc.state()));
+    mixer.applyStemMix();
+    CHECK (mixer.clickMix().mute);
+    CHECK (session.clickLevel() == 0.0f);
+}
+
 TEST_CASE ("SongDocument: edits are steps to undo, a smooth move one step, and the take goes in and out with the song")
 {
     TempFolder temp;

@@ -202,6 +202,13 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
+    if (const auto click = doc.find ("click"); click != doc.end() && click->is_object())
+    {
+        d.click.gain = std::clamp ((float) jsonutil::numberOr (*click, "gain", 1.0), 0.0f, 4.0f);
+        d.click.mute = jsonutil::boolOr (*click, "mute", true);
+        d.click.colour = parseColour (jsonutil::stringOr (*click, "color"), noColour);
+    }
+
     if (const auto names = doc.find ("sectionNames"); names != doc.end() && names->is_array())
         for (const auto& item : *names)
             if (item.is_object())
@@ -230,7 +237,7 @@ bool parseSongUserData (const std::string& text, SongUserData& data, std::string
         }
     }
 
-    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems", "sectionNames", "structure" });
+    d.extra = jsonutil::unknownKeys (doc, { "format", "programChange", "slots", "guitars", "backing", "switches", "automation", "volume", "stems", "click", "sectionNames", "structure" });
     data = std::move (d);
     return true;
 }
@@ -282,6 +289,15 @@ std::string toJson (const SongUserData& data)
             stems[file]["color"] = colourToString (mix.colour);
     }
     doc["stems"] = std::move (stems);
+
+    // A click left silent at unity says nothing.
+    const StemMix quiet { 1.0f, true };
+    if (data.click.gain != quiet.gain || data.click.mute != quiet.mute || data.click.colour != noColour)
+    {
+        doc["click"] = { { "gain", data.click.gain }, { "mute", data.click.mute } };
+        if (data.click.colour != noColour)
+            doc["click"]["color"] = colourToString (data.click.colour);
+    }
 
     if (! data.sectionNames.empty())
     {

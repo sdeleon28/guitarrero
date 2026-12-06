@@ -106,6 +106,20 @@ TEST_CASE ("SongData: an empty document is an empty song")
     CHECK (data.volume.empty());
     CHECK (toJson (data).find ("volume") == std::string::npos);     // a guitar at full throughout says nothing
     CHECK (data.stems.empty());
+    CHECK (data.click.mute);                                         // the click is silent until asked for
+    CHECK (toJson (data).find ("click") == std::string::npos);
+}
+
+TEST_CASE ("SongData: the click's fader is kept with the song")
+{
+    SongUserData data;
+    data.click = { 0.6f, false, 0x2f6fe6 };
+    SongUserData back;
+    REQUIRE (parseSongUserData (toJson (data), back));
+    CHECK_NEAR (back.click.gain, 0.6, 1e-6);
+    CHECK (! back.click.mute);
+    CHECK (back.click.colour == 0x2f6fe6u);
+    CHECK (toJson (back).find ("\"click\": {") != std::string::npos);
 }
 
 TEST_CASE ("SongData: the guitar's volume is read in range, without the points that change nothing")

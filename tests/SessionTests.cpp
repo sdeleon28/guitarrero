@@ -919,6 +919,37 @@ TEST_CASE ("Session: the count-in clicks on each beat before the song, and only 
     CHECK (db (peak (out.r.data() + beat, 1200)) > -20.0);
 }
 
+TEST_CASE ("Session: the click sounds on every beat of the song at its level, through the kill switch")
+{
+    auto session = makeSession();
+    session->loadSong (prepareSong (makeSong(), withSlots ({ "clean" }), findTone, chains()));
+    session->setGuitarMuted (true);
+
+    // Silent at no level.
+    session->transport().play (0.0);
+    CHECK (db (peak (runSilence (*session, 2 * beat).l)) < -100.0);
+
+    // On every beat, the song's first among them, with nothing between.
+    session->setClickLevel (1.0f);
+    session->transport().play (0.0);
+    const auto out = runSilence (*session, 3 * beat);
+    for (int b = 0; b < 3; ++b)
+    {
+        CHECK (db (peak (out.l.data() + b * beat, 1200)) > -20.0);
+        CHECK (db (peak (out.r.data() + b * beat, 1200)) > -20.0);
+        CHECK (db (peak (out.l.data() + b * beat + 2400, beat - 2400)) < -100.0);
+    }
+
+    // Its level scales it; stopped, it is quiet.
+    session->setClickLevel (0.25f);
+    session->transport().play (0.0);
+    const auto quieter = runSilence (*session, beat);
+    CHECK_NEAR (peak (quieter.l.data(), 1200), 0.25 * peak (out.l.data(), 1200), 0.01);
+    session->transport().stop();
+    runSilence (*session, 4800);
+    CHECK (db (peak (runSilence (*session, 2 * beat).l)) < -100.0);
+}
+
 TEST_CASE ("Session: a take that cannot be recorded into is left alone")
 {
     auto session = makeSession();

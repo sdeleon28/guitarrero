@@ -236,6 +236,33 @@ MixScreen::MixScreen (Controller& controllerToUse) : controller (controllerToUse
         addAndMakeVisible (strip);
     }
 
+    // The metronome stands first among the backing: no file to import, it follows the song's tempo.
+    clickStrip.setName ("Click");
+    clickStrip.onMove = [this] (float v)
+    {
+        auto mix = controller.mixer().clickMix();
+        mix.gain = faderToGain (v);
+        controller.mixer().setClickMix (mix);
+    };
+    clickStrip.onButton = [this]
+    {
+        auto mix = controller.mixer().clickMix();
+        mix.mute = ! mix.mute;
+        controller.mixer().setClickMix (mix);
+        refresh();
+    };
+    clickStrip.onPlate = [this]
+    {
+        chooseColour (clickStrip, controller.mixer().clickMix().colour, [this] (std::uint32_t chosen)
+        {
+            auto mix = controller.mixer().clickMix();
+            mix.colour = chosen;
+            controller.mixer().setClickMix (mix);
+            refresh();
+        });
+    };
+    addAndMakeVisible (clickStrip);
+
     groupStrip.setName ("Guitars");
     groupStrip.onMove = [this] (float v) { controller.mixer().setGuitarFader (faderToGain (v)); };
     groupStrip.onPlate = [this]
@@ -445,6 +472,13 @@ void MixScreen::refresh()
         strip.setButton ("Mute", mix.mute);
     }
 
+    const auto click = controller.mixer().clickMix();
+    clickStrip.setTint (stripColour (click.colour != guitarrero::noColour ? click.colour : backingColour));
+    if (! clickStrip.isBeingDragged())
+        clickStrip.setValue (gainToFader (click.gain));
+    clickStrip.setDimmed (click.mute || live);
+    clickStrip.setButton ("Mute", click.mute);
+
     const auto& data = controller.songData();
     for (int i = 0; i < ToneRack::numSlots; ++i)
     {
@@ -507,15 +541,15 @@ void MixScreen::resized()
     const int stripGap = 6, sectionGap = 18, padding = 8, masterGap = 10;
 
     // Every strip is as wide as the others, and as wide as there is room for.
-    // The backing's group fader only stands when there is backing to move.
+    // The backing always has the click first, then its stems, then its group fader.
     // The master stands alone at the right, in a panel of its own.
-    const int backingCount = stemCount > 0 ? stemCount + 1 : 0;
-    const int backingFixed = stemCount > 0 ? 2 * padding + masterGap + stripGap * (stemCount - 1) : 0;
+    const int backingCount = stemCount + 2;
+    const int backingFixed = 2 * padding + masterGap + stripGap * stemCount;
     const int masterFixed = sectionGap + 2 * padding;
     const int fixed = sectionGap + 2 * padding + masterGap + stripGap * (ToneRack::numSlots - 1) + backingFixed + masterFixed;
     const int stripWidth = juce::jlimit (30, 84, (area.getWidth() - fixed) / (backingCount + groupCount + 1));
     const int groupWidth = 2 * padding + groupCount * stripWidth + stripGap * (ToneRack::numSlots - 1) + masterGap;
-    const int backingWidth = stemCount > 0 ? backingFixed + backingCount * stripWidth : 0;
+    const int backingWidth = backingFixed + backingCount * stripWidth;
     const int masterWidth = 2 * padding + stripWidth;
 
     // The first row is the captions', and clears the mute button's corner.
@@ -533,16 +567,17 @@ void MixScreen::resized()
     header.removeFromRight (8);
     noteArea = header;
 
-    backingStrip.setVisible (stemCount > 0);
+    backingStrip.setVisible (true);
     backingArea = area.removeFromLeft (backingWidth);
     auto backing = backingArea.reduced (padding);
+    clickStrip.setBounds (backing.removeFromLeft (stripWidth));
+    backing.removeFromLeft (stripGap);
     for (int i = 0; i < stemCount; ++i)
     {
         stemStrips[i]->setBounds (backing.removeFromLeft (stripWidth));
         backing.removeFromLeft (stripGap);
     }
-    if (stemCount > 0)
-        backingStrip.setBounds (backing.removeFromRight (stripWidth));
+    backingStrip.setBounds (backing.removeFromRight (stripWidth));
 
     groupArea = group;
     group = group.reduced (padding);
